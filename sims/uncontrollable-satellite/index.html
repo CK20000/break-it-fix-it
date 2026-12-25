@@ -1,0 +1,2860 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080d16">
+<meta name="description" content="An offline, three-axis reaction wheel and momentum unloading lab. No network or installation required.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>The Uncontrollable Satellite</title>
+<!--
+  The Uncontrollable Satellite | Free software | SPDX-License-Identifier: MIT-0
+  Copyright The Uncontrollable Satellite contributors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+  Everything needed to run, inspect, test and modify this lab is here.
+  Separate scripts: physics (SI only), flight rules and clock, tests,
+  software 3D renderer, user interface. See Lab notes for data and assumptions.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --ink:#edf3ff;
+  --dim:#a1b0c6;
+  --quiet:#889ab4;
+  --sky:#090e17;
+  --panel:#101825;
+  --inset:#0b121e;
+  --edge:#263244;
+  --rule:#263346;
+  --rail:#29374a;
+  --mint:#66edd3;
+  --mintSoft:#122e31;
+  --teal:#52e8d0;
+  --orange:#ffb960;
+  --purple:#b19bff;
+  --danger:#ff806e;
+  --max:1660px;
+  --outer:clamp(22px,2.45vw,44px);
+  --header:78px;
+  --gap:clamp(15px,1.35vw,24px);
+  --pad:clamp(18px,1.6vw,26px);
+  --space:clamp(16px,2.4vh,28px);
+  --height:clamp(720px,calc(100svh - var(--header) - 2 * var(--space)),1060px);
+  --sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,Arial,sans-serif;
+  --mono:'Cascadia Mono','SFMono-Regular',Consolas,'Liberation Mono',monospace;
+  --action:46px;
+  --rad:16px;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+html { background:var(--sky); font-family:var(--sans); color:var(--ink); font-size:15px; line-height:1.45; -webkit-text-size-adjust:100%; font-variant-numeric:tabular-nums; scrollbar-color:#35475d var(--inset); scrollbar-width:thin }
+body { margin:0; min-width:314px }
+button,select,input { font:inherit; color:inherit; accent-color:var(--mint) }
+button,select,.toggle { -webkit-tap-highlight-color:transparent; cursor:pointer; touch-action:manipulation }
+button { background:none; display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; line-height:1.2; font-size:14px; font-weight:600; border-radius:9px; padding:0 10px; white-space:nowrap; transition:background .15s,color .15s,border-color .15s,transform .15s }
+button:not(:disabled):hover { background-color:#202e40; color:#fff }
+button:not(:disabled):active { transform:scale(.974) }
+button:disabled,select:disabled { cursor:default; opacity:.48 }
+:focus-visible { outline:2px solid var(--mint); outline-offset:3px }
+input[type=range]:focus-visible { outline-offset:1px }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(17px,1.53vw,24px); font-weight:660; letter-spacing:-.72px; line-height:1.18; white-space:nowrap }
+h2,h3 { font-weight:620; letter-spacing:-.36px; line-height:1.24 }
+h2 { display:flex; align-items:center; gap:10px; font-size:18px }
+h3 { font-size:16px }
+strong,b { font-weight:600 }
+p,.small-print { font-size:14px; color:var(--dim); line-height:1.53 }
+p b,p strong { color:var(--ink) }
+small { color:var(--dim); font-size:13px; font-weight:400 }
+a { color:var(--mint); text-underline-offset:3px }
+.library { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none }
+.ic { width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; vertical-align:middle }
+.ic + span { min-width:0 }
+.color0 { --color:var(--teal) }
+.color1 { --color:var(--orange) }
+.color2 { --color:var(--purple) }
+header { background:#0d1420; border-bottom:1px solid #222d40 }
+.head-wrap, main { width:min(var(--max),calc(100% - var(--outer)*2)); margin:auto }
+.head-wrap { height:calc(var(--header) - 1px); display:flex; align-items:center; justify-content:space-between; gap:20px }
+.brand,.guide-head,nav { display:flex; align-items:center }
+.brand { gap:12px }
+.brand-icon { color:var(--mint); width:42px; height:42px; flex:none }
+nav { gap:4px; height:100% }
+nav button { height:42px; padding:0 clamp(11px,1.15vw,21px); color:#b7c3d6; font-size:15px; font-weight:550 }
+nav .ic { width:18px; height:18px; stroke-width:1.8 }
+nav [aria-pressed=true],nav [aria-pressed=true]:not(:disabled):hover { background:#153234; color:var(--mint) }
+.guide-head { gap:12px; color:var(--dim) }
+.sources { border:1px solid #344052; height:38px; color:#ced9e9; font-weight:500; font-size:13px; padding:0 12px }
+.help { width:32px; height:38px; padding:0 }
+.help .ic { width:22px; height:22px }
+main { display:grid; grid-template-columns:minmax(0,1fr) clamp(338px,27.7vw,424px); gap:var(--gap); padding:var(--space) 0 }
+.left-stack,.controls { display:flex; flex-direction:column; gap:var(--gap); min-width:0 }
+.left-stack { min-height:var(--height) }
+.controls { gap:calc(var(--gap) * .86) }
+.card { background:var(--panel); border:1px solid var(--edge); border-radius:var(--rad); min-width:0 }
+.view-card { flex:1; position:relative; display:flex; flex-direction:column; overflow:hidden; background:#050b16; isolation:isolate; min-height:382px }
+#space { position:relative; flex:1; overflow:hidden; user-select:none; min-height:300px; background:linear-gradient(130deg,#111b38,#040912) }
+#flightView { display:block; position:absolute; width:100%; height:100%; inset:0; cursor:grab; touch-action:none }
+#flightView:active { cursor:grabbing }
+#flightView:focus-visible { outline-offset:-4px }
+.hud-readings,.camera-tools,.drag-hint,.rates { position:absolute; display:flex; gap:6px; align-items:center; pointer-events:none; text-shadow:0 1px 5px #030816, 0 0 18px #050915 }
+.hud-readings { top:var(--pad); left:var(--pad); align-items:start; flex-direction:column; gap:2px }
+.big-angle { font-size:clamp(34px,3.15vw,50px); letter-spacing:-1.65px; line-height:1.05; font-weight:540; margin:13px 0 3px }
+.hud-label { color:#c7d4e6; font-size:14px }
+.badge { --c:var(--mint); height:28px; display:flex; align-items:center; gap:8px; padding:0 11px; color:var(--c); background:#0b1723c9; border:1px solid #324055; font-size:12px; border-radius:20px; white-space:nowrap }
+.badge span { width:7px; height:7px; background:currentColor; border-radius:100%; box-shadow:0 0 9px currentColor }
+.badge.warn { --c:var(--orange) }
+.badge.danger { --c:var(--danger) }
+.badge.wait { --c:#c8d5ea }
+.camera-tools { top:var(--pad); right:var(--pad); pointer-events:auto; gap:9px }
+.camera-tools button { width:37px; height:37px; padding:0; border:1px solid #a6bcda42; color:#d2def1; background:#0f1a2cb0; border-radius:9px }
+.camera-tools .ic { width:19px; height:19px }
+.rates,.drag-hint { bottom:calc(var(--pad) * .82); font-size:13px; color:#d4e0ef }
+.drag-hint { left:var(--pad); gap:7px }
+.drag-hint .ic { width:21px; height:21px }
+.rates { right:var(--pad); gap:9px }
+.rates b { color:white; font-family:var(--mono); font-size:14px; font-weight:500 }
+.transport { background:#121c2a; border-top:1px solid #2a3649; display:flex; align-items:center; gap:10px; padding:15px var(--pad); flex:none }
+.round,.icon-button { width:43px; height:43px; padding:0; flex-shrink:0; border-radius:50% }
+.round { color:#08151d; background:var(--mint) }
+.round:not(:disabled):hover,button.primary:not(:disabled):hover { background:#92f8e3; color:#08151d }
+.round .ic { width:21px; height:21px }
+.icon-button { color:#d3deef; width:38px; height:38px }
+.icon-button .ic { width:22px; height:22px }
+.clock { color:#e4edfc; white-space:nowrap; border-left:1px solid #344154; line-height:1.28; padding-left:19px; margin-left:1px; display:grid; align-items:center; min-height:27px }
+#clockTime { font:500 19px var(--mono); letter-spacing:.4px }
+#actualRate { line-height:1; color:var(--mint); font-size:12px }
+#actualRate:not(:empty) { margin-top:4px }
+.time-select { margin-left:auto; display:flex; align-items:center; gap:14px }
+.time-label { color:var(--dim); font-size:14px }
+.segments { display:flex; align-items:stretch; background:var(--inset); border-radius:9px; padding:3px; gap:2px; border:1px solid #253248 }
+.segments button { flex:1; height:30px; border-radius:6px; background:none; font-weight:520; font-size:14px; padding:0 9px; color:#b6c6dd }
+.segments button[aria-pressed=true],.segments button[aria-pressed=true]:not(:disabled):hover { background:#243948; color:var(--mint); border-color:#375460; font-weight:620 }
+#speeds button { min-width:clamp(44px,4vw,68px) }
+.view-card.expanded { position:fixed; z-index:20; inset:0; width:100%; height:100dvh; border-radius:0; min-height:0 }
+body:has(.expanded) { overflow:hidden }
+.instruments { padding:calc(var(--pad) * .94) var(--pad) var(--pad) }
+.title-row, .line, .small-stats { display:flex; justify-content:space-between; align-items:center; gap:10px }
+.title-row { min-height:25px }
+.title-row .ic { width:21px; height:21px; color:#b6c6dc }
+.limit { color:var(--dim); display:flex; align-items:center; gap:6px; font-size:13px }
+.limit strong { color:#c3cfe0; font-weight:500 }
+.rotors { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:clamp(16px,2.2vh,24px) }
+.rotor { min-width:0; position:relative }
+.rotor+.rotor { border-left:1px solid #2c384c; padding-left:calc(var(--pad)*1.17) }
+.rotor:not(:last-child) { padding-right:calc(var(--pad)*1.17) }
+.reading,.capacity { display:flex; align-items:center; gap:12px }
+.hub { width:31px; height:31px; border-radius:50%; font-size:15px; color:var(--color); display:grid; place-items:center; font-weight:680; background:color-mix(in srgb,var(--color) 12%,var(--panel)); border:1px solid color-mix(in srgb,var(--color) 33%,var(--panel)) }
+.rotation { font-size:clamp(21px,1.85vw,30px); line-height:1.2; letter-spacing:-.65px; white-space:nowrap }
+.rotation small { font-size:14px; font-weight:400; color:#96a8c2; letter-spacing:0 }
+.capacity { gap:10px; margin-top:12px }
+.capacity b { color:var(--color); font-size:14px; font-weight:600; line-height:1.15 }
+.scale,.strip { height:7px; border-radius:5px; flex:1; overflow:hidden; background:var(--rail) }
+.scale>div,.strip>div { background:var(--color,var(--mint)); height:100%; border-radius:5px }
+.rotor.full { --color:var(--danger) }
+.rotor.full .rotation { color:var(--danger) }
+.controls>.card { padding:var(--pad); display:flex; flex-direction:column; justify-content:space-between; gap:15px }
+.controls .target-panel,.controls .gas-panel,.controls .lesson-panel,.controls .challenge-panel { flex:1.1 0 auto }
+.controls .sun-panel,.controls .exposure-panel { flex:.86 0 auto }
+.controls .experiment-data { flex:1.1 0 auto }
+.target-panel h2 .ic,.lesson-panel h2 .ic,.experiment-data h2 .ic,.challenge-panel h2 .ic,.notebook h2 .ic { color:var(--mint) }
+.sun-panel h2 .ic,.exposure-panel h2 .ic { color:var(--orange) }
+.gas-panel h2 .ic { color:var(--purple) }
+.picker { position:relative; display:inline-flex; flex:none; align-items:center }
+select { appearance:none; -webkit-appearance:none; padding:0 30px 0 11px; background:var(--inset); border:1px solid #314055; border-radius:8px; font-size:13px; font-weight:500; height:33px; line-height:1.2 }
+select:not(:disabled):hover { background:#1a2636 }
+.picker .ic { width:15px; height:15px; position:absolute; right:9px; pointer-events:none; color:var(--dim) }
+.angles { display:grid; gap:10px }
+.angle { display:grid; grid-template-columns:45px 1fr 59px; align-items:center; gap:14px; font-size:14px }
+.angle>label:first-child { color:#c3cfe0 }
+input[type=range] { --portion:50%; width:100%; min-width:0; margin:0; height:28px; background:transparent; appearance:none; cursor:pointer; border-radius:6px }
+input[type=range]::-webkit-slider-runnable-track { height:5px; border-radius:6px; background:linear-gradient(to right,#48cbb7 0 var(--portion),#324056 var(--portion) 100%) }
+input[type=range]::-webkit-slider-thumb { appearance:none; background:#77f6de; width:15px; height:15px; border-radius:50%; margin-top:-5px; border:1.5px solid #b7f9ea; box-shadow:0 0 0 3px #13212a80 }
+input[type=range]::-moz-range-track { height:5px; background:#324056; border-radius:6px }
+input[type=range]::-moz-range-progress { height:5px; background:#48cbb7; border-radius:6px }
+input[type=range]::-moz-range-thumb { background:#77f6de; border-color:#b7f9ea; width:14px; height:14px; border-radius:50% }
+.number { display:flex; align-items:center; border-radius:7px; border:1px solid #2e3b50; height:31px; background:var(--inset); padding:0 9px 0 3px; line-height:1 }
+.number:focus-within { border-color:var(--mint) }
+input[type=number] { appearance:textfield; -moz-appearance:textfield; min-width:0; width:100%; padding:0; background:none; text-align:right; border:0; outline:none; line-height:1.4; font-weight:540 }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { appearance:none; margin:0 }
+.number span { color:var(--dim); padding-left:1.5px }
+.action { width:100%; border-radius:9px; height:var(--action); gap:9px; font-size:15px; letter-spacing:-.09px; font-weight:600; padding-inline:12px }
+.action .ic { width:20px; height:20px }
+.primary { background:var(--mint); color:#062320; border-color:#82f5df }
+.secondary { background:#192638; color:#e1eafa; border-color:#33445c }
+.secondary:not(:disabled):hover { background:#21364c; border-color:#4b6686 }
+.toggle { position:relative; display:inline-flex; align-items:center; gap:9px; font-size:13px; color:var(--dim); user-select:none }
+.toggle input { width:1px; height:1px; position:absolute; opacity:0; top:0; right:16px }
+.switch { background:#37455b; border-radius:20px; padding:3px; width:38px; height:22px; display:flex; align-items:center; transition:background .15s }
+.switch::before { content:''; width:16px; height:16px; border-radius:50%; background:#c1cde0; transition:transform .15s }
+.toggle input:checked+.switch { background:var(--mint) }
+.toggle input:checked+.switch::before { transform:translateX(16px); background:#0e312d }
+.toggle input:focus-visible+.switch { outline:2px solid white; outline-offset:3px }
+.toggle:has(input:disabled) { cursor:default; opacity:.7 }
+#solarText { min-height:3.06em }
+#solarText.attention,#missionHint.attention { color:#ffd190 }
+#solarText.attention strong,#missionHint.attention strong,.bad { color:var(--danger) }
+.good { color:var(--mint) }
+.line { font-size:14px; color:#afbed3 }
+.line strong { color:var(--ink) }
+.strip { height:8px; margin-top:9px }
+.fuel-meter .strip { background:#31374b; position:relative }
+.fuel-meter .strip::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px), var(--panel) calc(5% - 2px) 5%) }
+#fuelBar { --color:var(--purple) }
+#pulses button { min-width:clamp(52px,4.6vw,71px); font-size:13px; height:28px }
+.thruster { background:#282443; border:1px solid #544881; color:#d5c9ff }
+.thruster:not(:disabled):hover { background:#393259; border-color:#9078e6 }
+.thruster b { font-size:13px; font-weight:500; padding-left:11px; border-left:1px solid #695e8b; margin-left:3px; color:#c1b0f1 }
+#manual { display:flex; align-items:stretch; gap:6px }
+#manual select { width:54px; height:100%; padding-left:11px }
+#manual button { flex:1; padding:0 5px; gap:4px; height:40px; font-size:13px; border-color:#374863; background:#1f2d40 }
+#manual .ic { width:15px; height:15px }
+#manual #positive { color:var(--mint) }
+#manual button:hover { background:#2d4057 }
+#lessonTabs button { padding:0 6px; font-size:13px }
+.small-stats,.value-row { font-size:13px; color:var(--dim) }
+.value-row { background:var(--inset); border-radius:9px; display:flex; gap:6px; padding:12px; justify-content:space-between; align-items:center; text-align:center }
+.value-row strong { display:block; color:var(--ink); font:500 17px var(--mono); margin-top:3px }
+.stages { display:flex; gap:6px }
+.stages i { display:block; width:21px; height:6px; border-radius:4px; background:#29364a }
+.stages i.now { background:var(--mint) }
+.stages i.done { background:#328575 }
+#exposureTime,.small-stats b { color:#e4edff }
+#exposureTime { font-size:14px }
+#exposurePanel .strip { margin:0; flex:none }
+.notebook { padding:var(--pad); max-height:var(--height); overflow:auto; scrollbar-gutter:stable }
+.text-link { padding:5px; color:var(--mint); font-size:13px; font-weight:500; gap:4px }
+.text-link .ic { width:16px; height:16px; color:currentColor }
+.notebook p { margin-top:12px; font-size:13px; line-height:1.53 }
+.formula-block { margin:18px 0; padding-top:17px; border-top:1px solid var(--rule) }
+.formula-block h3 { display:flex; align-items:center; justify-content:space-between }
+.formula-block .line { margin-top:12px }
+.formula { font:italic 19px Cambria,Georgia,serif; text-align:center; margin:14px auto; color:#a1f6e5; line-height:1.45 }
+.formula.fitted { font-size:16px }
+.formula sub { font-size:.72em }
+table { width:100%; border-collapse:collapse; font-size:13px }
+th,td { padding:7px 3px; border-bottom:1px solid #263144; text-align:right; font-weight:500 }
+td { font-family:var(--mono) }
+th:first-child { text-align:left; color:var(--dim) }
+#momentum thead th:not(:first-child) { color:var(--teal) }
+#momentum thead th:nth-child(3) { color:var(--orange) }
+#momentum thead th:nth-child(4) { color:var(--purple) }
+#momentum tr:last-child td { color:var(--mint) }
+
+#spinDiagram { display:flex; align-items:center; justify-content:space-evenly; gap:12px; padding:4px 0 }
+#spinDiagram>div { display:flex; flex-direction:column; align-items:center; gap:7px; font-size:13px; color:var(--dim) }
+.hand { border:3px solid currentColor; width:56px; height:56px; display:block; border-radius:50%; background:var(--inset); color:var(--color); position:relative }
+.hand i { position:absolute; width:6px; height:6px; background:currentColor; border-radius:50%; top:calc(50% - 3px); left:calc(50% - 3px) }
+.hand i::before { content:''; width:2px; height:20px; border-radius:3px; background:currentColor; bottom:50%; left:2px; position:absolute }
+.hand i::after { content:''; width:6px; height:6px; position:absolute; left:0; top:-20px; background:currentColor; border-radius:50% }
+.hand.bus { color:#aabdd7; width:49px; height:49px; margin:3.5px; border-radius:9px }
+.hand.bus i::before { height:17px }
+.hand.bus i::after { top:-17px }
+button:focus-visible { z-index:1 }
+/* Dialog and reading material */
+#notes { width:min(710px,94%); max-height:min(90dvh,860px); color:var(--ink); background:#101927; padding:0; border-radius:18px; border:1px solid #35455e; box-shadow:0 30px 100px #0008; overflow:hidden }
+#notes[open] { display:flex; flex-direction:column }
+#notes::backdrop { background:#030916c4; backdrop-filter:blur(3px) }
+#notes .dialog-head { padding:18px 24px 0 }
+#notes h2 { font-size:21px }
+#notes h2 .ic { color:var(--mint) }
+#notes .dialog-tabs { display:flex; padding:10px 17px 0; border-bottom:1px solid var(--edge); gap:6px }
+.dialog-tabs button { border-radius:0; padding:12px; font-size:14px; color:var(--dim); border-bottom:2px solid transparent }
+.dialog-tabs button[aria-pressed=true] { border-bottom-color:var(--mint); color:var(--mint) }
+#read { padding:24px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin }
+#read h3 { color:#e1ebfb; font-size:17px; margin:24px 0 9px }
+#read h3:first-child { margin-top:0 }
+#read p,#read li,#read dd { font-size:14.5px; line-height:1.6; color:#b4c4db }
+#read p+p,#read li+li { margin-top:10px }
+#read ul,#read ol { padding-inline-start:22px }
+#read li::marker { color:var(--mint); font-weight:600 }
+#read b { color:var(--ink) }
+kbd { border:1px solid #40516d; font:13px var(--mono); padding:1px 5px; border-radius:4px }
+.callout { background:var(--inset); border-radius:9px; border:1px solid var(--edge); padding:13px 16px; margin-top:15px }
+#read .callout .formula { margin:0 0 6px }
+#read .callout p { font-size:14px }
+#report>div { border-top:1px solid var(--rule); padding:14px 0 }
+#report p { font-size:13.5px; margin-top:4px }
+#testSummary { margin:20px 0 14px; display:block }
+#read .mini { font-size:13px }
+#testButton { margin-top:15px }
+#live { position:absolute; left:0; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+@media(min-width:901px) and (min-height:837px) and (max-height:890px){
+  :root { --pad:21px; --space:19px; --action:44px; --gap:18px }
+  .controls>.card { gap:14px }
+}
+@media(min-width:1500px) and (min-height:940px){
+  :root { --header:86px; --action:50px; --pad:27px }
+  h2 { font-size:20px }
+  p,.small-print,.angle,.line { font-size:15px }
+  .angles { gap:15px }
+  .controls>.card { gap:18px }
+  .transport { padding-block:19px }
+  .instruments { padding-block:28px }
+  .capacity { margin-top:17px }
+}
+@media(max-width:1190px){
+  :root { --outer:20px; --gap:15px; --pad:18px }
+  .head-wrap { gap:10px }
+  nav button { padding:0 12px; font-size:14px }
+  .brand { gap:8px }
+  .brand-icon { width:36px; height:36px }
+  .guide-head { gap:6px }
+  .time-label { display:none }
+  .clock { padding-left:12px }
+  .rotor+.rotor { padding-left:16px }
+  .rotor:not(:last-child) { padding-right:16px }
+  .reading,.transport { gap:8px }
+  .segments button { padding:0 7px }
+}
+@media(max-width:1070px){
+  .sources { padding:0; border:none; width:32px }
+  .sources span { display:none }
+  .sources .ic { width:22px; height:22px }
+  main { grid-template-columns:minmax(0,1fr) 318px }
+  h2 { font-size:17px; gap:7px }
+  .rotation small { font-size:12px }
+  .rotation { font-size:19px }
+  .hub { width:27px; height:27px; font-size:13px }
+  #clockTime { font-size:16px }
+  #speeds button { min-width:38px; font-size:13px }
+  .action { font-size:14px }
+  .notebook { padding:16px 10px 16px 15px }
+  .notebook td { font-size:12px }
+  .fitted { font-size:15px }
+  .transport { padding:13px }
+}
+@media(max-height:836px) and (min-width:901px){
+  :root { --gap:16px; --pad:18px; --space:17px; --header:68px; --height:max(638px,calc(100svh - var(--header) - 2 * var(--space))); --action:42px }
+  .controls>.card { gap:12px }
+  h2 { font-size:17px }
+  .instruments { padding-block:16px 18px }
+  .transport { padding-block:12px }
+  .angles { gap:7px }
+  .number { height:29px }
+  .rotors { margin-top:15px }
+  .capacity { margin-top:10px }
+  .round { width:40px; height:40px }
+  .controls p { font-size:13.5px }
+  #pulses button { height:26px }
+  .big-angle { margin-top:9px }
+  .controls .lesson-panel,.controls .experiment-data { gap:9px }
+}
+@media(max-height:759px) and (min-width:901px){
+  :root { --gap:13px; --pad:15px; --space:13px; --header:62px; --height:max(592px,calc(100svh - var(--header) - 2 * var(--space))); --action:39px }
+  .controls>.card { gap:10px }
+  .transport { padding-block:10px }
+  .instruments { padding-block:14px }
+  .angles { gap:4px }
+  .number { height:27px }
+  .controls p { font-size:13px }
+  .big-angle { font-size:34px }
+  select { height:31px }
+  .rotation { font-size:21px }
+}
+@media(min-width:901px) and (max-width:965px){
+  nav { gap:0 }
+  nav button { padding:0 8px; gap:5px }
+  .hub { width:24px; height:24px }
+  .rotation { font-size:18px }
+  .rotor+.rotor { padding-left:10px }
+  .rotor:not(:last-child) { padding-right:10px }
+}
+@media(max-width:900px){
+  :root { --outer:18px; --gap:14px; --pad:18px; --space:16px; --height:auto; --header:auto; --action:44px }
+  .head-wrap { height:auto; min-height:104px; flex-wrap:wrap; gap:7px; padding:12px 0 10px }
+  .brand h1 { font-size:19px }
+  .guide-head { margin-left:auto }
+  .sources { width:auto; padding:0 8px }
+  .sources span { display:inline }
+  nav { order:3; width:100%; justify-content:space-between }
+  nav button { height:38px; flex:1 }
+  main { grid-template-columns:1fr }
+  .left-stack { min-height:0 }
+  .view-card { flex:none; height:clamp(420px,57vh,580px) }
+  .transport { padding:12px var(--pad) }
+  #clockTime { font-size:17px }
+  #speeds button { min-width:44px }
+  .clock { padding-left:15px }
+  .instruments { padding-block:15px }
+  .rotors { margin-top:14px }
+  .capacity { margin-top:9px }
+  .controls { display:grid; grid-template-columns:1fr 1fr; gap:var(--gap) }
+  .controls>.card { gap:13px; flex:none }
+  .gas-panel,.experiment-data { grid-row:1; grid-column:2 }
+  .sun-panel,.exposure-panel { grid-column:span 2 }
+  #solarText { min-height:0 }
+  .notebook { max-height:none; padding:var(--pad) }
+  .notebook p { font-size:14px }
+  .notebook td { font-size:14px }
+}
+@media(max-width:675px){
+  :root { --outer:12px; --gap:12px; --pad:15px; --space:12px; --rad:13px }
+  .brand-icon { width:32px; height:32px }
+  .brand h1 { font-size:17px; letter-spacing:-.5px }
+  .sources { padding:0 5px }
+  .sources span { display:none }
+  .guide-head { gap:1px }
+  .head-wrap { padding-block:6px 8px; min-height:96px }
+  nav { gap:3px }
+  nav button { padding:0 5px; font-size:13px; font-weight:550; gap:5px; height:36px }
+  .controls { display:flex }
+  .angle { grid-template-columns:40px 1fr 58px }
+  .rotor+.rotor { padding-left:10px }
+  .rotor:not(:last-child) { padding-right:10px }
+  .rotor .reading { gap:6px }
+  .hub { font-size:12px; width:23px; height:23px }
+  .rotation { font-size:18px; letter-spacing:-.2px }
+  .rotation small { display:none }
+  .capacity b { font-size:12px }
+  .capacity { margin-top:6px; gap:5px }
+  .scale { height:5px }
+  .hud-label,.rates,.drag-hint { font-size:12px }
+  .rates b { font-size:12px }
+  .badge { height:23px; font-size:11px; gap:6px; padding:0 8px }
+  .badge span { width:6px; height:6px }
+  .big-angle { font-size:29px; margin:7px 0 0 }
+  .camera-tools { gap:6px }
+  .camera-tools button { width:33px; height:33px }
+  .camera-tools .ic { width:17px; height:17px }
+  .view-card { height:clamp(356px,49svh,475px); min-height:0 }
+  #space { min-height:220px }
+  .transport { gap:5px; padding:10px 12px }
+  .clock { padding-left:10px; margin:0 }
+  #clockTime { font-size:15px; letter-spacing:0 }
+  #actualRate { font-size:11px }
+  #speeds button { min-width:34px; padding-inline:5px; height:28px; font-size:12px }
+  .round { width:37px; height:37px }
+  .icon-button { width:33px; height:33px }
+  #read { padding:18px }
+  #notes .dialog-head { padding:14px 16px 0 }
+  #notes h2 { font-size:18px }
+  #notes .dialog-tabs { padding:8px 8px 0; gap:2px }
+  #notes .dialog-tabs button { flex:1; font-size:13px; padding:10px 4px }
+}
+@media(max-width:530px){
+  nav { gap:3px }
+  nav button { flex:1 1 auto }
+  nav .ic { display:none }
+  .instruments { padding:12px }
+  .instruments h2 { font-size:15px; gap:6px }
+  .instruments .ic { width:17px; height:17px }
+  .limit { font-size:12px; gap:4px }
+  .rotors { margin-top:11px }
+  .rotation { font-size:16px; letter-spacing:-.5px }
+  .rates { gap:5px }
+  #clockTime { font-size:12.5px }
+  #speeds { padding:2px; gap:0 }
+  #speeds button { min-width:29px; font-size:11.5px; padding:0 4px }
+  .clock { padding-left:4px; border:0 }
+  .transport { padding-inline:10px; gap:2px }
+  .icon-button { width:30px }
+  .icon-button .ic { width:18px; height:18px }
+  .controls select,.number input { font-size:16px }
+  .controls select { font-size:14px }
+}
+@media(max-width:385px){
+  :root { --outer:8px; --pad:12px; --gap:9px; --space:9px }
+  .brand-icon { width:26px; height:26px }
+  .brand { gap:5px }
+  .brand h1 { font-size:15.5px }
+  .guide-head button { width:28px; height:33px }
+  nav button { font-size:12px; padding-inline:3px }
+  .rotor+.rotor { padding-left:6px }
+  .rotor:not(:last-child) { padding-right:6px }
+  .rotation { font-size:14px }
+  .rotor .reading { gap:4px }
+  .instruments { padding:10px }
+  .round { width:32px; height:32px }
+  #clockTime { font-size:11.5px }
+  .transport { padding-inline:7px }
+  #speeds button { min-width:26px; padding-inline:3px; font-size:11px }
+  .controls h2 { font-size:16px }
+  .controls .ic { width:17px; height:17px }
+  .notebook td { font-size:12px }
+  #notes .dialog-tabs button { font-size:12px }
+}
+
+@media (min-width:901px) and (max-height:686px){
+  :root { --gap:10px; --pad:13px; --action:36px; --rad:13px; --space:10px; --header:55px; --height:max(515px, calc(100svh - var(--header) - var(--space)*2)) }
+  .brand-icon { width:34px; height:34px }
+  h1 { font-size:19px }
+  nav button { height:36px; font-size:14px }
+  .sources { height:33px }
+  .controls>.card { gap:7px; padding-block:11px }
+  .controls p,.line { font-size:13px; line-height:1.38 }
+  #solarText { min-height:2.76em }
+  .controls .title-row { min-height:22px }
+  .controls h2,.title-row h2 { font-size:16px }
+  .controls .ic,.title-row .ic { width:18px; height:18px }
+  .controls .picker .ic { width:15px; height:15px }
+  .controls .angle { font-size:13px }
+  .controls select { height:28px }
+  .action { font-size:14px }
+  .number,input[type=range] { height:24px }
+  .angles { gap:3px }
+  .strip { height:7px; margin-top:5px }
+  #pulses button,.segments button { height:24px }
+  .transport { padding-block:8px }
+  .round { width:36px; height:36px }
+  .icon-button { height:34px }
+  #clockTime { font-size:16px }
+  .rotors { margin-top:10px }
+  .rotation { font-size:19px }
+  .hub { height:25px; width:25px; font-size:13px }
+  .reading { gap:9px }
+  .capacity { margin-top:7px }
+  .capacity b { font-size:13px }
+  .scale { height:6px }
+  .instruments { padding-block:10px 12px }
+  .view-card { min-height:344px }
+  #space { min-height:280px }
+  .controls .value-row { padding:7px 12px }
+  .value-row strong { font-size:16px }
+  .controls .experiment-data,.controls .lesson-panel { gap:7px }
+  #manual button { height:36px }
+  #manual select { height:100% }
+  .big-angle { font-size:30px }
+  .hud-label { font-size:13px }
+}
+@media(min-width:901px) and (max-width:1070px) and (max-height:835px){
+  .controls p { font-size:13px; line-height:1.42 }
+  .controls .value-row { padding:8px 12px }
+  .controls .exposure-panel { gap:8px }
+  h1 { font-size:17px }
+}
+@media(max-width:675px){
+  .target-panel .angles { display:grid; grid-template-columns:1fr 1fr 1fr; gap:13px }
+  .target-panel .angle { grid-template-columns:auto 1fr; gap:2px; align-content:center }
+  .target-panel input[type=range] { grid-column:1/-1; grid-row:2; height:25px }
+  .target-panel .number { width:56px; height:29px; justify-self:end; font-size:13px; padding-right:6px }
+  .target-panel .number input { font-size:14px }
+  .target-panel .angle>label:first-child { font-size:13px }
+  .controls>.target-panel { gap:11px }
+  .view-card { height:clamp(328px,47svh,455px) }
+}
+@media(max-width:385px){
+  .target-panel .angles { gap:9px }
+  .target-panel .angle>label:first-child { font-size:12px }
+  .target-panel .number { width:48px; padding-right:5px }
+  .target-panel .number input { font-size:13px }
+}
+#point.tracking { background:#1b303a; color:#a4dcd7; border-color:#36565d }
+#point.tracking:hover { background:#2b404d; color:var(--ink) }
+#fast.suggested { background:var(--mint); color:#062320; border-color:#82f5df }
+#fast.suggested:hover { background:#92f8e3 }
+#burn.suggested { color:#1b1236; background:#c5afff; border-color:#dbcaff }
+#burn.suggested:hover { background:#d4c4ff }
+#burn.suggested b { color:#38265b; border-color:#9a87bf }
+@media(prefers-reduced-motion:reduce){
+  *, *::before { transition:none!important }
+}
+</style>
+</head>
+<body>
+<svg class="library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a.8.8 0 0 0 1.2.7l12-7.2a.8.8 0 0 0 0-1.4l-12-7.2a.8.8 0 0 0-1.2.7Z"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.5c0-1.1 1.2-1.7 2.2-1.1l12.2 7.4a1.4 1.4 0 0 1 0 2.4l-12.2 7.4C7.2 21.2 6 20.6 6 19.5Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C9.6 4.4 5.4 4 2 4.8v14c3.8-.9 7.8-.5 10 1.3 2.2-1.8 6.2-2.2 10-1.3v-14c-3.4-.8-7.6-.4-10 1.7Zm0 0v13.2"/></symbol>
+  <symbol id="i-math" viewBox="0 0 24 24"><path d="M19 7V4H5l7 8-7 8h14v-3"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24"><path d="M7 3h10v5.5c0 4-2.3 6.5-5 6.5s-5-2.5-5-6.5ZM7 5H2.5C2.5 9.2 4 12 8 12m9-7h4.5c0 4.2-1.5 7-5.5 7m-4 3v5m-4 1h8"/></symbol>
+  <symbol id="i-notes" viewBox="0 0 24 24"><path d="M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18m4-13h4m-4 4h4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.3"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5.6 1.55c-.75 1.12-2.6 1.5-2.6 3M12 17v.15"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5Zm0 0 9 4.5 9-4.5M12 12v9"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+  <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/></symbol>
+  <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M19 6.5C9 2-4 14 4 16.8c8 3.6 23-7 16-10.1M16 5.5l4.5.3-1.4 4.1"/><circle cx="11.4" cy="11.5" r="1.8" fill="currentColor"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8.3 8.3 0 1 1 1.5 7M3.6 4.5V10h5.5"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M3.8 17.9a9.6 9.6 0 1 1 16.4 0H3.8ZM12 14l4.2-5.5"/><circle cx="12" cy="14" r="1.2"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8-12 6 6-6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 7h12v12M17 7 5 19"/></symbol>
+  <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6m0 6v6M4.2 7.5l5.2 3m5.2 3 5.2 3m0-9-5.2 3m-5.2 3-5.2 3"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
+  <symbol id="i-aim" viewBox="0 0 24 24"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.7"/><path d="M12 1.5v2.3m0 16.4v2.3M1.5 12h2.3m16.4 0h2.3M4.6 4.6l1.6 1.6m11.6 11.6 1.6 1.6m-14.8 0 1.6-1.6M17.8 6.2l1.6-1.6"/></symbol>
+  <symbol id="i-fire" viewBox="0 0 24 24"><path d="M13 2c.7 5-4.9 7.2-3 11.2 1.7-1 3.2-2.4 3.6-4.5 1.4 1.1 2.5 3.1 2.6 4.4 1.6-.8 2.4-2.2 2.3-4.3 4.5 6.5.1 13.2-6.3 13.2C6.5 22 3 17.9 4.4 12.5 5.2 9.1 9 8.1 13 2Z"/></symbol>
+  <symbol id="i-nozzle" viewBox="0 0 24 24"><path d="M9 3h6l1 5H8Zm-1 5-3 6h14l-3-6M9 17l-2 4m5-4v5m3-5 2 4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M11 4a1.1 1.1 0 0 1 2 0l9 15a1.1 1.1 0 0 1-1 1.6H3A1.1 1.1 0 0 1 2 19ZM12 9v4.5m0 3.4v.1"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<noscript>This offline simulator needs JavaScript enabled in your browser.</noscript>
+<header>
+  <div class="head-wrap">
+    <div class="brand">
+      <svg viewBox="0 0 46 46" role="img" aria-label="Satellite orbit" class="brand-icon">
+        <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse transform="rotate(-37 23 23)" cx="23" cy="23" rx="24" ry="11.5" stroke-width="1.7"/>
+          <g transform="rotate(32 23 23)" stroke-width="1.6">
+            <rect x="17.5" y="17" width="11" height="12" rx="2" fill="#0c1422"/>
+            <path d="M8 19h7v8H8zm23 0h7v8h-7zM18 23h-3m16 0h-3M8 23h7m16 0h7M23 17v-3m-3.2-1.6q3.2 3.6 6.4 0"/>
+          </g>
+        </g>
+        <circle cx="39.6" cy="7.6" r="3.7" fill="currentColor" stroke="#090f19" stroke-width="1.5"/>
+      </svg>
+      <h1>The Uncontrollable Satellite</h1>
+    </div>
+    <nav aria-label="Modes" id="modes">
+      <button data-mode="play" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg>Play</button>
+      <button data-mode="lab" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-book"></use></svg>Understand</button>
+      <button data-mode="math" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-math"></use></svg>Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-cup"></use></svg>Challenge</button>
+    </nav>
+    <div class="guide-head">
+      <button class="sources" data-note="model" title="Model assumptions, public sources, and physics tests"><svg class="ic" aria-hidden="true"><use href="#i-notes"></use></svg><span>Sources &amp; tests</span></button>
+      <button class="help" data-note="guide" aria-label="How to play" title="How to play and keyboard controls"><svg class="ic" aria-hidden="true"><use href="#i-help"></use></svg></button>
+    </div>
+  </div>
+</header>
+<main id="workspace" data-mode="play">
+  <div class="left-stack">
+    <section class="card view-card" id="view" aria-label="Satellite and simulation clock">
+      <div id="space">
+        <canvas id="flightView" tabindex="0" aria-label="3D satellite. Drag or use arrow keys to orbit. Use plus and minus to zoom, Home to reset the view."></canvas>
+        <div class="hud-readings">
+          <div id="status" class="badge" role="status"><span></span><b id="statusText">Ready</b></div>
+          <div class="big-angle" id="error">26.4°</div>
+          <div class="hud-label" id="errorLabel">Pointing error</div>
+        </div>
+        <div class="camera-tools">
+          <button title="Reset camera (Home)" aria-label="Reset camera" id="homeCam"><svg class="ic" aria-hidden="true"><use href="#i-home"></use></svg></button>
+          <button title="Expand view (F)" aria-label="Expand view" id="expand" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-expand"></use></svg></button>
+        </div>
+        <div class="drag-hint"><svg class="ic" aria-hidden="true"><use href="#i-orbit"></use></svg><span>Drag to orbit</span></div>
+        <div class="rates" title="Magnitude of the satellite body angular velocity">Body rate <b id="bodyRate">0.00°/s</b></div>
+      </div>
+      <div class="transport">
+        <button id="playPause" class="round" title="Play or pause (Space)" aria-label="Play"><svg class="ic" aria-hidden="true"><use href="#i-go"></use></svg></button>
+        <button id="restart" class="icon-button" title="Reset this run (R)" aria-label="Reset this run"><svg class="ic" aria-hidden="true"><use href="#i-reset"></use></svg></button>
+        <div class="clock" title="Elapsed simulated time: days, hours, minutes, seconds">
+          <span id="clockTime">00:00:00</span><span id="actualRate"></span>
+        </div>
+        <div class="time-select">
+          <span class="time-label">Time</span>
+          <div class="segments" id="speeds" role="group" aria-label="Simulation speed">
+            <button data-speed="1" title="Real time">1×</button>
+            <button data-speed="5" aria-pressed="true">5×</button>
+            <button data-speed="25">25×</button>
+            <button data-speed="200">200×</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="card instruments" aria-label="Wheel speed gauges">
+      <div class="title-row">
+        <h2><svg class="ic" aria-hidden="true"><use href="#i-wheel"></use></svg>Reaction wheels</h2>
+        <span class="limit">Limit <strong>±6,500 rpm</strong></span>
+      </div>
+      <div class="rotors">
+          <div class="rotor color0" id="rotor0">
+            <div class="reading"><span class="hub">X</span><span class="rotation"><b id="rpm0">0</b> <small>rpm</small></span></div>
+            <div class="capacity"><div class="scale"><div id="bar0"></div></div><b id="pct0">0%</b></div>
+          </div>
+          <div class="rotor color1" id="rotor1">
+            <div class="reading"><span class="hub">Y</span><span class="rotation"><b id="rpm1">0</b> <small>rpm</small></span></div>
+            <div class="capacity"><div class="scale"><div id="bar1"></div></div><b id="pct1">0%</b></div>
+          </div>
+          <div class="rotor color2" id="rotor2">
+            <div class="reading"><span class="hub">Z</span><span class="rotation"><b id="rpm2">0</b> <small>rpm</small></span></div>
+            <div class="capacity"><div class="scale"><div id="bar2"></div></div><b id="pct2">0%</b></div>
+          </div>
+      </div>
+    </section>
+  </div>
+  <aside class="controls" id="controls" aria-label="Flight controls">
+    <section class="card target-panel" id="playPanel">
+      <div class="title-row">
+        <h2><svg class="ic" aria-hidden="true"><use href="#i-target"></use></svg>Target attitude</h2>
+        <label class="picker">
+          <select id="preset" aria-label="Choose a target">
+            <option value="0">Target A</option><option value="1">Target B</option><option value="2">Target C</option>
+            <option value="3">Zero</option><option value="4" hidden>Custom</option>
+          </select><svg class="ic" aria-hidden="true"><use href="#i-down"></use></svg>
+        </label>
+      </div>
+      <div class="angles">
+            <div class="angle" title="Yaw about the Z axis">
+              <label for="angle0">Yaw</label>
+              <input id="angle0" type="range" min="-90" max="90" step="1" value="-25" aria-label="Target yaw in degrees">
+              <label class="number"><input id="num0" type="number" min="-90" max="90" step="1" value="-25" aria-label="Enter yaw degrees"><span>°</span></label>
+            </div>
+            <div class="angle" title="Pitch about the X axis">
+              <label for="angle1">Pitch</label>
+              <input id="angle1" type="range" min="-60" max="60" step="1" value="-8" aria-label="Target pitch in degrees">
+              <label class="number"><input id="num1" type="number" min="-60" max="60" step="1" value="-8" aria-label="Enter pitch degrees"><span>°</span></label>
+            </div>
+            <div class="angle" title="Roll about the Y axis">
+              <label for="angle2">Roll</label>
+              <input id="angle2" type="range" min="-90" max="90" step="1" value="-5" aria-label="Target roll in degrees">
+              <label class="number"><input id="num2" type="number" min="-90" max="90" step="1" value="-5" aria-label="Enter roll degrees"><span>°</span></label>
+            </div>
+      </div>
+      <button id="point" class="action primary"><svg class="ic" aria-hidden="true"><use href="#i-aim"></use></svg><span>Point at target</span></button>
+    </section>
+    <section class="card lesson-panel" id="labPanel" hidden>
+      <div class="title-row"><h2><svg class="ic" aria-hidden="true"><use href="#i-book"></use></svg>Experiments</h2><small id="lessonNo"></small></div>
+      <div class="segments" id="lessonTabs" role="group" aria-label="Experiment">
+        <button data-stage="0">1. Turn</button><button data-stage="1">2. Fill</button><button data-stage="2">3. Recover</button>
+      </div>
+      <p id="lessonText"></p>
+      <div id="manual">
+        <label class="picker">
+          <select id="motorAxis" aria-label="Manual wheel axis"><option>X</option><option>Y</option><option selected>Z</option></select><svg class="ic" aria-hidden="true"><use href="#i-down"></use></svg>
+        </label>
+        <button id="negative" title="One second of negative motor torque" aria-label="Negative torque pulse"><svg class="ic" aria-hidden="true"><use href="#i-minus"></use></svg> Spin</button>
+        <button id="brake" title="Brake this wheel to rest">Brake</button>
+        <button id="positive" title="One second of positive motor torque" aria-label="Positive torque pulse"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg> Spin</button>
+      </div>
+      <button id="labAction" class="action primary" hidden></button>
+    </section>
+    <section class="card challenge-panel" id="missionPanel" hidden>
+      <div class="title-row"><h2><svg class="ic" aria-hidden="true"><use href="#i-cup"></use></svg><span id="missionTitle">Target 1 of 3</span></h2><div id="targetsDone" class="stages"><i></i><i></i><i></i></div></div>
+      <p id="objective"></p>
+      <div id="missionValues" class="value-row"></div>
+      <button class="action primary" id="missionAction"><svg class="ic" aria-hidden="true"><use href="#i-aim"></use></svg>Track target</button>
+    </section>
+    <section class="card sun-panel" id="solarPanel">
+      <div class="title-row">
+        <h2><svg class="ic" aria-hidden="true"><use href="#i-sun"></use></svg><span id="sunTitle">Sunlight</span></h2>
+        <label class="toggle" title="Switch the external sunlight torque on or off"><span id="sunLabel">On</span><input id="sunSwitch" type="checkbox" role="switch" aria-label="Sunlight torque" checked><span class="switch"></span></label>
+      </div>
+      <p id="solarText"></p>
+      <button class="action secondary" id="fast" title="Advance a settled hold at 50,000×. Automatically slow down at saturation."><svg class="ic" aria-hidden="true"><use href="#i-forward"></use></svg><span>Fast-forward to limit</span></button>
+      <div class="small-stats" id="insteadOfFast" hidden></div>
+    </section>
+    <section class="card exposure-panel" id="exposurePanel" hidden>
+      <div class="title-row"><h2><svg class="ic" aria-hidden="true"><use href="#i-clock"></use></svg>Observation</h2><span id="exposureTime"></span></div>
+      <div class="strip"><div id="progress"></div></div>
+      <p class="small-print" id="missionHint"></p>
+      <div class="small-stats"><span id="fuelScore"></span><span id="bestScore"></span></div>
+    </section>
+    <section class="card gas-panel" id="gasPanel">
+      <div class="title-row">
+        <h2><svg class="ic" aria-hidden="true"><use href="#i-nozzle"></use></svg>Thrusters</h2>
+        <label class="picker" title="Wheel to unload. Auto selects the fastest wheel.">
+          <select id="dumpAxis" aria-label="Wheel to unload">
+            <option value="-1">Auto · Z</option><option value="0">X wheel</option><option value="1">Y wheel</option><option value="2">Z wheel</option>
+          </select><svg class="ic" aria-hidden="true"><use href="#i-down"></use></svg>
+        </label>
+      </div>
+      <div class="fuel-meter">
+        <div class="line"><span>Fuel remaining</span><strong id="fuelText">277 mg</strong></div>
+        <div class="strip"><div id="fuelBar"></div></div>
+      </div>
+      <div class="line pulse-line" title="Maximum wheel speed to remove in a pulse, as a fraction of the 6,500 rpm limit">
+        <span>Unload</span>
+        <div class="segments" id="pulses" role="group" aria-label="Unload as a percentage of maximum wheel speed">
+          <button data-amount="0.1">10%</button><button data-amount="0.25" aria-pressed="true">25%</button><button data-amount="0.5">50%</button>
+        </div>
+      </div>
+      <button id="burn" class="action thruster"><svg class="ic" aria-hidden="true"><use href="#i-fire"></use></svg><span>Fire thrusters</span><b id="cost"></b></button>
+    </section>
+    <section class="card experiment-data" id="experimentData" hidden>
+      <div class="title-row"><h2><svg class="ic" aria-hidden="true"><use href="#i-wheel"></use></svg>Spin balance</h2><small>mN·m·s</small></div>
+      <div id="spinData" class="value-row"></div>
+      <div id="spinDiagram" aria-hidden="true">
+        <div><span class="hand" id="wheelHand"><i></i></span><span id="wheelMotion"></span></div>
+        <div><span class="hand bus" id="bodyHand"><i></i></span><span id="busMotion"></span></div>
+      </div>
+      <p id="spinExplanation"></p>
+      <button id="nextExperiment" class="action secondary">Next: Fill a wheel <svg class="ic" aria-hidden="true"><use href="#i-right"></use></svg></button>
+    </section>
+  </aside>
+  <aside class="card notebook" id="mathPanel" hidden aria-label="Mathematics for the Play session">
+    <div class="title-row"><h2><svg class="ic" aria-hidden="true"><use href="#i-math"></use></svg>Live mathematics</h2><button class="text-link" id="toPlay">Edit target <svg class="ic" aria-hidden="true"><use href="#i-right"></use></svg></button></div>
+    <p>These readings follow the <b>Play</b> run. Pause to inspect a maneuver, or switch off sunlight and check the inertial total.</p>
+    <div class="formula-block">
+      <h3>Angular momentum <small>mN·m·s</small></h3>
+      <div class="formula" data-tex="\mathbf{H}_I=R(\mathbf{I}\boldsymbol{\omega}+\mathbf{h})">H<sub>I</sub> = R (Iω + h)</div>
+      <table id="momentum">
+        <thead><tr><th>Frame</th><th>X</th><th>Y</th><th>Z</th></tr></thead>
+        <tbody>
+          <tr><th>Body Iω</th><td></td><td></td><td></td></tr>
+          <tr><th>Wheels h</th><td></td><td></td><td></td></tr>
+          <tr><th>Body sum</th><td></td><td></td><td></td></tr>
+          <tr><th>Inertial H<sub>I</sub></th><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+      <p>R maps body axes to inertial space. Only external torques change the inertial total. Internal motors exchange spin.</p>
+      <div class="formula" data-tex="\dot{\mathbf{H}}_I=\boldsymbol{\tau}_{sun}+R\boldsymbol{\tau}_{jet}">dH<sub>I</sub>/dt = τ<sub>sun</sub> + Rτ<sub>jet</sub></div>
+      <div class="line"><span id="mathSunValue"></span><label class="toggle"><span>Sun</span><input id="mathSun" aria-label="Sunlight torque" type="checkbox" role="switch" checked><span class="switch"></span></label></div>
+    </div>
+    <div class="formula-block">
+      <h3>Time to the first limit</h3>
+      <div class="formula" data-tex="t_i=\frac{h_{max}-\operatorname{sgn}(\tau_i)h_i}{|\tau_i|}">t<sub>i</sub> = (h<sub>max</sub> − sgn(τ<sub>i</sub>) h<sub>i</sub>) / |τ<sub>i</sub>|</div>
+      <p id="mathTime"></p>
+      <p>Assume a fixed attitude, with each τ<sub>i</sub> the sunlight torque projected onto a body axis. An axis with zero torque does not fill.</p>
+      <div class="callout">
+        <b>One-axis check · starting empty</b>
+        <div class="formula fitted" data-tex="\frac{0.020\,\mathrm{N\,m\,s}}{2.4624\times10^{-8}\,\mathrm{N\,m}}=812215.72\,\mathrm{s}">0.020 / (2.4624 × 10⁻⁸) = 812,215.72 s</div>
+        <p>With the sunlight torque entirely on Z, a full wheel takes 9.40 days from rest. A half-full one facing the same push takes half as long. Try Understand → Fill.</p>
+      </div>
+    </div>
+    <div class="formula-block">
+      <h3>Wheel and bus dynamics</h3>
+      <div class="formula" data-tex="h_i=J\Omega_i,\quad\dot h_i=u_i">h<sub>i</sub> = JΩ<sub>i</sub> &nbsp; · &nbsp; dh<sub>i</sub>/dt = u<sub>i</sub></div>
+      <div class="formula fitted" data-tex="I\dot\omega=R^T\dot H_I-\omega\times(I\omega+h)-u">I dω/dt = Rᵀ dH<sub>I</sub>/dt − ω × (Iω + h) − u</div>
+      <p>I is locked inertia, ω is body rate, Ω is relative rotor speed. At the stop, positive speed-up in that direction is blocked. Braking still works.</p>
+    </div>
+    <div class="formula-block">
+      <h3>Unloading cost</h3>
+      <div class="formula" data-tex="\Delta m=|\Delta h|/(r I_{sp}g_0)">Δm = |Δh| / (r I<sub>sp</sub> g<sub>0</sub>)</div>
+      <p id="mathFuel"></p>
+    </div>
+    <button class="action secondary" data-note="tests"><svg class="ic" aria-hidden="true"><use href="#i-check"></use></svg>Run physics tests</button>
+  </aside>
+</main>
+
+<div id="live" aria-live="polite"></div>
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="title-row dialog-head">
+    <h2 id="notesTitle"><svg class="ic" aria-hidden="true"><use href="#i-notes"></use></svg>Satellite lab</h2>
+    <button id="close" class="icon-button" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"></use></svg></button>
+  </div>
+  <div class="dialog-tabs" role="group" aria-label="Reference pages">
+    <button data-note="guide">How to play</button>
+    <button data-note="model">Model</button>
+    <button data-note="sources">Sources</button>
+    <button data-note="tests">Tests</button>
+  </div>
+  <div id="read" tabindex="0">
+    <section id="guide" hidden>
+      <h3>Can you keep the target in sight?</h3>
+      <ol>
+        <li><b>Point.</b> Pick a target or set yaw, pitch and roll. Press <b>Point at target</b>. The white dot is the current sight direction, the green reticle the target. The error also includes roll: the dots can overlap before the full attitude is correct.</li>
+        <li><b>Hold.</b> Watch the signed X, Y and Z speeds. Accelerating a wheel turns the satellite the other way. The controller brakes to stop the turn. No propellant is used.</li>
+        <li><b>Fill.</b> Use <b>Fast-forward to limit</b>. Sunlight adds angular momentum even when the satellite looks still. With the bus held steady that momentum goes into the wheels. The clock slows at the first speed limit so you can watch the error grow.</li>
+        <li><b>Recover.</b> Choose the full wheel or leave Auto on. A 25% pulse requests one quarter of the <em>maximum</em> rpm, not the current speed. Fire the thrusters. The wheel brakes while two jets apply an opposing torque to the bus. Once there is room, wheel pointing resumes if enabled.</li>
+      </ol>
+      <p>Click <b>Stop pointing</b> to coast. The wheel motors stop accelerating, not spinning. Turn off sunlight to compare. A full wheel can still brake, but it cannot speed up further in the same direction. Other wheels may still work.</p>
+      <h3>Choose an activity</h3>
+      <p><b>Understand</b> has three repeatable experiments. Try 0.05× in Turn to see the wheel phase clearly. In <b>Mathematics</b>, inspect the live Play state in the two coordinate frames.</p>
+      <p><b>Challenge:</b> Observe three targets for 96 hours each before day 13. Only time within 0.5° and below 0.02°/s counts. Each target starts on command and automatically fast-forwards once stable. If you lose lock, exposure pauses. A blocked wheel with lost lock and an empty tank ends the attempt. The lowest fuel use wins. Best score lasts only while this page stays open.</p>
+      <p>Changing activities pauses the run you leave. Play and Mathematics share a run. Reset restarts only the current activity. Leaving the browser tab pauses the clock.</p>
+      <h3>Controls</h3>
+      <p>Drag the satellite or use the arrow keys on the focused view. Scroll on the view or press <kbd>+</kbd> / <kbd>−</kbd> to zoom. The cube or <kbd>Home</kbd> restores the camera. <kbd>F</kbd> expands the view, <kbd>Esc</kbd> exits, <kbd>Space</kbd> plays or pauses, <kbd>R</kbd> resets. Select a different speed to leave fast-forward. While firing, the clock is limited to real time.</p>
+      <div class="callout"><p>This whole lab is free and open source, under MIT-0. No internet, account, installation or saved data is needed. View the page source to read or change the model, tests and graphics.</p></div>
+    </section>
+    <section id="model" hidden>
+      <h3>What is being modeled?</h3>
+      <p>Attitude only. The satellite is a rigid body with three perpendicular rotors. The outside world adds torque through sunlight and paired jets only. Translation, orbits, gravity gradients, drag, magnetic fields, eclipses, vibration, flex, bearing losses, power, thermal limits, fuel slosh and sensor noise are not modeled. This is a teaching model, not a flight predictor.</p>
+      <h3>State and control</h3>
+      <p>Body axes are right handed. A unit quaternion rotates body vectors into inertial space. The reference attitude starts at identity; the virtual sight points along +Y. Positive rotations follow the right-hand rule: yaw about Z, pitch about the new X, then roll about the new Y. The error is the shortest full rotation to the target.</p>
+      <p>Locked bus inertia includes the rotating hardware when stationary. Wheel momentum is the extra spin relative to the bus. With this choice, the inertial total is advanced only by external torque; body rate follows from that total, attitude and wheel momentum. A two-stage midpoint rotation with normalization integrates attitude. See Mathematics for the equations.</p>
+      <div class="callout">
+        <div class="formula fitted" data-tex="u=R^T\tau_s-\omega\times(R^TH_I)-I(\nu^2 e-2\nu\omega)">u = Rᵀτ<sub>sun</sub> − ω × (RᵀH<sub>I</sub>) − I (ν²e − 2νω)</div>
+        <p>e is the body-frame error in radians. The controller compensates for the known disturbance and gyroscopic term. The ideal speed servos command relative spin momentum rate u, not a motor electrical model. Coasting means zero commanded change of relative spin, not a disconnected rotor. The torque and speed limits are independent, symmetric and hard. The sample that reaches a stop uses the allowed average torque only. No integral action or global recovery guarantee.</p>
+      </div>
+      <p>During a dump, guidance waits. Matched motor braking cancels the jet couple in the bus equation. The jet impulse changes total angular momentum. A pulse is clipped by the chosen wheel’s spin and remaining fuel, and stops at the exact fractional cutoff. Valve delays and minimum impulse bits are neglected. Fuel mass loss does not change inertia or center of mass.</p>
+      <h3>Clock and accuracy</h3>
+      <p>Regular integration uses a 0.05 s sample, with 0.001 s for slow viewing. The critically damped small-angle gain ν is twice the wheel torque divided by capacity, or 0.32 s⁻¹. These are solver and controller choices, not measured constants. At 50,000× the solver uses the constant-attitude solution only after settling (rate below 4 × 10⁻¹⁴ rad/s, error below 2 × 10⁻¹³ rad). It integrates projected wheel loading to the next stop or mission event, never past it. It does not force a target attitude.</p>
+      <p>Fast-forward first tracks at 5× and settles at 200×. At a stop it drops to 200× to show drift, then to 5× after 8° error. The labels are requested time scales. A slow device can run below them. Long browser stalls are not counted as flight time. No speed setting changes torque, fuel cost or momentum capacity.</p>
+      <h3>What the picture means</h3>
+      <p>The exterior is a schematic cutaway. The near hatch on each axis shows that axis’s rotor, not a separate wheel on each face. Colors identify axes; the white rotor index uses integrated phase and blurs at high speed. Arrows indicate spin direction. The reticle and sight are projections, not measurements of the error. Camera, lighting, Earth, stars and plume sizes are illustrations. Use the numerical readings for comparisons.</p>
+      <button class="action secondary" data-note="sources" style="margin-top:18px">Input values and public sources <svg class="ic" aria-hidden="true"><use href="#i-right"></use></svg></button>
+    </section>
+    <section id="sources" hidden>
+      <h3>Physical inputs and provenance</h3>
+      <p>Each link is optional. All the values used by the lab are below, so the simulation works without internet. The components are performance examples, not an integrated flight design.</p>
+      <ol>
+        <li><a target="_blank" rel="noreferrer" href="https://www.nasa.gov/wp-content/uploads/2018/01/cubesatdesignspecificationrev14_12022-02-09.pdf">CubeSat Design Specification, Rev. 14.1</a>, introduction and Tables 1–2. Nominal unit edge 0.10 m, typical 12U maximum mass 24 kg, 12U lateral center-of-gravity range ±0.045 m. Assume a 2 by 2 by 3 unit equivalent block at that mass, ignoring rails. Use the range magnitude as a <b>chosen</b> pressure arm, not a measured pressure center. Use the half-width, 0.10 m, as the perpendicular arm for each ideal jet.</li>
+        <li><a target="_blank" rel="noreferrer" href="https://en.wikipedia.org/wiki/List_of_moments_of_inertia">Moments of inertia: solid parallelepiped</a>. Uniform density gives each principal inertia from the mass times the sum of the other two squared dimensions divided by 12. Thus 0.260, 0.260, 0.160 kg·m² for X, Y, Z. Ignore extra mass distribution from deployed wings and products of inertia.</li>
+        <li><a target="_blank" rel="noreferrer" href="https://satcatalog.s3.amazonaws.com/components/240/SatCatalog_-_NanoAvionics_-_NA-RW0_-_Datasheet.pdf">NanoAvionics RW0 data sheet, Rev. 9</a>, Table 1 (single wheel). Use three identical wheels, each 6,500 rpm, 20 mN·m·s capacity and 3.2 mN·m motor limit. Effective rotor inertia from capacity divided by maximum angular speed: 2.938245 × 10⁻⁵ kg·m². Assume continuous reversible operation.</li>
+        <li><a target="_blank" rel="noreferrer" href="https://www.mdpi.com/2226-4310/6/5/50">Aerospace 6(5), 50</a>, §§2.1 and 3.1. Near-Earth pressure 4.56 μN/m². Combine four 0.300 m by 0.100 m strips into two wings. Assume 0.120 m² effectively lit, normal absorption, and the 0.045 m arm from [1]. The product gives 24.624 nN·m. Keep this torque fixed on inertial +Z even through turns: a constant-bias approximation, not a Sun geometry calculation.</li>
+        <li><a target="_blank" rel="noreferrer" href="https://cuaerospace.com/Portals/0/SiteContent/assets/PDF/250801-CHIPS-Data-Sheet.pdf">CU Aerospace CHIPS-180, July 2025</a>, cold gas column. Use system values of 15 mN thrust and 45 s specific impulse as proxies <b>per ideal nozzle</b>. Assume a selectable opposing pair for each torque sign and axis; a 3.0 mN·m couple with no net force. The simulated fuel allowance is one thousandth of the listed 277 g charge: 277 mg, not a full tank.</li>
+        <li><a target="_blank" rel="noreferrer" href="https://physics.nist.gov/cgi-bin/cuu/Value?gn">NIST standard acceleration of gravity</a>: exactly 9.80665 m/s². Used only for specific impulse. <a target="_blank" rel="noreferrer" href="https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si">NIST SI Guide, Chapter 5</a>: angular and clock conversions. Each day here is 86,400 s; one turn is 360°.</li>
+        <li><a target="_blank" rel="noreferrer" href="https://www.grc.nasa.gov/www/k-12/airplane/specimp.html">NASA specific impulse</a>. Mass flow is the sum of both thrust magnitudes divided by specific impulse and standard gravity, about 67.98 mg/s during a pulse.</li>
+      </ol>
+      <h3>Scenario specification · original choices</h3>
+      <p>These are openly defined exercise values, not physical measurements or manufacturer claims. All modes use the same hardware. The Play run starts at rest, preloaded to −20%, +15% and +50% of capacity on X, Y, Z. Target presets in degrees (yaw, pitch, roll): A (−25, −8, −5), B (20, 10, −15), C (−18, 24, 12), Zero (0, 0, 0). Input ranges are ±90°, ±60° and ±90°. Targets are fictitious.</p>
+      <p>Turn and Fill start at rest with empty wheels. A manual spin command lasts 1 s at rated torque unless clipped. Brake drives that wheel to zero. Recover starts 1,000 s after saturation on Z with the angle and rate from constant angular acceleration, all other speeds zero. Only Turn starts with sunlight off. Its two dials look down the selected positive axis; the wheel dial shows relative phase and the body dial projects a perpendicular body reference onto that view. At high speeds these sampled dials can alias. Use slow motion and the signed readings.</p>
+      <p>Challenge starts from rest with no wheel bias. Targets: (−20, 8, −10), (18, −12, 10), (34, 0, 0) degrees. The 4-day cumulative exposure per target, 13-day deadline, 0.5° and 0.02°/s tolerances, limited fuel fraction, speed choices and 10%, 25%, 50% pulses are game rules. They do not alter the dynamics.</p>
+      <h3>Reuse</h3>
+      <p>Original source, art and tests: <a target="_blank" rel="noreferrer" href="https://opensource.org/license/mit-0">MIT No Attribution (MIT-0)</a>. The full license is in the page source. No third-party code, fonts or images are bundled.</p>
+    </section>
+    <section id="tests" hidden>
+      <h3>Check the actual solver</h3>
+      <p>Run these deterministic checks offline. They use separate simulation states, not your current session. A pass verifies the stated numerical checks, not flight hardware performance.</p>
+      <button class="action primary" id="testButton"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg>Run physics tests</button>
+      <b id="testSummary" role="status"></b>
+      <div id="report"></div>
+    </section>
+  </div>
+</dialog>
+
+<script id="physics">
+/* Standalone attitude dynamics. No DOM, canvas, timers or mission logic.
+   All physical input values are mapped to public sources in Lab notes [1-7].
+   SI units. q = [scalar, x, y, z] rotates body vectors into inertial axes.
+   H is TOTAL inertial angular momentum, not just the bus contribution. */
+const Physics = (() => {
+  'use strict';
+  const TAU = 2 * Math.PI;
+  const RAD = TAU / 360;
+  const DAY = 24 * 60 * 60;
+  const U = 0.10;                             // Nominal unit [1]
+  const M = 24;                               // Equivalent 12U bus [1]
+  const size = [2 * U, 2 * U, 3 * U];
+  const I = size.map((_, i) => M / 12 *
+    (size[(i + 1) % 3] ** 2 + size[(i + 2) % 3] ** 2)); // Locked inertia [2]
+  const RPM = 6500;                           // Individual RW0, Table 1 [3]
+  const CAP = 20e-3;
+  const MOTOR = 3.2e-3;
+  const J = CAP / (RPM * TAU / 60);
+  const PRESSURE = 4.56e-6;                   // Near Earth [4]
+  const AREA = 4 * (0.300 * 0.100);           // Two pairs of strips [4]
+  const OFFSET = 0.045;                       // Assumed pressure arm, scale [1]
+  const SUN = PRESSURE * AREA * OFFSET;       // Fixed inertial +Z bias
+  const NOZZLE = 15e-3;                       // Cold-gas performance proxy [5]
+  const ISP = 45;
+  const G0 = 9.80665;                         // Standard, not local gravity [6]
+  const ARM = size[0] / 2;
+  const JET = 2 * NOZZLE * ARM;
+  const FLOW = 2 * NOZZLE / (ISP * G0);       // Two jets, kg/s [7]
+  const BUDGET = 0.277 / 1000;                // Scenario: 1/1000 tank [5]
+  const DT = 0.05;                            // Controller sample, s
+  const WN = 2 * MOTOR / CAP;                 // Chosen feedback bandwidth, rad/s
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const norm = v => Math.hypot(...v);
+  const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+  const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const scale = (v, k) => [k*v[0], k*v[1], k*v[2]];
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const cross = (a, b) => [
+    a[1]*b[2] - a[2]*b[1],
+    a[2]*b[0] - a[0]*b[2],
+    a[0]*b[1] - a[1]*b[0]
+  ];
+  const unit = a => scale(a, 1 / (norm(a) || 1));
+  const conj = q => [q[0], -q[1], -q[2], -q[3]];
+  function product(a, b) {
+    return [
+      a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+      a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+      a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+      a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]
+    ];
+  }
+  function rotate(q, v) {
+    const [w,x,y,z] = q;
+    const a = 2 * (y*v[2] - z*v[1]);
+    const b = 2 * (z*v[0] - x*v[2]);
+    const c = 2 * (x*v[1] - y*v[0]);
+    return [v[0]+w*a+y*c-z*b, v[1]+w*b+z*a-x*c, v[2]+w*c+x*b-y*a];
+  }
+  function increment(q, rate, dt) {
+    const speed = norm(rate);
+    if (speed === 0) return q;
+    const half = speed * dt / 2;
+    const k = Math.sin(half) / speed;
+    const r = product(q, [Math.cos(half), rate[0]*k, rate[1]*k, rate[2]*k]);
+    const m = norm(r);
+    return [r[0]/m, r[1]/m, r[2]/m, r[3]/m];
+  }
+  function target(yaw, pitch, roll) {
+    // Intrinsic Z, then X, then Y (instrument boresight is +Y).
+    let q = increment([1,0,0,0], [0,0,1], yaw * RAD);
+    q = increment(q, [1,0,0], pitch * RAD);
+    return increment(q, [0,1,0], roll * RAD);
+  }
+  function error(q, goal) {
+    const d = product(conj(q), goal);
+    const v = d.slice(1);
+    const n = norm(v);
+    const a = 2 * Math.atan2(n, Math.abs(d[0]));
+    return scale(v, (d[0] < 0 ? -a : a) / (n || 1));
+  }
+  function rateFrom(bodyH, h) {
+    return [(bodyH[0]-h[0])/I[0], (bodyH[1]-h[1])/I[1], (bodyH[2]-h[2])/I[2]];
+  }
+  const omega = s => rateFrom(rotate(conj(s.q), s.H), s.h);
+  const bodyMomentum = w => w.map((v, i) => I[i]*v);
+  const sunlight = s => [0, 0, s.sun ? SUN : 0];
+  const rpm = h => h * RPM / CAP;
+  function create({q=[1,0,0,0], w=[0,0,0], h=[0,0,0], sun=true,
+                   goal=q, track=true, fuel=BUDGET} = {}) {
+    if (h.some(v => Math.abs(v) > CAP) || fuel < 0) throw Error('Invalid initial state');
+    return {
+      q: q.slice(), H: rotate(q, add(bodyMomentum(w), h)), h: h.slice(),
+      phase: [0,0,0], u: [0,0,0], sun, goal: goal.slice(), track,
+      fuel, time: 0, burn: null, jog: null, blocked: -1
+    };
+  }
+  function pulse(s, axis, fraction) {
+    // A pulse requests an angular impulse, not an edit to the wheel state.
+    const impulse = Math.min(Math.abs(s.h[axis]), fraction * CAP, s.fuel * JET / FLOW);
+    const duration = impulse / JET;
+    return {axis, direction: -Math.sign(s.h[axis]), duration, cost: duration * FLOW};
+  }
+  function fire(s, axis, fraction) {
+    if (s.burn || s.jog) return false;
+    const shot = pulse(s, axis, fraction);
+    if (!(shot.duration > 1e-9)) return false;
+    s.burn = {...shot, left: shot.duration};
+    return true;
+  }
+  function jog(s, axis, sign) {
+    if (s.burn) return;
+    s.track = false;
+    // One second of rated torque, or brake toward zero at the same limit.
+    const goal = sign ? clamp(s.h[axis] + sign * MOTOR, -CAP, CAP) : 0;
+    s.jog = {axis, goal};
+  }
+  function commands(s, w, bodyH, dt) {
+    const jet = [0,0,0];
+    let u = [0,0,0];
+    if (s.burn) {
+      // Equal external and motor torques. The jet is never a steering servo.
+      const i = s.burn.axis;
+      jet[i] = s.burn.direction * JET;
+      u[i] = jet[i];
+    } else if (s.jog) {
+      const i = s.jog.axis;
+      u[i] = (s.jog.goal - s.h[i]) / dt;
+    } else if (s.track) {
+      const e = error(s.q, s.goal);
+      const bias = sub(rotate(conj(s.q), sunlight(s)), cross(w, bodyH));
+      for (let i = 0; i < 3; ++i) {
+        const acceleration = WN * (WN * e[i] - 2 * w[i]);
+        u[i] = bias[i] - I[i] * acceleration;
+      }
+    }
+    return {jet, u};
+  }
+  function drive(s, u, dt) {
+    s.blocked = -1;
+    const next = [0,0,0];
+    for (let i = 0; i < 3; ++i) {
+      const request = clamp(u[i], -MOTOR, MOTOR);
+      const h = s.h[i];
+      next[i] = clamp(h + dt * request, -CAP, CAP);
+      s.u[i] = (next[i] - h) / dt;
+      if (Math.abs(next[i]) >= CAP - 1e-15 && next[i] * request > 0) s.blocked = i;
+      // Integral of the actual relative speed, with the step's applied ramp.
+      s.phase[i] = (s.phase[i] + (h + next[i]) * dt / (2*J)) % TAU;
+    }
+    return next;
+  }
+  function step(s, seconds=DT) {
+    // Each step stops at jet cutoff. The caller advances any remainder normally.
+    const dt = s.burn ? Math.min(s.burn.left, seconds, s.fuel / FLOW) : seconds;
+    if (!(dt > 0)) throw Error('Empty integration interval');
+    const bodyH = rotate(conj(s.q), s.H);
+    const w0 = rateFrom(bodyH, s.h);
+    const {jet, u} = commands(s, w0, bodyH, dt);
+    const next = drive(s, u, dt);
+    // Lie midpoint: internal wheel torques NEVER enter the inertial balance.
+    const qHalf = increment(s.q, w0, dt/2);
+    const ext = sunlight(s);
+    const startTorque = s.burn ? add(ext, rotate(s.q, jet)) : ext;
+    const midH = add(s.H, scale(startTorque, dt/2));
+    const midW = rateFrom(rotate(conj(qHalf), midH), scale(add(s.h, next), 0.5));
+    const midTorque = s.burn ? add(ext, rotate(qHalf, jet)) : ext;
+    s.q = increment(s.q, midW, dt);
+    s.H = add(s.H, scale(midTorque, dt));
+    s.h = next;
+    s.time += dt;
+    if (s.jog && Math.abs(s.h[s.jog.axis] - s.jog.goal) < 1e-14) s.jog = null;
+    if (s.burn) {
+      s.fuel = Math.max(0, s.fuel - dt * FLOW);
+      s.burn.left -= dt;
+      if (s.fuel < 1e-16) s.fuel = 0;
+      if (s.burn.left < 1e-12 || !s.fuel) s.burn = null;
+    }
+    return dt;
+  }
+  function forecast(s) {
+    // Conditional: if this orientation were held at rest from now on.
+    const dh = rotate(conj(s.q), sunlight(s));
+    let axis = -1;
+    let seconds = Infinity;
+    for (let i = 0; i < 3; ++i) {
+      if (dh[i] === 0) continue;
+      const t = (CAP - Math.sign(dh[i]) * s.h[i]) / Math.abs(dh[i]);
+      if (t < seconds) {
+        seconds = Math.max(0, t);
+        axis = i;
+      }
+    }
+    return {axis, seconds, dh};
+  }
+  function steady(s) {
+    return s.track && !s.burn && !s.jog && s.blocked < 0 &&
+      norm(omega(s)) < 4e-14 && norm(error(s.q, s.goal)) < 2e-13;
+  }
+  function hold(s, seconds) {
+    // Closed-form constant-attitude solution, only at numerical rest.
+    // Never advance past an actuator limit. Never set q to the target.
+    if (!steady(s)) return 0;
+    const f = forecast(s);
+    const dt = Math.min(seconds, f.seconds);
+    if (!(dt > 0)) return 0;
+    s.h = drive(s, f.dh, dt);
+    s.H = add(s.H, scale(sunlight(s), dt));
+    s.time += dt;
+    return dt;
+  }
+  return Object.freeze({
+    TAU,RAD,DAY,I:Object.freeze(I),RPM,CAP,MOTOR,J,SUN,JET,ISP,ARM,G0,FLOW,BUDGET,DT,WN,
+    clamp,norm,add,sub,scale,dot,cross,unit,conj,rotate,increment,target,error,
+    omega,bodyMomentum,sunlight,rpm,create,pulse,fire,jog,step,forecast,steady,hold
+  });
+})();
+</script>
+
+<script id="flight-rules">
+/* Scenario inputs and the simulation clock. Speeds change only the number
+   of simulated seconds requested. None of these rules apply external torque. */
+const Flight = (() => {
+  'use strict';
+  const P = Physics;
+  const stops = [[-20,8,-10], [18,-12,10], [34,0,0]];
+  const exposure = 4 * P.DAY;
+  const deadline = 13 * P.DAY;
+  const lock = s => P.norm(P.error(s.q, s.goal)) < 0.5 * P.RAD &&
+                    P.norm(P.omega(s)) < 0.02 * P.RAD;
+  const largest = h => h.map(Math.abs).indexOf(Math.max(...h.map(Math.abs)));
+  const atLimit = s => s.h.findIndex(v => Math.abs(v) >= P.CAP - 1e-15);
+  class Session {
+    constructor(kind = 'play', lesson = 0) {
+      this.kind = kind;
+      this.lesson = lesson;
+      this.running = false;
+      this.started = false;
+      this.speed = 5;
+      this.rush = false;
+      this.guard = false;
+      this.credit = 0;
+      this.index = 0;
+      this.exposed = 0;
+      this.result = '';
+      this.awaiting = kind === 'challenge';
+      this.fraction = 0.25;
+      this.axis = -1;
+      this.motor = 2;
+      if (kind === 'play') {
+        this.angles = [-25,-8,-5];
+        this.s = P.create({goal: P.target(...this.angles),
+          h: P.scale([-0.20,0.15,0.50],P.CAP), track:false});
+      } else if (kind === 'challenge') {
+        this.angles = stops[0].slice();
+        this.s = P.create({goal: P.target(...this.angles), track:false});
+      } else if (lesson === 0) {
+        this.s = P.create({sun:false, track:false});
+      } else if (lesson === 1) {
+        this.s = P.create();
+      } else {
+        // Closed form for a Z wheel at its stop for the preceding 1,000 s.
+        const t = 1000;
+        const w = P.SUN * t / P.I[2];
+        this.s = P.create({q: P.target(w*t/(2*P.RAD),0,0), goal:[1,0,0,0],
+          w:[0,0,w], h:[0,0,P.CAP]});
+        this.s.blocked = 2;
+        this.speed = 200;
+      }
+    }
+    get spent() { return P.BUDGET - this.s.fuel; }
+    get selected() { return this.axis < 0 ? largest(this.s.h) : this.axis; }
+    get onTarget() { return lock(this.s); }
+    get remaining() { return exposure - this.exposed; }
+    get needsDump() {
+      // A brief speed limit during a slew need not mean loss of the target.
+      // At rest all the inertial momentum must fit on the three body axes.
+      const required=P.rotate(P.conj(this.s.goal),this.s.H);
+      return required.some(v=>Math.abs(v)>=P.CAP-1e-12);
+    }
+    get canWarp() {
+      return !this.result && this.s.sun && !this.s.burn && !this.s.jog &&
+        (this.s.blocked < 0 || this.rush) && !(this.kind === 'lab' && this.lesson === 0);
+    }
+    get rate() {
+      if (this.s.burn || this.s.jog) return Math.min(1,this.speed);
+      if (!this.rush) return this.speed;
+      if (P.steady(this.s) && P.forecast(this.s).seconds > 0) return 50000;
+      return this.onTarget ? 200 : 5;
+    }
+    setGoal(angles) {
+      this.angles = angles.slice();
+      this.s.goal = P.target(...angles);
+      if (this.rush || this.guard) this.normal();
+    }
+    normal(speed = 5) {
+      this.speed = speed;
+      this.guard = false;
+      this.rush = false;
+    }
+    start() {
+      if (this.result) return;
+      if (this.awaiting) {
+        this.awaiting = false;
+        this.s.track = true;
+        this.rush = true;
+      } else if (!this.started && this.kind === 'play') {
+        this.s.track = true;
+      }
+      this.started = true;
+      this.running = true;
+    }
+    boost() {
+      if (!this.canWarp) return;
+      this.start();
+      this.s.track = true;
+      this.guard = false;
+      this.rush = true;
+    }
+    shoot() {
+      if (this.result || (this.kind === 'lab' && this.lesson === 0)) return false;
+      if (!P.fire(this.s,this.selected,this.fraction)) return false;
+      // Starting a dump alone does not enable pointing.
+      this.started = true;
+      this.running = true;
+      this.normal();
+      this.rush = this.kind === 'challenge';
+      return true;
+    }
+    finish(status) {
+      this.result = status;
+      this.running = false;
+      this.normal();
+    }
+    observe(dt, lockedAtStart) {
+      if (lockedAtStart && this.onTarget && this.s.track) this.exposed += dt;
+      if (this.remaining <= 1e-7) {
+        this.exposed = exposure;
+        if (this.index === stops.length - 1) {
+          this.finish('success');
+          return;
+        }
+        this.index++;
+        this.exposed = 0;
+        this.running = false;
+        this.awaiting = true;
+        this.s.track = false;
+        this.setGoal(stops[this.index]);
+      }
+      if (this.s.time >= deadline - 1e-7) this.finish('timeout');
+      if (!this.s.fuel && this.s.blocked >= 0 && !this.onTarget) this.finish('empty');
+    }
+    tick(realSeconds) {
+      if (!this.running || this.result) return;
+      const s = this.s;
+      const scoring = this.kind === 'challenge';
+      this.credit += realSeconds;
+      // Credit is wall time, not a variable integration step. A speed change
+      // or a boundary event cannot skip over a maneuver, a burn or a target.
+      while (this.running && this.credit > 1e-12) {
+        const rate = this.rate;
+        const inside = scoring && this.onTarget;
+        let bound = scoring ? deadline - s.time : Infinity;
+        if (inside) bound = Math.min(bound, this.remaining);
+        let dt = 0;
+        if (rate === 50000) {
+          dt = P.hold(s, Math.min(bound, this.credit * rate));
+        }
+        if (!dt) {
+          const regular = rate < 1 ? 0.001 : P.DT;
+          const interval = Math.min(bound, regular, s.burn ? s.burn.left : Infinity);
+          if (this.credit * rate + 1e-12 < interval) break;
+          dt = P.step(s,interval);
+        }
+        this.credit = Math.max(0, this.credit - dt / rate);
+        if (this.rush && s.blocked >= 0 && (rate === 50000 || this.onTarget)) {
+          this.normal(200);
+          this.guard = true;
+        }
+        if (this.guard && P.norm(P.error(s.q, s.goal)) > 8*P.RAD) this.normal();
+        if (scoring) this.observe(dt,inside);
+      }
+      if (!this.running) this.credit = 0;
+    }
+  }
+  return {Session, lock, atLimit, largest, stops, exposure, deadline};
+})();
+</script>
+
+<script id="physics-tests">
+/* Deterministic tests, isolated states. Call runPhysicsTests() in any JS
+   runtime after the two scripts above, or use Lab notes > Tests. */
+function runPhysicsTests() {
+  'use strict';
+  const P = Physics;
+  const rows = [];
+  const test = (name, fn) => {
+    try {
+      const [pass, detail] = fn();
+      rows.push({name, pass: !!pass, detail});
+    } catch (err) {
+      rows.push({name, pass: false, detail:String(err)});
+    }
+  };
+  // Reconstruct from measured angular velocities and an independent rotation
+  // matrix. Comparing the stored state variable H to itself would not suffice.
+  function measured(s) {
+    const [a,x,y,z] = s.q;
+    const w = P.omega(s);
+    const h = s.h.map(v => P.J * P.rpm(v) * 2 * Math.PI / 60);
+    const b = w.map((v, i) => P.I[i]*v + h[i]);
+    return [
+      (1-2*y*y-2*z*z)*b[0] + 2*(x*y-a*z)*b[1] + 2*(x*z+a*y)*b[2],
+      2*(x*y+a*z)*b[0] + (1-2*x*x-2*z*z)*b[1] + 2*(y*z-a*x)*b[2],
+      2*(x*z-a*y)*b[0] + 2*(y*z+a*x)*b[1] + (1-2*x*x-2*y*y)*b[2]
+    ];
+  }
+  test('Inertial momentum · all three axes', () => {
+    const s = P.create({sun:false,track:false,q:P.target(-32,19,41),
+      w:[0.032,-0.019,0.014],h:[0.003,0.010,-0.006]});
+    const ref = measured(s);
+    const start = s.q;
+    let peak = 0;
+    let excursion = 0;
+    let unitError = 0;
+    for (let i = 0; i < 12000; ++i) {
+      if (i % 200 === 0) P.jog(s, (i/200)%3, i%400 < 200 ? 1 : -1);
+      P.step(s);
+      peak = Math.max(peak, P.norm(P.sub(measured(s), ref)));
+      unitError = Math.max(unitError, Math.abs(P.norm(s.q)-1));
+      excursion = Math.max(excursion, P.norm(P.error(start,s.q)));
+    }
+    return [peak < 1e-12 && unitError < 1e-12 && excursion > 1,
+      `600 s, sunlight off, 60 motor commands. Max |ΔH| = ${peak.toExponential(2)} N·m·s (limit 10⁻¹²); max quaternion norm error ${unitError.toExponential(1)}.`];
+  });
+  test('Free rotation · non-principal axis', () => {
+    // The analytic symmetric-top solution exercises the attitude integrator,
+    // not just conservation of a state variable. Initial rates in rad/s.
+    const w = [0.040,-0.030,0.065];
+    const s = P.create({q:P.target(-20,30,60),w,track:false,sun:false});
+    const t = 100;
+    const a = (P.I[0]-P.I[2])*w[2]*t/P.I[0];
+    const expected = [w[0]*Math.cos(a)+w[1]*Math.sin(a),
+                      w[1]*Math.cos(a)-w[0]*Math.sin(a),w[2]];
+    for (let k=0; k<Math.round(t/P.DT); ++k) P.step(s);
+    const error = P.norm(P.sub(P.omega(s),expected));
+    return [error < 1e-6,`100 s of torque-free precession. Rate error vs. analytic solution: ${error.toExponential(2)} rad/s (limit 10⁻⁶).`];
+  });
+  test('Opposite spin and braking', () => {
+    const s = P.create({sun:false,track:false});
+    P.jog(s, 2, 1);
+    for (let i = 0; i < 20; ++i) P.step(s);
+    const speed = P.rpm(s.h[2]);
+    const bus = P.omega(s)[2];
+    P.jog(s,2,0);
+    for (let i = 0; i < 20; ++i) P.step(s);
+    return [Math.abs(speed-1040) < 1e-7 && Math.abs(bus+0.020) < 1e-12 &&
+      P.norm(P.omega(s)) < 1e-12 && P.norm(s.h) < 1e-12,
+      `1 s pulse: wheel +${speed.toFixed(1)} rpm, bus ${bus.toFixed(5)} rad/s. Braking returns both to rest.`];
+  });
+  test('Negative speed stop and reverse authority', () => {
+    const sign = -1;
+    const s = P.create({sun:false,track:false,h:[sign*0.98*P.CAP,0,0]});
+    const initial = measured(s);
+    let highest = 0;
+    for (let j=0; j<2; ++j) {
+      P.jog(s,0,sign);
+      for (let k=0; k<25; ++k) {
+        P.step(s);
+        highest = Math.max(highest, Math.abs(s.u[0]));
+      }
+    }
+    const atStop = s.h[0] === -P.CAP;
+    P.jog(s,0,-sign);
+    for (let k=0; k<20; ++k) P.step(s);
+    const err = P.norm(P.sub(measured(s),initial));
+    return [atStop && highest <= P.MOTOR+1e-13 && Math.abs(s.h[0]+P.CAP-P.MOTOR)<1e-12 && err < 1e-12,
+      `Extra demand cannot cross −6,500 rpm. A 1 s brake command brings X to ${P.rpm(s.h[0]).toFixed(0)} rpm. Max |u| ${(1000*highest).toFixed(1)} mN·m.`];
+  });
+  test('Time to saturation · from zero', () => {
+    const s = P.create();
+    const hand = 0.020 / (4.56e-6 * 0.120 * 0.045);
+    // Independent first-passage observation, NOT forecast() or hold(). The
+    // axis is exactly at rest. Only here use a 1 s sample interval.
+    while (s.h[2] < P.CAP && s.time < 1.1 * hand) P.step(s,1);
+    const pct = 100 * Math.abs(s.time - hand) / hand;
+    return [pct <= 5 && s.h[2] === P.CAP && s.blocked === 2,
+      `Z at 6,500 rpm: hand ${hand.toFixed(2)} s, first 1 s sample ${s.time.toFixed(0)} s. Error ${pct.toFixed(6)}% (limit 5%).`];
+  });
+  test('Available momentum · normal integration step', () => {
+    const s = P.create({h:[0,0,0.999*P.CAP]});
+    const hand = (P.CAP - s.h[2]) / P.SUN;
+    while (s.h[2] < P.CAP && s.time < 1.1 * hand) P.step(s);
+    const pct = 100 * Math.abs(s.time - hand) / hand;
+    return [pct <= 5 && s.h[2] === P.CAP && Math.abs(s.time-hand) <= P.DT+1e-9,
+      `99.9% full, 0.05 s steps: hand ${hand.toFixed(4)} s, measured ${s.time.toFixed(2)} s. Error ${pct.toFixed(5)}% (limit 5%).`];
+  });
+  test('Limit event and subsequent loss of pointing', () => {
+    const s = P.create();
+    const t = P.hold(s, 20*P.DAY);
+    const pre = P.norm(P.omega(s));
+    for (let i = 0; i < 20000; ++i) P.step(s);
+    const predicted = P.SUN * 1000**2 / (2*P.I[2]);
+    const angle = P.norm(P.error(s.q,s.goal));
+    return [Math.abs(t - P.CAP/P.SUN) < 1e-6 && pre < 1e-12 && s.h[2] === P.CAP &&
+      Math.abs(angle-predicted) < 1e-7 && !Flight.lock(s),
+      `Fast hold stops at ${t.toFixed(3)} s. 1,000 s later: drift ${(angle/P.RAD).toFixed(5)}°, predicted ${(predicted/P.RAD).toFixed(5)}°.`];
+  });
+  test('Off-axis accelerated hold vs. fixed steps', () => {
+    const q = P.target(-17,21,8);
+    const a = P.create({q});
+    const b = P.create({q});
+    P.hold(a,1000);
+    for (let i = 0; i < 20000; ++i) P.step(b);
+    const delta = P.norm(P.sub(a.h,b.h));
+    const diff = P.norm(P.error(a.q,b.q));
+    return [a.time === 1000 && delta < 1e-12 && diff < 1e-9 &&
+      Math.abs(measured(b)[2] - 1000 * P.SUN) < 1e-12,
+      `1,000 s at a tilted target. Wheel momentum difference ${delta.toExponential(2)} N·m·s; orientation difference ${diff.toExponential(1)} rad.`];
+  });
+  test('Jet impulse, motor matching and fuel', () => {
+    const s = P.create({q:P.target(24,-10,6),h:[-P.CAP,0,0],sun:false});
+    const ref = measured(s);
+    P.fire(s,0,0.25);
+    for (let i = 0; s.burn && i < 200; ++i) P.step(s);
+    const expected = P.rotate(s.q,[0.005,0,0]);
+    const discrepancy = P.norm(P.sub(P.sub(measured(s),ref),expected));
+    const cost = P.BUDGET - s.fuel;
+    return [discrepancy < 1e-12 && P.norm(P.omega(s)) < 1e-10 &&
+      Math.abs(s.h[0]+0.015)<1e-12 && Math.abs(cost - 0.005/(0.1*45*9.80665)) < 1e-14,
+      `Negative X wheel: 5 mN·m·s removed. Fuel ${(cost*1e6).toFixed(3)} mg. Inertial impulse error ${discrepancy.toExponential(1)} N·m·s.`];
+  });
+  test('Partial pulse and empty tank interlock', () => {
+    const s = P.create({h:[0,P.CAP,0],sun:false,fuel:1e-6});
+    P.fire(s,1,0.50);
+    for (let i = 0; s.burn && i < 10; ++i) P.step(s);
+    const cutoff = P.CAP - s.h[1];
+    return [s.fuel === 0 && !s.burn && !P.fire(s,1,0.5) &&
+      Math.abs(cutoff - 1e-6*P.ARM*P.ISP*P.G0) < 1e-13,
+      `1 mg remaining. Cutoff at ${(s.time*1000).toFixed(3)} ms, ${s.fuel*1e6} mg left. No second pulse.`];
+  });
+  test('Three-axis acquisition, saturation and recovery', () => {
+    const f = new Flight.Session();
+    f.start();
+    f.tick(8);
+    const first = f.onTarget && f.spent === 0;
+    f.boost();
+    f.tick(18);
+    const slipped = f.s.blocked === 2 && !f.onTarget;
+    f.shoot();
+    f.tick(12);
+    const err = P.norm(P.error(f.s.q,f.s.goal))/P.RAD;
+    return [first && slipped && f.onTarget && f.s.blocked < 0 && f.spent > 0,
+      `Wheel-only lock: ${first}. Lost at the Z stop: ${slipped}. Error after unloading: ${err.toFixed(5)}°.`];
+  });
+  test('Challenge · feasible with distinct fuel scores', () => {
+    function fly(fraction) {
+      const f = new Flight.Session('challenge');
+      for (let i = 0; i < 1200 && !f.result; ++i) {
+        if (f.awaiting) f.start();
+        if (f.s.blocked >= 0 && f.onTarget && !f.s.burn) {
+          f.fraction = fraction;
+          f.shoot();
+        }
+        f.tick(0.1);
+      }
+      return f.result === 'success' ? f.spent*1e6 : NaN;
+    }
+    const a = fly(0.10);
+    const b = fly(0.50);
+    return [0 < a && a < b && b <= P.BUDGET*1e6,
+      `Two complete three-target runs: ${a.toFixed(2)} mg vs. ${b.toFixed(2)} mg. A feasible comparison, not an optimality proof.`];
+  });
+  return rows;
+}
+</script>
+
+<script id="renderer">
+/* Orthographic software 3D. Only reads attitude, wheel phase, target and
+   jet state. No libraries, downloads, WebGL, GPU or worker files needed. */
+const SpaceView = (() => {
+  'use strict';
+  const {TAU, clamp, norm, unit, dot, add, sub, scale, cross, rotate} = Physics;
+  const X=[1,0,0], Y=[0,1,0], Z=[0,0,1], O=[0,0,0];
+  const axes = [X,Y,Z];
+  const colors = ['#51f8e0','#ffb14d','#b497ff'];
+  const bright = ['#d4ffff','#fff1bb','#efe2ff'];
+  const shadow = ['#007f88','#b05a11','#6540bd'];
+  const dark = ['#083948','#592707','#342069'];
+  const half = [1,1,1.24];
+  const offset = (p,v,k) => add(p,scale(v,k));
+  function sheet(w,h) {
+    const cvs = document.createElement('canvas');
+    cvs.width = w;
+    cvs.height = h;
+    return cvs.getContext('2d');
+  }
+  function stops(g, colors) {
+    colors.forEach((v,i) => {
+      if (Array.isArray(v)) g.addColorStop(v[0],v[1]);
+      else g.addColorStop(i/(colors.length-1),v);
+    });
+    return g;
+  }
+  const linear = (c,x,y,u,v,...colors) => stops(c.createLinearGradient(x,y,u,v),colors);
+  const radial = (c,x,y,r,...colors) => stops(c.createRadialGradient(x,y,0,x,y,r),colors);
+  function path(c, points, close=true) {
+    c.beginPath();
+    c.moveTo(points[0][0],points[0][1]);
+    for (let i=1; i<points.length; ++i) c.lineTo(points[i][0],points[i][1]);
+    if (close) c.closePath();
+  }
+  function poly(c, points, fill, stroke, width=1) {
+    path(c,points);
+    if (fill) {
+      c.fillStyle = fill;
+      c.fill();
+    }
+    if (stroke) {
+      c.lineWidth = width;
+      c.strokeStyle = stroke;
+      c.stroke();
+    }
+  }
+  function line(c, points, color, width=1) {
+    path(c,points,false);
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke();
+  }
+  function disk(c,x,y,r,fill,stroke,width=1) {
+    c.beginPath();
+    c.arc(x,y,r,0,TAU);
+    if (fill) {
+      c.fillStyle=fill;
+      c.fill();
+    }
+    if (stroke) {
+      c.lineWidth=width;
+      c.strokeStyle=stroke;
+      c.stroke();
+    }
+  }
+  function arc(c,x,y,r,from,to,color,width) {
+    c.beginPath();
+    c.arc(x,y,r,from,to);
+    c.strokeStyle=color;
+    c.lineWidth=width;
+    c.stroke();
+  }
+  function randomSequence(seed) {
+    return () => {
+      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+  // A deterministic star and cloud plate. It is artwork, not an orbit model.
+  function skyPlate() {
+    const rand = randomSequence(2581);
+    const n = new Float32Array(65536);
+    for (let i=0; i<n.length; ++i) n[i]=rand();
+    function noise(x,y) {
+      const ix=Math.floor(x), iy=Math.floor(y);
+      let u=x-ix, v=y-iy;
+      u*=u*(3-2*u);
+      v*=v*(3-2*v);
+      const a=(iy & 255)<<8, b=((iy+1) & 255)<<8, l=ix&255, r=(ix+1)&255;
+      return (n[a|l]*(1-u)+n[a|r]*u)*(1-v)+(n[b|l]*(1-u)+n[b|r]*u)*v;
+    }
+    function fractal(x,y,octaves) {
+      let sum=0, weight=.5;
+      for (let k=0; k<octaves; ++k) {
+        sum+=noise(x,y)*weight;
+        const u=1.74*x+1.17*y+33;
+        y=-1.17*x+1.74*y+15;
+        x=u;
+        weight*=.52;
+      }
+      return sum;
+    }
+    const W=1440,H=820;
+    const c=sheet(W,H);
+    const pixels=c.createImageData(W,H);
+    const data=pixels.data;
+    // Precompute faint, very broad structure at quarter resolution.
+    const clouds=sheet(W/4,H/4);
+    const fog=clouds.createImageData(W/4,H/4);
+    for (let i=0; i<W*H/16; ++i) {
+      const x=(i%(W/4))*4/W, y=Math.floor(i/(W/4))*4/H;
+      const width=1.15*y+0.86*x-0.94;
+      const f=fractal(x*5+1,y*3,5);
+      const galactic=Math.exp(-width*width*13)*Math.pow(f,2.8);
+      const v=0.65+0.75*f+galactic*2.8;
+      fog.data[i*4]=3*v+galactic*5;
+      fog.data[i*4+1]=7*v+galactic*3;
+      fog.data[i*4+2]=17*v+galactic*9;
+      fog.data[i*4+3]=255;
+    }
+    clouds.putImageData(fog,0,0);
+    c.drawImage(clouds.canvas,0,0,W,H);
+    for (let i=0; i<1550; ++i) {
+      const x=rand()*W, y=rand()*H;
+      const big=rand()**8, r=.26+1.02*big;
+      const k=rand();
+      c.globalAlpha=.26+rand()*.6;
+      if (big>.89) disk(c,x,y,8,radial(c,x,y,8,'#c3dbffb5','#456ede2b','#4577f000'));
+      disk(c,x,y,r,k<.45?'#a3c7ff':k<.9?'#eef8ff':'#ffddbe');
+      if (big>.982) {
+        line(c,[[x-4,y],[x+4,y]],'#d4efffa3',.55);
+        line(c,[[x,y-4],[x,y+4]],'#e5f2ffb3',.6);
+      }
+    }
+    c.globalAlpha=1;
+    // Curved limb, atmosphere, ocean, and two turbulent cloud fields with
+    // perspective compression near the horizon. Cached once for all frames.
+    for (let px=0; px<W; ++px) {
+      const x=px/W;
+      const limb=H*(.678+.398*x*x+.145*x);
+      const light=.20+.80*Math.exp(-((x-.19)**2)/.114);
+      const flare=Math.exp(-((x-.19)**2)/.024);
+      for (let py=Math.max(0,Math.floor(limb)-190); py<H; ++py) {
+        const p=(py*W+px)*4;
+        const h=py-limb;
+        if (h<0) {
+          const wide=.52*Math.exp(h/45);
+          const mid=.64*Math.exp(h/12);
+          const sharp=.89*Math.exp(h/3);
+          data[p]=37+132*sharp+57*flare;
+          data[p+1]=106+119*sharp+mid*58;
+          data[p+2]=253;
+          data[p+3]=Math.min(255,(wide*.31+mid+sharp)*255*light);
+          continue;
+        }
+        const d=Math.sqrt((h+2)/180);
+        const u=px/124 + d*1.2, v=10*d;
+        const swirl=fractal(u*1.12,v*1.53,5);
+        const v2=v+1.5*swirl;
+        const patch=fractal(u*2.2+swirl*2.2,v2*2.4,7);
+        const cloud=clamp((patch+swirl*.45-.675)*3.4,0,1);
+        const wisp=clamp((fractal(u*4, v2*8,4)-.5)*3,0,1);
+        const ridge=Math.exp(-h/7);
+        const fade=.15+.85*Math.exp(-h/120);
+        const fill=(cloud*.90+wisp*.10)*(.63+.48*patch);
+        const spec=(.21+.8*flare)*Math.exp(-h/16);
+        const sea=fractal(u*0.93+5,v*.82,4);
+        const dust=(rand()-.5)*8;
+        data[p]=4+light*(fill*126*fade+ridge*144+spec*65+4*sea+dust);
+        data[p+1]=15+light*((fill*111+53+25*sea)*fade+ridge*89+spec*72+dust);
+        data[p+2]=34+light*((fill*68+119+36*sea)*fade+ridge*47+spec*59+dust);
+        data[p+3]=255;
+      }
+    }
+    clouds.canvas.width=W;
+    clouds.canvas.height=H;
+    clouds.putImageData(pixels,0,0);
+    c.drawImage(clouds.canvas,0,0);
+    c.fillStyle=linear(c,0,H*.72,0,H,'#03081600','#050d1b23','#040916c7');
+    c.fillRect(0,H*.72,W,H*.28);
+    c.fillStyle=radial(c,W*.53,H*.53,W*.65,'#02061800','#05091c0d','#0007185e');
+    c.fillRect(0,0,W,H);
+    return c.canvas;
+  }
+
+  // Texture painters use their own pixel coordinates, not SI dimensions.
+  function bevel(c,x,y,w,h,k,fill,edge,width) {
+    poly(c,[[x+k,y],[x+w-k,y],[x+w,y+k],[x+w,y+h-k],[x+w-k,y+h],
+        [x+k,y+h],[x,y+h-k],[x,y+k]],fill,edge,width);
+  }
+  function screw(c,x,y,r) {
+    disk(c,x,y,r+1.4,'#1c2a40','#dce9f9cc',1.1);
+    disk(c,x,y,r*.83,linear(c,x,y-r,x,y+r,'#fafbff','#596777','#aab4c1'));
+    line(c,[[x-.49*r,y+.17*r],[x+.49*r,y-.19*r]],'#213145',r*.32);
+  }
+  function arrayPlate(side,back) {
+    const c=sheet(768,472);
+    const w=768,h=472;
+    const rand=randomSequence(side<0?45:26);
+    c.fillStyle=linear(c,0,0,650,480,'#e6ebfa','#7e8d9e','#abbad0','#57677c');
+    c.fillRect(0,0,w,h);
+    c.fillStyle='#1c263c';
+    c.fillRect(5,5,w-10,h-10);
+    c.fillStyle=linear(c,0,0,0,h,'#a0834b','#583818','#cf9c54','#785127');
+    c.fillRect(9,9,w-18,h-18);
+    c.fillStyle='#0c152b';
+    c.fillRect(12,12,w-24,h-24);
+    const cellW=104,cellH=105;
+    for (let j=0; j<4; ++j) {
+      for (let i=0; i<7; ++i) {
+        const x=20+i*cellW,y=19+j*cellH+(j>1?14:0);
+        const bg=linear(c,x,y,x+62,y+100,
+          side<0?'#254d9a':'#2555ab','#183d8c','#10285e');
+        bevel(c,x+1,y+1,102,102,7,bg,'#82a5dd',1.55);
+        c.globalAlpha=rand()*.32;
+        bevel(c,x+2,y+2,100,100,6,rand()<.6?'#4569cb':'#050c34');
+        c.globalAlpha=1;
+        for (let k=1;k<23;k++) {
+          const tint=k%4===0?'#99c7ff55':'#6cafff36';
+          line(c,[[x+4.48*k,y+7],[x+4.48*k,y+97]],tint,1.15);
+        }
+        for (let k=0; k<2; ++k) {
+          const edge=y+1+101*k;
+          line(c,[[x+7,edge],[x+97,edge]],'#99bef8',1.9);
+          c.fillStyle='#c4c6b0';
+          c.fillRect(x+45,edge-1,14,2);
+        }
+        line(c,[[x+1,y+51.5],[x+102,y+51.5]],'#7299de99',1.25);
+        line(c,[[x+52,y+2],[x+52,y+102]],'#90b3ffbc',1.45);
+        c.fillStyle='#d5ae64';
+        c.fillRect(x-2,y-1,5,5);
+      }
+    }
+    c.fillStyle=linear(c,0,226,0,244,'#30354a','#dbd1b1','#876839','#574226','#0a152e');
+    c.fillRect(4,229,w-8,14);
+    for (let i=0; i<8; ++i) {
+      const x=19+104*i;
+      c.fillStyle='#3c465c';
+      c.fillRect(x-7,228,14,16);
+      screw(c,x,236,3.8);
+      for (const y of [10,h-10]) screw(c,x,y,3.4);
+    }
+    for (const x of [5,w-10]) {
+      for (let i=0; i<4; ++i) {
+        c.fillStyle=linear(c,x,0,x+6,0,'#5c3e18','#ffe6ac','#936127');
+        c.fillRect(x,30+i*111,7,82);
+      }
+    }
+    c.fillStyle=linear(c,0,350,676,7,'#4c95ff11','#3676ff0a','#5290ee30','#b4e6ff30','#5f8fda0b','#14204d4a');
+    c.fillRect(0,0,w,h);
+    if (back) {
+      c.fillStyle='#102539bb';
+      c.fillRect(0,0,w,h);
+      for (const y of [13,236,459]) line(c,[[9,y],[758,y]],'#939fb0',7);
+      for (const x of [14,381,754]) line(c,[[x,7],[x,465]],'#9daab8',8);
+    }
+    return c.canvas;
+  }
+  function goldFoil(c,x,y,w,h,seed) {
+    const rand=randomSequence(seed+916);
+    const tints=['#8e5215','#c27d24','#f4ae43','#79451b','#ffcf70','#f3b04f','#a87427','#fce197'];
+    const tone=() => tints[Math.floor(rand()*tints.length)];
+    c.save();
+    c.beginPath();
+    c.rect(x,y,w,h);
+    c.clip();
+    c.fillStyle='#ba6c21';
+    c.fillRect(x,y,w,h);
+    const points=[];
+    for (let j=0; j<Math.ceil(h/27)+2; ++j) {
+      for (let i=0; i<Math.ceil(w/29)+2; ++i) {
+        points.push([x+(i-1)*29+18*rand(),y+(j-1)*27+18*rand()]);
+      }
+    }
+    const count=Math.ceil(w/29)+2;
+    for (let i=count+1; i<points.length; ++i) {
+      if (i%count===0) continue;
+      const a=points[i],b=points[i-1],d=points[i-count],e=points[i-count-1];
+      poly(c,[a,b,e],linear(c,...e,...a,tone(),tone()),tone(),.8);
+      poly(c,[a,d,e],linear(c,...a,...e,tone(),tone()),tone(),.8);
+    }
+    c.fillStyle=linear(c,x,y,x+w*.32,y+h,'#ffed9b44','#ffe59700','#6d380632','#33190888');
+    c.fillRect(x,y,w,h);
+    c.restore();
+  }
+  const silver=['#36475b','#d8e2ed','#fafafa','#a3b1c2','#768ba3','#25364e'];
+  function busPlate(axis) {
+    const h=axis===2?512:636;
+    const c=sheet(512,h);
+    const metal=linear(c,88,-37,327,h,'#ced7e3','#f9f9fb','#cbd4e2','#97a7bb','#637993');
+    const steel=linear(c,0,0,510,0,'#495568','#a6b4bd','#40536b','#a6b1c1','#3f4f67');
+    c.fillStyle='#354053';
+    c.fillRect(0,0,512,h);
+    c.fillStyle=steel;
+    c.fillRect(3,0,506,h);
+    bevel(c,16,13,480,h-26,18,'#152139','#d4d7d9',2);
+    bevel(c,26,26,460,h-52,10,metal,'#596976',3);
+    if (axis!==2) {
+      for (const y of [27,h-99]) {
+        c.fillStyle='#202937';
+        c.fillRect(30,y,452,72);
+        goldFoil(c,39,y+6,434,60,y+axis);
+        for (const x of [90,402]) {
+          c.fillStyle=steel;
+          c.fillRect(x,y,20,72);
+          screw(c,x+10,y+16,6.5);
+          screw(c,x+10,y+55,6.5);
+        }
+      }
+    }
+    const cy=h/2;
+    bevel(c,29,cy-225,454,450,34,'#2b3442','#56667c',3);
+    bevel(c,34,cy-220,444,440,32,metal,'#b3c1ce',2);
+    for (let i=0; i<2; ++i) {
+      const x=2+i*484;
+      c.fillStyle=linear(c,x,0,x+25,0,...silver);
+      c.fillRect(x,0,25,h);
+      for (const y of [22,h-42,cy-10]) {
+        c.fillStyle='#46505d';
+        c.fillRect(x+2,y,22,28);
+        screw(c,x+13,y+14,7.5);
+      }
+      const y=2+i*(h-25);
+      c.fillStyle=linear(c,0,y,0,y+19,...silver);
+      c.fillRect(26,y,460,21);
+      for (const u of [53,165,347,459]) screw(c,u,y+10,5.8);
+    }
+    for (const x of [67,445]) {
+      for (const y of [cy-185,cy+185]) {
+        bevel(c,x-22,y-24,44,48,7,'#445168','#f9f9f9',2);
+        screw(c,x,y,12);
+      }
+    }
+    for (let i=0;i<7;i++) {
+      line(c,[[116+11*i,cy-210],[123+11*i,cy-195]],'#373f4e',5);
+      line(c,[[382-11*i,cy+210],[376-11*i,cy+195]],'#313e54',5);
+    }
+    c.fillStyle='#243345';
+    c.fillRect(331,cy-214,68,28);
+    c.fillStyle='#e6edf3';
+    c.font='bold 19px Consolas,monospace';
+    c.fillText('RW–'+'XYZ'[axis],342,cy-193);
+    for (let j=0;j<3;j++) {
+      disk(c,119+j*19,cy+204,7,'#28354a');
+      disk(c,119+j*19,cy+204,4.2,j===0?colors[axis]:'#98a5b3');
+    }
+    disk(c,256,cy+3,218,radial(c,256,cy+3,218,[0,'#000101cc'],[.88,'#030811c8'],[.97,'#0b142431'],[1,'#00000000']));
+    disk(c,256,cy,203,'#172135','#333f57',5);
+    if (axis===0) {
+      c.fillStyle='#16213251';
+      c.fillRect(0,0,512,h);
+    }
+    if (axis===2) {
+      c.fillStyle='#f4faff1e';
+      c.fillRect(0,0,512,h);
+    }
+    return c.canvas;
+  }
+  function wheelPlate(i) {
+    const c=sheet(448,448);
+    c.translate(224,224);
+    const edge=linear(c,-75,-210,75,210,'#fff','#b0bccc','#effbff','#62768c','#dce2ea','#506175');
+    const bevel=linear(c,-80,-220,80,220,'#344960','#18243a','#4c6277','#15223b');
+    disk(c,0,0,221,edge,'#34445c',3);
+    disk(c,0,0,211,bevel,'#1d2a42',3);
+    disk(c,0,0,201,'#0e192b','#74849b',2.5);
+    for (let n=0;n<16;n++) {
+      const a=n*TAU/16;
+      arc(c,0,0,197,a+.07,a+.308,'#5d7189',3);
+      screw(c,198*Math.cos(a),198*Math.sin(a),6.6);
+    }
+    disk(c,0,0,184,radial(c,0,0,187,shadow[i],dark[i],'#080f1e'),'#9aa6ba',3);
+    c.shadowColor=colors[i];
+    c.shadowBlur=12;
+    disk(c,0,0,162,null,colors[i],19);
+    c.shadowBlur=0;
+    disk(c,0,0,174,null,bright[i],3);
+    disk(c,0,0,151,radial(c,0,0,151,'#172339',dark[i],shadow[i]),'#142336',5);
+    for (let j=0; j<100; ++j) {
+      const a=j*TAU/100;
+      const k=j%5===0;
+      const r=k?171:166;
+      line(c,[[155*Math.cos(a),155*Math.sin(a)],[r*Math.cos(a),r*Math.sin(a)]],k?dark[i]:shadow[i],k?3.2:1.75);
+    }
+    disk(c,0,0,135,null,edge,12);
+    disk(c,0,0,126,radial(c,0,0,124,'#142030',dark[i],'#0b1426'),'#0a0f1a',4);
+    disk(c,0,0,102,null,shadow[i],16);
+    disk(c,0,0,82,null,'#9cb4d940',3);
+    return c.canvas;
+  }
+  function rotor(i) {
+    const c=sheet(448,448);
+    c.translate(224,224);
+    for (let n=0;n<8;n++) {
+      c.save();
+      c.rotate(TAU*n/8);
+      const blade=linear(c,31,-20,120,35,'#344559','#465576','#91a3bc','#26364f');
+      poly(c,[[36,-23],[112,-25],[127,-13],[128,6],[35,18]],blade,'#0c1a2d',3);
+      line(c,[[60,-16],[113,-18],[120,-12]],'#bdcfe3',3);
+      line(c,[[60,-3],[106,-8]],'#1e3450',7);
+      line(c,[[60,1],[106,-4]],'#9eaec3',2);
+      if (n===0) {
+        arc(c,0,0,164,-.15,.15,bright[i],22);
+        poly(c,[[160,0],[121,13],[121,-13]],'#fff',shadow[i],2);
+      }
+      c.restore();
+    }
+    return c.canvas;
+  }
+  function cap(i) {
+    const c=sheet(160,160);
+    c.translate(80,80);
+    disk(c,0,0,74,'#0c1625','#899aaf',3);
+    disk(c,0,0,65,linear(c,12,-67,-12,67,...silver),'#19253c',2);
+    disk(c,0,0,51,linear(c,0,-50,0,50,'#384759','#0c1628'),dark[i],4);
+    disk(c,0,0,45,null,colors[i],3);
+    disk(c,0,0,35,radial(c,0,-22,54,colors[i],shadow[i],dark[i]),dark[i],3);
+    disk(c,0,0,20,linear(c,0,-21,0,21,'#ffffff','#7c8fa7','#2a374d'),'#b9c2cc',2);
+    disk(c,0,0,11,'#192236');
+    return c.canvas;
+  }
+
+  class Viewer {
+    constructor(canvas) {
+      this.canvas=canvas;
+      this.c=canvas.getContext('2d',{alpha:false});
+      this.backdrop=skyPlate();
+      this.plates=axes.map((_,i)=>busPlate(i));
+      this.seats=axes.map((_,i)=>wheelPlate(i));
+      this.rotors=axes.map((_,i)=>rotor(i));
+      this.centers=axes.map((_,i)=>cap(i));
+      this.panels=[arrayPlate(-1,false),arrayPlate(1,false),arrayPlate(1,true)];
+      this.motion=[0,0,0];
+      this.last=null;
+      this.home();
+      this.controls();
+    }
+    home() {
+      this.azimuth=.59;
+      this.elevation=.565;
+      this.zoom=1;
+      this.dirty=true;
+    }
+    controls() {
+      const el=this.canvas;
+      let drag=null;
+      const shift=(dx,dy) => {
+        this.azimuth-=dx*.008;
+        this.elevation=clamp(this.elevation+dy*.008,-1.54,1.54);
+        this.dirty=true;
+      };
+      const zoom=k => {
+        this.zoom=clamp(this.zoom*k,.65,1.95);
+        this.dirty=true;
+      };
+      el.addEventListener('pointerdown', ev=>{
+        if (ev.button!==0 || drag) return;
+        el.setPointerCapture(ev.pointerId);
+        drag={x:ev.clientX,y:ev.clientY,id:ev.pointerId};
+      });
+      el.addEventListener('pointermove', ev=>{
+        if (!drag || drag.id!==ev.pointerId) return;
+        shift(ev.clientX-drag.x, ev.clientY-drag.y);
+        drag.x=ev.clientX;
+        drag.y=ev.clientY;
+      });
+      el.addEventListener('lostpointercapture',()=>{drag=null;});
+      el.addEventListener('wheel',ev=>{
+        if (ev.ctrlKey || ev.metaKey) return;
+        ev.preventDefault();
+        zoom(Math.exp(-clamp(ev.deltaY,-150,150)*.0015));
+      },{passive:false});
+      el.addEventListener('keydown',ev=>{
+        if (ev.key.startsWith('Arrow')) {
+          const dx=ev.key==='ArrowLeft'?-18:ev.key==='ArrowRight'?18:0;
+          const dy=ev.key==='ArrowUp'?18:ev.key==='ArrowDown'?-18:0;
+          shift(dx,dy);
+        } else if (ev.key==='+' || ev.key==='=') zoom(1.1);
+        else if (ev.key==='-') zoom(1/1.1);
+        else if (ev.key==='Home') this.home();
+        else return;
+        ev.preventDefault();
+      });
+      new ResizeObserver(()=>{this.dirty=true;}).observe(el);
+    }
+    // Coordinates in the orthographic camera and in screen pixels, respectively.
+    project(v) { return [dot(this.right,v),-dot(this.up,v),dot(this.eye,v)]; }
+    at(p) {
+      const r=this.project(p);
+      return [this.cx+this.k*r[0],this.cy+this.k*r[1]];
+    }
+    surface(origin,u,v,paint) {
+      const c=this.c;
+      const a=this.project(u),b=this.project(v),[x,y]=this.at(origin);
+      if (Math.abs(a[0]*b[1]-a[1]*b[0])<1e-5) return;
+      c.save();
+      c.transform(this.k*a[0],this.k*a[1],-this.k*b[0],-this.k*b[1],x,y);
+      paint(c);
+      c.restore();
+    }
+    prism(center,basis,size,material,edge) {
+      const c=this.c;
+      for (let i=0; i<3; ++i) {
+        const j=(i+1)%3, k=(i+2)%3;
+        const normal=basis[i];
+        const d=dot(normal,this.eye);
+        if (Math.abs(d)<1e-5) continue;
+        const face=offset(center,normal,Math.sign(d)*size[i]);
+        const a=scale(basis[j],size[j]);
+        const b=scale(basis[k],size[k]);
+        const corners=[sub(sub(face,a),b),add(sub(face,b),a),
+          add(add(face,a),b),add(sub(face,a),b)].map(v=>this.at(v));
+        poly(c,corners,material[i],edge||material[i],.75);
+      }
+    }
+    cylinder(origin,n,u,v,radius,length,stopsList,end) {
+      const c=this.c;
+      const top=offset(origin,n,length);
+      const a=this.at(origin),b=this.at(top);
+      const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);
+      const r=this.k*radius;
+      if (l>.0001) {
+        const v1=[dy*r/l,-dx*r/l];
+        const [x1,y1]=[a[0]+v1[0],a[1]+v1[1]];
+        const [x2,y2]=[a[0]-v1[0],a[1]-v1[1]];
+        const col=linear(c,x1,y1,x2,y2,...stopsList);
+        const far=dot(n,this.eye)>0?origin:top;
+        this.surface(far,u,v,ctx=>disk(ctx,0,0,radius,stopsList[0]));
+        poly(c,[[x1,y1],[x1+dx,y1+dy],[x2+dx,y2+dy],[x2,y2]],col);
+      }
+      const near=dot(n,this.eye)>0?top:origin;
+      this.surface(near,u,v,ctx=>disk(ctx,0,0,radius,end||stopsList[0]));
+    }
+    wheel(s,i,n,u,v,sign) {
+      const face=scale(n,half[i]);
+      const c=this.c;
+      const depth=.156;
+      const sideMat=['#253345','#576882','#cad2db','#6b7a8a','#2f3f54','#151e32'];
+      this.cylinder(face,n,u,v,.79,depth,sideMat,'#253146');
+      const mount=offset(face,n,depth);
+      this.surface(mount,u,v,ctx=>{
+        ctx.drawImage(this.seats[i],-.8,-.8,1.6,1.6);
+        // Only sample true relative phase. Unresolvable motion blends to the
+        // annular exposure. No fictitious slow rotation is substituted.
+        ctx.save();
+        ctx.rotate(-sign*s.phase[i]);
+        ctx.globalAlpha=this.motion[i];
+        ctx.drawImage(this.rotors[i],-.8,-.8,1.6,1.6);
+        ctx.restore();
+        const sense=Math.sign(s.h[i])*sign;
+        if (Math.abs(Physics.rpm(s.h[i]))>=.5) {
+          ctx.save();
+          ctx.scale(sense,1);
+          for (let a=0; a<3; ++a) {
+            ctx.rotate(TAU/3);
+            poly(ctx,[[-.069,-.629],[-.069,-.54],[-.173,-.584]],'#07172a');
+          }
+          ctx.restore();
+        }
+      });
+      this.cylinder(mount,n,u,v,.26,.066,['#162333','#c4cfd3','#34445a','#142134']);
+      this.surface(offset(mount,n,.066),u,v,ctx=>{
+        ctx.drawImage(this.centers[i],-.288,-.288,.576,.576);
+      });
+    }
+    chassis(s) {
+      const c=this.c;
+      // Bilateral cutaway hatches show the same three axial rotors. Choose
+      // the near face for each; there are only three wheel degrees of freedom.
+      this.prism(O,axes,half,['#666f81','#6b7786','#8a9dae'],'#8e9daf');
+      const faces=[];
+      for (let i=0; i<3; ++i) {
+        const sign=Math.sign(this.eye[i]);
+        const n=scale(axes[i],sign), v=i===2?Y:Z, u=cross(v,n);
+        faces.push({i,sign,n,u,v,dir:Math.abs(this.eye[i])});
+        if (Math.abs(this.eye[i])<.0001) continue;
+        this.surface(scale(n,half[i]),u,v,ctx=>{
+          const hh=i===2?1:half[2];
+          ctx.drawImage(this.plates[i],-1,-hh,2,hh*2);
+          const diffuse=dot(n,this.light);
+          ctx.fillStyle=`rgba(6,19,40,${clamp(.15-.25*diffuse,0,.40)})`;
+          ctx.fillRect(-1,-hh,2,hh*2);
+        });
+      }
+      faces.sort((a,b)=>a.dir-b.dir);
+      for (const {i,sign,n,u,v,dir} of faces) {
+        if (dir<.0001) continue;
+        this.wheel(s,i,n,u,v,sign);
+      }
+    }
+    wing(side) {
+      const c=this.c;
+      const x=scale(X,side),v=this.wingV,n=this.wingN;
+      const origin=scale([0,.80,-.39],side);
+      const center=offset(origin,x,3.11);
+      const gold=['#532f13','#cd832a','#ffdb85','#f7b741','#815620','#402c27'];
+      const steel=['#112239','#8ba3bc','#eaeaea','#74869b','#142338'];
+      const boom=()=>{
+        this.cylinder(offset(origin,x,.96),x,Y,Z,.141,.74,steel);
+        for (const k of [1.025,1.48]) {
+          this.cylinder(offset(origin,x,k),x,Y,Z,.216,.128,gold,'#805121');
+          this.cylinder(offset(origin,x,k+.023),x,Y,Z,.226,.048,steel);
+        }
+        this.cylinder(offset(origin,x,1.18),x,Y,Z,.152,.22,gold);
+        line(c,[this.at(offset(offset(origin,n,.095),x,1.03)),
+          this.at(offset(offset(origin,n,.10),x,1.64))],'#ffdc87',1);
+      };
+      if (this.eye[0]*side<=0) boom();
+      const which=dot(n,this.eye)>0?1:-1;
+      this.prism(center,[X,v,n],[1.50,.923,.049],['#827860','#c4cee0','#3b4e71'],'#78869b');
+      const surface=offset(center,n,.05*which);
+      this.surface(surface,X,v,ctx=>{
+        ctx.drawImage(this.panels[which<0?2:side>0?1:0],-1.50,-.923,3.0,1.846);
+        if (side>0) {
+          ctx.fillStyle=linear(ctx,-1.52,0,1.52,0,'#0b142359','#11163210','#4776e200');
+        } else {
+          ctx.fillStyle=linear(ctx,-1.51,0,1.51,0,'#d7ecff0d','#a6d1ff1c','#10163c39');
+        }
+        ctx.fillRect(-1.50,-.923,3.0,1.846);
+      });
+      if (this.eye[0]*side>0) boom();
+      for (const dx of [1.628,3.1,4.54]) {
+        for (const edge of [-1,1]) {
+          const p=offset(offset(origin,x,dx),v,.925*edge);
+          this.prism(p,[X,v,n],[.059,.035,.068],['#4c3e26','#ffdc7d','#dd9a3a']);
+        }
+      }
+    }
+    jets(burn,front) {
+      if (!burn) return;
+      const c=this.c;
+      const i=burn.axis, off=i===0?1:0;
+      const r=axes[off];
+      const exhaust=scale(cross(axes[i],r),-burn.direction);
+      const reach=half[3-i-off];
+      for (const sign of [-1,1]) {
+        const gas=scale(exhaust,sign);
+        const mount=add(scale(r,sign*.98),scale(gas,reach));
+        if ((dot(mount,this.eye)>0)!==front) continue;
+        const a=this.at(mount), b=this.at(offset(mount,gas,1.55));
+        const dist=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        if (dist<1) continue;
+        c.save();
+        c.translate(...a);
+        c.rotate(Math.atan2(b[1]-a[1],b[0]-a[0]));
+        c.scale(dist/1.55,this.k);
+        poly(c,[[0,-.068],[.15,-.094],[.15,.094],[0,.068]],'#465367','#a9b6c4',.014);
+        c.globalCompositeOperation='lighter';
+        for (let j=0;j<7;j++) {
+          const h=.084+.011*j;
+          const len=.48+j*.175;
+          const gap=h+.034*j;
+          poly(c,[[.145,-h],[len,-gap],[len+.10,0],[len,gap],[.145,h]],
+            linear(c,.145,0,len,0,'#e3fbff79','#50d8ff42','#3485ff00'));
+        }
+        disk(c,.16,0,.27,radial(c,.16,0,.27,'#c3f9ff','#63aaff00'));
+        c.restore();
+      }
+    }
+    // Project a virtual +Y sight and its target on the same celestial sphere.
+    guide(s,label,onTarget) {
+      const c=this.c, w=this.width,h=this.height;
+      const compact=w<700;
+      const r=compact?14:21;
+      const length=Math.min(w*.413,h*.82);
+      const map=p=>{
+        const dx=dot(this.worldRight,p),dy=-dot(this.worldUp,p);
+        const d=Math.min(length, (h*.5-r-18)/(Math.abs(dy)+1e-8));
+        return [this.cx+d*dx,this.cy+d*dy];
+      };
+      const actual=rotate(s.q,Y),goal=rotate(s.goal,Y);
+      const a=map(actual), b=map(goal);
+      const color=onTarget?'#6bffbf':'#73f9e3';
+      const d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+      c.save();
+      c.lineCap='round';
+      if (d>r+6) {
+        const curve=[];
+        for (let i=0; i<=32; ++i) {
+          const p=unit(add(scale(actual,1-i/32),scale(goal,i/32)));
+          const pt=map(p);
+          if (Math.hypot(pt[0]-b[0],pt[1]-b[1])>r+4) curve.push(pt);
+        }
+        c.setLineDash([3,6]);
+        if (curve.length>1) line(c,curve,'#bcf5fad1',1.55);
+        c.setLineDash([]);
+      }
+      if (d>r*.55) {
+        disk(c,...a,12,radial(c,...a,12,'#e2f2ffb0','#6fb4ff00'));
+        disk(c,...a,4.2,'#fbffff','#142f4d',1.2);
+        disk(c,...a,7.6,null,'#e8f4ff8f',1);
+      }
+      c.translate(...b);
+      c.shadowColor='#02121b';
+      c.shadowBlur=3;
+      disk(c,0,0,r*1.6,radial(c,0,0,r*1.6,'#24dbbc19','#0be8de0d','#24dbbc00'));
+      disk(c,0,0,r,null,'#5df6dba3',1.25);
+      disk(c,0,0,r*.67,null,color,1.6);
+      for (let j=0;j<4;j++) {
+        c.rotate(TAU/4);
+        line(c,[[0,-r*1.31],[0,-r*.86]],color,1.9);
+      }
+      if (onTarget) line(c,[[-6,0],[-2,4],[6,-5]],color,2.1);
+      else disk(c,0,0,2.9,'#bffff2');
+      c.fillStyle=color;
+      c.font=`600 ${compact?11:14}px "Segoe UI", system-ui, sans-serif`;
+      c.textAlign='center';
+      c.textBaseline='middle';
+      const high=b[1]<h*.29;
+      const below=b[1]<r*1.35+30 || (!high && w>780 && b[1]+r*1.35+28<h-28);
+      const margin=c.measureText(label).width/2+7;
+      const tx=clamp(b[0],margin,w-margin)-b[0];
+      const ty=(r*1.35+15)*(below?1:-1);
+      c.strokeStyle='#041122ac';
+      c.lineWidth=3;
+      c.strokeText(label,tx,ty);
+      c.fillText(label,tx,ty);
+      c.restore();
+    }
+    draw(s,label,onTarget,running) {
+      const c=this.c,can=this.canvas;
+      const w=this.width=can.clientWidth,h=this.height=can.clientHeight;
+      if (!w || !h) return;
+      const dpr=Math.min(window.devicePixelRatio||1,1.65,1640/w);
+      if (can.width!==Math.round(w*dpr) || can.height!==Math.round(h*dpr)) {
+        can.width=Math.round(w*dpr);
+        can.height=Math.round(h*dpr);
+      }
+      c.setTransform(dpr,0,0,dpr,0,0);
+      c.imageSmoothingEnabled=true;
+      c.imageSmoothingQuality='high';
+      c.drawImage(this.backdrop,0,0,w,h);
+      const az=this.azimuth,el=this.elevation;
+      const i=[Math.sin(az)*Math.cos(el),-Math.cos(az)*Math.cos(el),Math.sin(el)];
+      this.worldRight=[Math.cos(az),Math.sin(az),0];
+      this.worldUp=cross(i,this.worldRight);
+      const inv=Physics.conj(s.q);
+      this.eye=rotate(inv,i);
+      this.right=rotate(inv,this.worldRight);
+      this.up=rotate(inv,this.worldUp);
+      this.light=rotate(inv,unit([-.40,-.61,.84]));
+      this.wingV=unit([0,.55,.835]);
+      this.wingN=cross(X,this.wingV);
+      this.cx=w*.51;
+      this.cy=h*(w<510 ? (h<320 ? .57 : .54) : .49);
+      const span=axis=>Math.max(2.04,
+        Math.max(Math.abs(dot([4.64,.8,-.39],axis)),Math.abs(dot([1.58,.8,-.39],axis)))+
+        .98*Math.abs(dot(this.wingV,axis))+.07);
+      this.k=Math.min(w*(w<510 ? .096 : .084),h*.18,w*.468/span(this.right),h*.432/span(this.up))*this.zoom;
+      const elapsed=this.last && running?Math.max(0,s.time-this.last.time):0;
+      this.motion=s.h.map((v,j)=>{
+        if (running && this.last && this.last.running && !elapsed) return this.motion[j];
+        const swept=elapsed*Math.abs(v+(this.last?.h[j]||0))/(2*Physics.J);
+        return .13+.87*Math.exp(-1.7*swept*swept);
+      });
+      this.last={time:s.time,h:s.h.slice(),running};
+      this.jets(s.burn,false);
+      const near=this.eye[0]>0?1:-1;
+      this.wing(-near);
+      this.chassis(s);
+      this.wing(near);
+      this.jets(s.burn,true);
+      if (label) this.guide(s,label,onTarget);
+      this.dirty=false;
+    }
+  }
+  return Viewer;
+})();
+</script>
+
+<script id="interface">
+/* User interface: commands go into Flight.Session. Every gauge is a readout
+   from that session, never an input to the equations. */
+(() => {
+  'use strict';
+  const P=Physics;
+  const F=Flight;
+  const el=id=>document.getElementById(id);
+  const all=selector=>Array.from(document.querySelectorAll(selector));
+  const show=(id,yes)=>{el(id).hidden=!yes;};
+  function write(node,str) {
+    if (node.textContent!==String(str)) node.textContent=str;
+  }
+  const put=(id,str)=>write(el(id),str);
+  function mark(node,html) {
+    if (node.dataset.copy===html) return;
+    node.dataset.copy=html;
+    node.innerHTML=html;
+  }
+  function pressed(node,value) {
+    if (node.getAttribute('aria-pressed')!==String(value)) node.setAttribute('aria-pressed',String(value));
+  }
+  function symbol(id,key) {
+    const use=el(id).querySelector('use');
+    if (use.getAttribute('href')!==`#i-${key}`) use.setAttribute('href',`#i-${key}`);
+  }
+  function action(id,key,title) {
+    symbol(id,key);
+    write(el(id).querySelector('span'),title);
+  }
+  const icon=key=>`<svg class="ic" aria-hidden="true"><use href="#i-${key}"></use></svg>`;
+  const letters='XYZ';
+  const axes=[0,1,2];
+  const presets=[[-25,-8,-5],[20,10,-15],[-18,24,12],[0,0,0]];
+  const labels=['Target A','Target B','Target C','Zero','Custom'];
+  const rates=all('#speeds button');
+  const costs=all('#pulses button');
+  const mathRows=all('#momentum tbody tr');
+  const stages=all('#targetsDone i');
+  const numberFormat=new Intl.NumberFormat('en-US',{maximumFractionDigits:0});
+  const absSigned=(value,digits=0)=>{
+    const rounded=+Math.abs(value).toFixed(digits);
+    const sign=rounded===0?'':(value<0?'−':'+');
+    return sign+(digits?rounded.toFixed(digits):numberFormat.format(rounded));
+  };
+  const two=n=>Math.floor(n).toString().padStart(2,'0');
+  function clock(t) {
+    const sec=Math.floor(t+1e-7), days=Math.floor(sec/P.DAY);
+    return (days?`${days}d `:'')+`${two(sec/3600%24)}:${two(sec/60%60)}:${two(sec%60)}`;
+  }
+  function duration(t) {
+    if (t===Infinity) return 'no limit';
+    if (t>=P.DAY) return `${Math.floor(t/P.DAY)}d ${Math.floor(t/3600%24)}h`;
+    if (t>=3600) return `${Math.floor(t/3600)}h ${Math.floor(t/60%60)}m`;
+    if (t>=60) return `${Math.floor(t/60)}m ${Math.floor(t%60)}s`;
+    return `${t.toFixed(1)} s`;
+  }
+  const mg=kg=>(kg*1e6).toFixed(kg*1e6<.1 && kg>0?3:1)+' mg';
+  const view=new SpaceView(el('flightView'));
+  const states={play:new F.Session(), lab:new F.Session('lab'), challenge:new F.Session('challenge')};
+  let mode='play', f=states.play, best=Infinity, preset=0;
+  let lastTime=0, lastDraw=0, lastUI=0;
+  const manual=()=>mode==='lab' && f.lesson===0;
+  const readAngle=()=>P.norm(P.error(f.s.q,f.s.goal))/P.RAD;
+  const limited=()=>f.s.blocked>=0;
+  const lastNote=el('notes');
+  function targetLabel() {
+    if (mode==='challenge') return 'Target '+(f.index+1);
+    if (mode==='lab') return f.lesson===0?'':'Hold';
+    return labels[preset];
+  }
+  function refresh(force=false) {
+    if (force) view.dirty=true;
+    const s=f.s;
+    if (view.dirty) view.draw(s,targetLabel(),f.onTarget,f.running && !lastNote.open);
+    const direction=manual()?letters[f.motor]:'';
+    const angle=readAngle();
+    put('error',angle.toFixed(angle>0.0001 && angle<1?2:1)+'°');
+    put('errorLabel',manual()?'Turn from start':'Pointing error');
+    const rate=P.omega(s);
+    const magnitude=P.norm(rate)/P.RAD;
+    const bodyValue=manual()?absSigned(rate[f.motor]/P.RAD,3):magnitude.toFixed(magnitude>1e-7 && magnitude<.05?4:2);
+    put('bodyRate',bodyValue+'°/s');
+    el('bodyRate').parentElement.firstChild.nodeValue=manual()?direction+' rate ':'Body rate ';
+    put('clockTime',clock(s.time));
+    put('actualRate',f.rush?`${numberFormat.format(f.rate)}× auto`:f.rate!==f.speed?`${f.rate}×`: '');
+    const playing=f.running;
+    symbol('playPause',playing?'pause':'go');
+    el('playPause').setAttribute('aria-label',playing?'Pause':'Play');
+    el('playPause').disabled=!!f.result;
+    for (const btn of rates) pressed(btn,f.rate===Number(btn.dataset.speed));
+    statusLabel();
+    for (const i of axes) {
+      const fraction=Math.abs(s.h[i])/P.CAP;
+      const capped=fraction>=1-1e-12;
+      const rpm=P.rpm(s.h[i]);
+      put('rpm'+i,absSigned(rpm));
+      put('pct'+i,(capped?100:Math.min(99,Math.round(fraction*100)))+'%');
+      el('rotor'+i).classList.toggle('full',capped);
+      el('bar'+i).style.width=(fraction*100)+'%';
+      el('rotor'+i).title=`${letters[i]} axis: ${absSigned(rpm,2)} rpm${capped?' · speed limit':''}`;
+    }
+    if (mode==='math') {
+      mathDisplay();
+      return;
+    }
+    if (mode==='play') {
+      if (s.track && playing) action('point','stop','Stop pointing');
+      else action('point','aim',s.track?'Resume pointing':'Point at target');
+      el('point').disabled=!!s.burn;
+      el('point').classList.toggle('tracking',s.track && playing);
+    }
+    if (mode==='challenge') challengeDisplay();
+    else if (!manual()) solarDisplay();
+    if (mode==='lab') lessonDisplay();
+    if (!el('gasPanel').hidden) gasDisplay();
+  }
+  function statusLabel() {
+    let state,style='';
+    const s=f.s;
+    if (f.result) {
+      state=f.result==='success'?'Mission complete':'Run ended';
+      style=f.result==='success'?'':'warn';
+    } else if (f.awaiting) {
+      state=f.index?'Next target':'Ready';
+    } else if (!f.running && f.started) {
+      state='Paused';
+      style='wait';
+    } else if (s.burn) {
+      state=`Unloading ${letters[s.burn.axis]}`;
+      style='warn';
+    } else if (s.jog) {
+      state=`Driving ${letters[s.jog.axis]}`;
+    } else if (limited() && !manual() && !f.needsDump) {
+      state='Slew limited';
+      style='warn';
+    } else if (limited() && !manual()) {
+      state=f.onTarget?`${letters[s.blocked]} saturated`:'Pointing lost';
+      style='danger';
+    } else if (!f.running) state='Ready';
+    else if (manual()) state=P.norm(P.omega(s))>1e-10?'Rotating':'At rest';
+    else if (!s.track) {
+      state='Coasting';
+      style='warn';
+    } else if (!f.onTarget) state='Turning';
+    else if (mode==='challenge') state='Observing';
+    else state='On target';
+    if (el('statusText').textContent!==state) put('statusText',state);
+    el('status').className='badge '+style;
+  }
+  function solarDisplay() {
+    const s=f.s;
+    const fc=P.forecast(s);
+    const blocked=s.blocked;
+    el('sunSwitch').checked=s.sun;
+    put('sunLabel',s.sun?'On':'Off');
+    let why='';
+    if (s.burn) {
+      why=`<b>${letters[s.burn.axis]} is braking.</b> The jets take angular momentum away so the bus need not spin up.`;
+    } else if (blocked>=0 && f.onTarget && !s.sun) {
+      why='<b>No sunlight torque.</b> The wheel has no more room in this direction, but the bus can stay still.';
+    } else if (blocked>=0 && !f.needsDump) {
+      why=`<b>${letters[blocked]} reached its speed limit during the turn.</b> This may be temporary. The wheel can still brake.`;
+    } else if (blocked>=0 && mode==='lab' && f.lesson===1) {
+      why='<strong>No more room on Z.</strong> The motor can still brake. Try Recover to use the jets.';
+    } else if (blocked>=0) {
+      why=s.fuel?`<strong>${letters[blocked]} at its limit.</strong> It can brake but cannot spin any faster. Fire the thrusters to unload it.`:
+        '<strong>Out of fuel.</strong> No further unloading is possible. Reset to try a different plan.';
+    } else if (!s.sun) {
+      why='<b>No sunlight torque.</b> With the jets off, total angular momentum stays constant.';
+    } else if (!f.started && mode==='play') {
+      why='Point with the wheels, then speed up time. Sunlight keeps adding spin as they hold the target.';
+    } else if (!s.track) {
+      why='The wheels are coasting. Sunlight now turns the satellite instead of speeding up the wheels.';
+    } else if (!f.onTarget) {
+      why='The wheels turn the satellite, then brake to stop the turn. Pointing alone uses no fuel.';
+    } else {
+      why=`Sunlight is loading <b>${letters[fc.axis]}.</b> About <b>${duration(fc.seconds)}</b> until it reaches its limit at this angle.`;
+    }
+    el('solarText').classList.toggle('attention',blocked>=0 && !s.burn);
+    mark(el('solarText'),why);
+    const hasFast=!(mode==='lab' && f.lesson===2 && s.blocked>=0);
+    show('fast',hasFast);
+    show('insteadOfFast',!hasFast);
+    if (!hasFast) put('insteadOfFast','Z wheel: no room left for positive torque');
+    el('fast').disabled=!f.rush && !f.canWarp;
+    el('fast').classList.toggle('suggested',f.canWarp && !f.rush && f.onTarget && s.track);
+    action('fast',f.rush?'stop':'forward',f.rush?'End fast-forward':(!s.sun?'Sunlight is off':'Fast-forward to limit'));
+  }
+  function gasDisplay() {
+    const s=f.s;
+    const axis=s.burn?s.burn.axis:f.selected;
+    const shot=P.pulse(s,axis,f.fraction);
+    const disabled=!!s.burn || !!f.result;
+    const empty=s.fuel<=0;
+    const stopped=shot.duration<=1e-9;
+    el('dumpAxis').disabled=disabled || empty;
+    write(el('dumpAxis').options[0],`Auto · ${letters[s.burn?s.burn.axis:F.largest(s.h)]}`);
+    put('fuelText',s.fuel===P.BUDGET?'277 mg':mg(s.fuel));
+    el('fuelBar').style.width=(100*s.fuel/P.BUDGET)+'%';
+    for (const btn of costs) {
+      btn.disabled=disabled || empty;
+      pressed(btn,+btn.dataset.amount===f.fraction);
+    }
+    let caption='Fire thrusters';
+    if (s.burn) caption=`Firing · ${letters[axis]} wheel`;
+    else if (empty) caption='Out of fuel';
+    else if (stopped) caption=F.largest(s.h)===axis?'Wheels at rest':`${letters[axis]} wheel at rest`;
+    write(el('burn').querySelector('span'),caption);
+    put('cost',s.burn?s.burn.left.toFixed(1)+' s':stopped?'':'−'+mg(shot.cost));
+    show('cost',!!s.burn||!stopped);
+    el('burn').disabled=disabled || stopped || f.awaiting;
+    el('burn').classList.toggle('suggested',!el('burn').disabled && limited() && f.needsDump);
+    el('burn').title=stopped?'No impulse available':`Remove up to ${numberFormat.format(shot.duration*P.JET/P.CAP*P.RPM)} rpm from ${letters[axis]} over ${shot.duration.toFixed(2)} s`;
+  }
+  function mathDisplay() {
+    const s=f.s;
+    const bus=P.bodyMomentum(P.omega(s));
+    const sets=[bus,s.h,P.add(bus,s.h),s.H];
+    mathRows.forEach((row,k)=>{
+      for (const i of axes) {
+        const value=1000*sets[k][i];
+        write(row.cells[i+1],(Math.abs(value)<.0005?0:value).toFixed(3));
+      }
+    });
+    el('mathSun').checked=s.sun;
+    put('mathSunValue',s.sun?'Sun: +24.624 nN·m on Z':'Sun: 0 nN·m');
+    const {axis,seconds,dh}=P.forecast(s);
+    if (axis<0) mark(el('mathTime'),'No sunlight torque. There is no time limit from sunlight alone.');
+    else {
+      const room=P.CAP-Math.sign(dh[axis])*s.h[axis];
+      mark(el('mathTime'),`<b>${letters[axis]} first: ${numberFormat.format(seconds)} s</b> (${duration(seconds)}). `+
+        `Available momentum ${(1000*room).toFixed(4)} mN·m·s, projected torque ${(1e9*dh[axis]).toFixed(3)} nN·m.`);
+    }
+    const amount=P.pulse(s,f.selected,f.fraction);
+    put('mathFuel',`For ${letters[f.selected]} now: a ${Math.round(f.fraction*100)}% command would use ${mg(amount.cost)}, `+
+      `limited by tank and wheel. Each jet acts at 0.10 m with 45 s specific impulse.`);
+  }
+
+  function tile(title,value) {
+    return `<div>${title}<strong>${value}</strong></div>`;
+  }
+  function lessonDisplay() {
+    const s=f.s;
+    const j=f.motor;
+    const done=f.lesson===2 && f.spent>0 && !s.burn && f.onTarget;
+    const filled=f.lesson===1 && limited();
+    show('labAction',done);
+    if (done) mark(el('labAction'),'Try the challenge'+icon('right'));
+    if (f.lesson===0) {
+      mark(el('lessonText'),'With no sunlight or jets, <b>+ Spin</b> accelerates one wheel for a second. Watch the body turn the other way. Then brake.');
+      el('motorAxis').disabled=!!s.jog;
+      el('positive').disabled=!!s.jog || s.h[j]>=P.CAP;
+      el('negative').disabled=!!s.jog || s.h[j]<=-P.CAP;
+      el('brake').disabled=!!s.jog || Math.abs(s.h[j])<1e-13;
+      const wheel=s.h[j], rate=P.omega(s)[j], bus=P.I[j]*rate;
+      const reference=axes.map(i=>i===(j+1)%3?1:0);
+      const marker=P.rotate(s.q,reference);
+      const bodyAngle=Math.atan2(marker[(j+2)%3],marker[(j+1)%3]);
+      mark(el('spinData'),tile(letters[j]+' body',absSigned(bus*1000,2))+
+        tile(letters[j]+' wheel',absSigned(wheel*1000,2))+tile('Sum',absSigned((wheel+bus)*1000,2)));
+      el('spinDiagram').className='color'+j;
+      el('wheelHand').style.transform=`rotate(${-s.phase[j]}rad)`;
+      el('bodyHand').style.transform=`rotate(${-bodyAngle}rad)`;
+      put('wheelMotion',absSigned(P.rpm(wheel))+' rpm');
+      put('busMotion',absSigned(rate/P.RAD,2)+'°/s');
+      const moving=Math.abs(wheel)>1e-12;
+      const bodyText=moving?'The wheel and bus carry equal and opposite momentum. Try 0.05×, then brake.':
+        f.started?'Braking removes wheel spin. With the other wheels stopped, the body stays at its new angle.':
+        'The total starts at zero. Can you make the satellite turn without changing that total?';
+      put('spinExplanation',bodyText);
+      put('lessonNo','Sunlight off');
+    } else if (f.lesson===1) {
+      put('lessonNo','One axis');
+      mark(el('lessonText'),filled?'The wheel is still spinning. But to cancel sunlight it must <b>spin even faster</b>. Watch the pointing error grow.':
+        'Hold zero degrees with empty wheels. <b>Fast-forward</b> and watch the Z wheel absorb the sunlight torque.');
+      mark(el('spinData'),tile('Z body',absSigned(P.I[2]*P.omega(s)[2]*1000,2))+
+        tile('Z wheel',absSigned(s.h[2]*1000,2))+tile('Total Z',absSigned(1000*s.H[2],2)));
+      put('spinExplanation',filled?'The Z wheel cannot store more momentum. New momentum goes into the body.':
+        'At rest the Z wheel can absorb 20 mN·m·s. The steady sunlight torque fills that capacity in about 9.40 days.');
+    } else {
+      put('lessonNo','Unload');
+      mark(el('lessonText'),done?'<b>Pointing restored.</b> Braking the wheel created room for sunlight torque again. Compare fuel use with a shorter pulse.':
+        'Start 1,000 s after Z hit its limit. <b>Fire a pulse</b> to make room on Z. Observe the jets, fuel and recovery time.');
+    }
+  }
+  function challengeDisplay() {
+    const s=f.s;
+    const result=f.result;
+    if (result==='success') best=Math.min(best,f.spent);
+    const reached=f.exposed/F.exposure;
+    const ready=f.awaiting;
+    const letter=letters[s.blocked];
+    const close=P.forecast(s);
+    const angles=f.angles;
+    const objective=el('objective');
+    let tip='';
+    stages.forEach((bar,i)=>{
+      bar.className=f.index>i || result==='success'?'done':f.index===i?'now':'';
+    });
+    put('missionTitle',result?(result==='success'?'Mission complete':'Run ended'):`Target ${f.index+1} of 3`);
+    if (result) {
+      if (result==='success') {
+        mark(objective,`<b>All three targets observed.</b> You used ${mg(f.spent)}. Can a smaller burn save more fuel?`);
+        tip='Try again to improve your score. Best fuel is kept until this page closes.';
+      } else {
+        const reason=result==='timeout'?'The 13-day window closed.':'No fuel left to restore lock at the speed limit.';
+        mark(objective,`<b>${reason}</b> Retry with a different unloading plan.`);
+        tip='Spend fuel only when it creates useful momentum capacity.';
+      }
+      mark(el('missionAction'),icon('reset')+'Try again');
+    } else {
+      mark(objective,'Hold each target for <b>4 days</b> before day 13. Use as little fuel as possible. Sunlight stays on.');
+      if (ready) {
+        tip='Start tracking. The clock speeds up automatically when the wheels settle.';
+        mark(el('missionAction'),icon('aim')+`Track target ${f.index+1}`);
+      } else if (s.burn) {
+        tip='Matched motor braking and jet torque unload the wheel. Tracking resumes after cutoff.';
+      } else if (limited() && !f.needsDump) {
+        tip='A wheel has reached its stop during the turn. It can still brake. No fuel is required yet.';
+      } else if (limited()) {
+        tip=`${letter} is full. Fire a pulse to free capacity. Only time on target counts.`;
+      } else if (!f.onTarget) {
+        tip='Acquiring the target with wheel torque only. Time counts below 0.5° and 0.02°/s.';
+      } else {
+        tip=`${duration(f.remaining)} of lock needed. ${letters[close.axis]} reaches its limit in about ${duration(close.seconds)}.`;
+      }
+      if (!ready) {
+        if (f.rush && f.running) mark(el('missionAction'),icon('pause')+'Pause tracking');
+        else if (limited() || s.burn) mark(el('missionAction'),icon(f.running?'pause':'go')+(f.running?'Pause':'Resume'));
+        else mark(el('missionAction'),icon('forward')+'Resume auto time');
+      }
+    }
+    mark(el('missionValues'),tile('Yaw',angles[0]+'°')+tile('Pitch',angles[1]+'°')+tile('Roll',angles[2]+'°'));
+    put('exposureTime',(f.exposed/3600).toFixed(1)+' / 96 h');
+    el('progress').style.width=(100*reached)+'%';
+    el('missionHint').classList.toggle('attention',limited() && !s.burn && !result);
+    put('missionHint',tip);
+    mark(el('fuelScore'),'Used <b>'+mg(f.spent)+'</b>');
+    mark(el('bestScore'),'Best <b>'+(best===Infinity?'—':mg(best))+'</b>');
+  }
+  function syncAngles() {
+    for (const i of axes) {
+      const range=el('angle'+i),num=el('num'+i);
+      range.value=f.angles[i];
+      num.value=f.angles[i];
+      const pct=(Number(range.value)-Number(range.min))/(Number(range.max)-Number(range.min));
+      range.style.setProperty('--portion',100*pct+'%');
+      range.setAttribute('aria-valuetext',range.value+' degrees');
+    }
+    el('preset').value=String(preset);
+  }
+  function prepare() {
+    el('workspace').dataset.mode=mode;
+    for (const btn of all('#modes button')) pressed(btn,btn.dataset.mode===mode);
+    show('controls',mode!=='math');
+    show('mathPanel',mode==='math');
+    show('playPanel',mode==='play');
+    show('labPanel',mode==='lab');
+    show('missionPanel',mode==='challenge');
+    show('exposurePanel',mode==='challenge');
+    show('manual',manual());
+    show('spinDiagram',manual());
+    show('experimentData',mode==='lab' && f.lesson!==2);
+    show('solarPanel',mode==='play' || (mode==='lab' && !manual()));
+    show('gasPanel',mode!=='lab' || f.lesson===2);
+    if (mode==='play') syncAngles();
+    if (mode==='lab') {
+      for (const btn of all('#lessonTabs button')) pressed(btn,+btn.dataset.stage===f.lesson);
+      el('motorAxis').selectedIndex=f.motor;
+      mark(el('nextExperiment'),(f.lesson===0?'Next: Fill a wheel':'Next: Recover pointing')+icon('right'));
+    }
+    const speeds=manual()?[.05,1,5,25]:[1,5,25,200];
+    rates.forEach((btn,i)=>{
+      btn.dataset.speed=speeds[i];
+      btn.title=speeds[i]===1?'Real time':`${speeds[i]}× simulated time`;
+      write(btn,`${speeds[i]}×`);
+    });
+    el('dumpAxis').value=f.axis;
+    lastTime=performance.now();
+    refresh(true);
+  }
+  function selectMode(name) {
+    const next=name==='math'?states.play:states[name];
+    if (next!==f) f.running=false;
+    f=next;
+    mode=name;
+    prepare();
+  }
+  function reset(lesson=f.lesson) {
+    const key=f.kind;
+    states[key]=new F.Session(key,lesson);
+    if (key==='play') preset=0;
+    f=states[key];
+    view.home();
+    prepare();
+  }
+  function startPause() {
+    if (f.running) f.running=false;
+    else f.start();
+    lastTime=performance.now();
+    refresh(true);
+  }
+  function changeSun(evt) {
+    f.s.sun=evt.target.checked;
+    if (!f.s.sun && f.rush) f.normal();
+    if (!f.s.sun && f.s.blocked>=0 && f.onTarget) f.s.blocked=-1;
+    refresh(true);
+  }
+  function expand(state) {
+    el('view').classList.toggle('expanded',state);
+    symbol('expand',state?'shrink':'expand');
+    pressed(el('expand'),state);
+    el('expand').title=state?'Return to controls (Esc)':'Expand view (F)';
+    el('expand').setAttribute('aria-label',state?'Return to controls':'Expand view');
+    el('controls').inert=state;
+    el('mathPanel').inert=state;
+    document.querySelector('header').inert=state;
+    view.dirty=true;
+  }
+  all('#modes button').forEach(btn=>{
+    btn.onclick=()=>selectMode(btn.dataset.mode);
+  });
+  el('toPlay').onclick=()=>selectMode('play');
+  el('homeCam').onclick=()=>view.home();
+  el('expand').onclick=()=>expand(!el('view').classList.contains('expanded'));
+  el('playPause').onclick=startPause;
+  el('restart').onclick=()=>reset();
+  for (const btn of rates) btn.onclick=()=>{
+    f.normal(+btn.dataset.speed);
+    refresh(false);
+  };
+  for (const i of axes) {
+    function updateAngle(event) {
+      const v=event.target;
+      if (!v.value || !Number.isFinite(v.valueAsNumber)) {
+        syncAngles();
+        return;
+      }
+      const angles=f.angles.slice();
+      angles[i]=P.clamp(Math.round(v.valueAsNumber),Number(v.min),Number(v.max));
+      preset=4;
+      f.setGoal(angles);
+      syncAngles();
+      refresh(true);
+    }
+    el('angle'+i).oninput=updateAngle;
+    el('num'+i).onchange=updateAngle;
+    el('num'+i).onkeydown=event=>{
+      if (event.key==='Enter') event.target.blur();
+    };
+  }
+  el('preset').onchange=event=>{
+    preset=+event.target.value;
+    if (preset===4) return;
+    f.setGoal(presets[preset]);
+    syncAngles();
+    refresh(true);
+  };
+  el('point').onclick=()=>{
+    if (f.running && f.s.track) {
+      f.s.track=false;
+      f.s.blocked=-1;
+      f.normal();
+    } else {
+      f.s.track=true;
+      f.start();
+    }
+    refresh(true);
+  };
+  el('sunSwitch').onchange=changeSun;
+  el('mathSun').onchange=changeSun;
+  el('fast').onclick=()=>{
+    if (f.rush) f.normal();
+    else f.boost();
+    refresh(true);
+  };
+  el('dumpAxis').onchange=event=>{
+    f.axis=+event.target.value;
+    gasDisplay();
+  };
+  for (const btn of costs) btn.onclick=()=>{
+    f.fraction=+btn.dataset.amount;
+    gasDisplay();
+  };
+  el('burn').onclick=()=>{
+    if (f.shoot()) put('live',`Firing to unload ${letters[f.s.burn.axis]}.`);
+    refresh(true);
+  };
+  all('#lessonTabs button').forEach(btn=>{btn.onclick=()=>reset(+btn.dataset.stage);});
+  el('nextExperiment').onclick=()=>reset(f.lesson+1);
+  el('labAction').onclick=()=>selectMode('challenge');
+  el('motorAxis').onchange=event=>{
+    f.motor=event.target.selectedIndex;
+    refresh(true);
+  };
+  for (const [id,sign] of [['negative',-1],['brake',0],['positive',1]]) {
+    el(id).onclick=()=>{
+      P.jog(f.s,f.motor,sign);
+      f.start();
+      refresh(true);
+    };
+  }
+  el('missionAction').onclick=()=>{
+    if (f.result) reset();
+    else if (f.awaiting || limited() || f.s.burn || (f.rush && f.running)) startPause();
+    else {
+      f.boost();
+      refresh(true);
+    }
+  };
+  document.addEventListener('keydown',evt=>{
+    if (evt.defaultPrevented || lastNote.open || evt.ctrlKey || evt.metaKey || evt.altKey) return;
+    if (evt.key==='Escape') expand(false);
+    if (evt.target.matches('input,select,textarea') || evt.repeat) return;
+    if (evt.code==='Space' && !evt.target.closest('button')) {
+      evt.preventDefault();
+      startPause();
+    } else if (evt.key.toLowerCase()==='r') reset();
+    else if (evt.key.toLowerCase()==='f') expand(!el('view').classList.contains('expanded'));
+  });
+  document.addEventListener('visibilitychange',()=>{
+    lastTime=performance.now();
+    if (document.hidden && f.running) {
+      f.running=false;
+      refresh(true);
+    }
+  });
+
+  function openPage(page) {
+    for (const id of ['tests','model','guide','sources']) show(id,page===id);
+    for (const btn of all('#notes .dialog-tabs button')) pressed(btn,btn.dataset.note===page);
+    if (!lastNote.open) lastNote.showModal();
+    el('read').scrollTop=0;
+  }
+  for (const btn of all('[data-note]')) {
+    btn.onclick=()=>openPage(btn.dataset.note);
+  }
+  lastNote.addEventListener('close',()=>{
+    lastTime=performance.now();
+    view.dirty=true;
+  });
+  el('close').onclick=()=>lastNote.close();
+  lastNote.addEventListener('click',evt=>{
+    if (evt.target!==lastNote) return;
+    const r=lastNote.getBoundingClientRect();
+    if (evt.clientX<r.left || evt.clientX>r.right || evt.clientY<r.top || evt.clientY>r.bottom) lastNote.close();
+  });
+  el('testButton').onclick=()=>{
+    const btn=el('testButton');
+    btn.disabled=true;
+    el('report').replaceChildren();
+    put('testSummary','Running isolated checks…');
+    setTimeout(()=>{
+      try {
+        const rows=runPhysicsTests();
+        const n=rows.filter(r=>r.pass).length;
+        put('testSummary',`${n} of ${rows.length} checks passed`);
+        el('testSummary').className=n===rows.length?'good':'bad';
+        for (const row of rows) {
+          const wrapper=document.createElement('div');
+          const label=document.createElement('b');
+          const detail=document.createElement('p');
+          label.textContent=(row.pass?'PASS  ·  ':'FAIL  ·  ')+row.name;
+          label.style.color=row.pass?'var(--mint)':'var(--danger)';
+          detail.textContent=row.detail;
+          wrapper.append(label,detail);
+          el('report').append(wrapper);
+        }
+      } finally {
+        btn.disabled=false;
+        mark(btn,icon('reset')+'Run again');
+      }
+    },40);
+  };
+  function frame(now) {
+    const elapsed=Math.min(.25,Math.max(0,(now-lastTime)/1000));
+    lastTime=now;
+    if (!document.hidden && !lastNote.open) {
+      const running=f.running;
+      if (running) f.tick(elapsed);
+      const boundary=running!==f.running;
+      if (boundary || (running && now-lastDraw>=32)) view.dirty=true;
+      if (view.dirty) {
+        view.draw(f.s,targetLabel(),f.onTarget,f.running);
+        lastDraw=now;
+      }
+      if (boundary || (running && now-lastUI>=72)) {
+        refresh();
+        lastUI=now;
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  prepare();
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>

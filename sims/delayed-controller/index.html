@@ -1,0 +1,2111 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: 0BSD. Full license in Model & tests → Sources.
+     Single-file source. Find pitch-physics, physics-tests and flight-display below.
+     No imports, telemetry, accounts or external assets. Only the light or dark choice is stored. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Push a hovering drone, add feedback delay and watch its pitch response. An offline control systems experiment with a gain-tuning challenge.">
+<title>The Delayed Controller</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23193240' width='32' height='32' rx='8'/%3E%3Cpath d='M3 17h6l4-10 6 18 4-11 2 3h4' stroke='%23ff814d' fill='none' stroke-width='2.8' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --teal: #047f83;
+  --ink-teal: #096369;
+  --orange: #ff783d;
+  --rust: #bd440e;
+  --danger: #b83329;
+  --green: #13754f;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(382px, min(52vh, 38vw), 536px);
+  --data-height: clamp(214px, min(29vh, 23vw), 292px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background: #f4f6f6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 3px solid #05799b;
+  outline-offset: 4px;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+[hidden] { display: none !important; }
+::selection { background: #b6ece6; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+sub { font-size: .73em; vertical-align: -.23em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: #fff; border-bottom: 1px solid var(--faint); }
+.top-inner { min-height: var(--top-height); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(19px, 1.62vw, 24px); font-weight: 750; letter-spacing: -.043em; line-height: 1.1; white-space: nowrap; }
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: #f0f4f5; }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  letter-spacing: -.015em;
+  font-weight: 590;
+  color: #435b68;
+  min-height: 40px;
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  border-radius: 10px;
+}
+.mode-nav button:hover, .notes-launch:hover, #closeNotes:hover { background: #e5edef; color: #0a4656; }
+.mode-nav [aria-pressed="true"] { color: #fff; background: #163945; box-shadow: 0 2px 4px #11293720; }
+.mode-nav [aria-pressed="true"]:hover { background: #224d5a; color: #fff; }
+.mode-nav button:first-child .icon { width: 1.13em; fill: currentColor; stroke-width: 1.25; }
+.notes-launch { font-size: 14px; font-weight: 610; color: #304d5a; border: 1px solid #d4dfe3; border-radius: 11px; padding: 0 15px; min-height: 41px; }
+.notes-launch .icon { width: 19px; height: 19px; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene { border-radius: var(--radius); min-width: 0; box-shadow: 0 2px 5px #1a354307, 0 1px 1px #1a354305; }
+.panel { background: #fff; border: 1px solid #dfe6e8; padding: var(--pad); }
+h2 { display: flex; align-items: center; gap: .54em; font-weight: 710; font-size: clamp(18px, 1.39vw, 21px); line-height: 1.3; letter-spacing: -.032em; }
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+p { color: var(--muted); line-height: 1.55; font-size: 15px; }
+.panel-title, .field-line, .fixed, .bar-label, .limit-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* The landscape is painted once; only attitude and live instruments move. */
+.scene {
+  grid-area: scene;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #a4d8ed;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.landscape, .instrument { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.instrument { top: -1%; }
+.horizon { position: absolute; top: 49%; left: 3%; right: 7%; height: 2px; background: repeating-linear-gradient(to right, #234d6590 0 9px, transparent 9px 17px); }
+.horizon span { position: absolute; left: 100%; top: 0; transform: translate(6px, -50%); font-size: 14px; font-weight: 680; color: #153d52; text-shadow: 0 0 6px #edfaff; }
+.scene-bar { position: absolute; top: 21px; right: 21px; left: 21px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+.flight-state, .transport button { background: #fffefaed; box-shadow: 0 2px 5px #0b314512; }
+.flight-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.15;
+  border-radius: 999px;
+  padding: 10px 15px 10px 14px;
+  color: #185540;
+  pointer-events: auto;
+}
+.light { width: 9px; height: 9px; border-radius: 50%; background: #15a775; box-shadow: 0 0 0 3px #18ad7818; }
+.flight-state[data-state="unstable"] { color: #94241c; background: #fff5ee; }
+.flight-state[data-state="unstable"] .light { background: #e85536; box-shadow: 0 0 0 3px #e555361c; }
+.flight-state[data-state="paused"] { color: #284c60; }
+.flight-state[data-state="paused"] .light { background: #557889; box-shadow: none; }
+.transport { display: flex; gap: 9px; pointer-events: auto; }
+.transport button { width: 39px; height: 39px; border-radius: 11px; }
+.transport button:hover:enabled { background: #fff; box-shadow: 0 2px 10px #163b4c22; }
+.transport .icon { width: 20px; height: 20px; stroke-width: 2.3; }
+.telemetry { position: absolute; left: var(--pad); right: var(--pad); bottom: 5%; display: flex; align-items: center; color: #fff; text-shadow: 0 1px 4px #041f2b6b; pointer-events: none; }
+.reading { display: grid; gap: 3px; line-height: 1.14; min-width: 6.15em; }
+.reading + .reading { padding-left: 25px; margin-left: 6px; border-left: 1px solid #e2f7fd65; }
+.reading > span { font-size: 13px; font-weight: 520; color: #e0eff3; }
+.reading strong { font-size: clamp(22px, 1.85vw, 28px); letter-spacing: -.035em; font-weight: 670; }
+.reading small { font-size: .78em; font-weight: 560; margin-left: 2px; }
+.clock { display: flex; gap: 7px; align-items: center; margin-left: auto; align-self: flex-end; padding-bottom: 3px; color: #eef9fc; font-weight: 570; font-size: 15px; }
+.clock .icon { width: 18px; height: 18px; }
+/* Main controls */
+.controls { grid-area: controls; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.intro p { margin-top: 11px; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.52; }
+#controlHeading { font-size: clamp(21px, 1.67vw, 25px); }
+#controlHeading .icon { width: 1.06em; height: 1.06em; }
+#controlHeading .locked { margin-left: auto; display: flex; align-items: center; gap: .33em; background: #edf3f4; border-radius: 8px; padding: 7px 9px; font-size: 14px; font-weight: 640; color: #365664; white-space: nowrap; letter-spacing: 0; }
+#controlHeading .locked .icon { color: inherit; }
+.field-line label { font-size: 16px; font-weight: 630; letter-spacing: -.014em; }
+.field-line output { font-weight: 700; font-size: clamp(30px, 2.45vw, 37px); color: var(--rust); line-height: 1.16; letter-spacing: -.05em; white-space: nowrap; }
+.field-line output small { font-size: .58em; font-weight: 600; letter-spacing: -.016em; }
+.slider { --thumb: 24px; margin-top: 7px; }
+input[type="range"] {
+  display: block;
+  --fill: 0%;
+  --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #dfe7e9 var(--fill) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 36px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  accent-color: var(--orange);
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(4px - var(--thumb) / 2);
+  background: #ff7436;
+  border: 3px solid white;
+  box-shadow: 0 1px 5px #25364240, 0 0 0 1px #1934450d;
+  border-radius: 50%;
+}
+input[type="range"]::-moz-range-thumb { width: calc(var(--thumb) - 6px); height: calc(var(--thumb) - 6px); background: #ff7436; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px #25364240; }
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+.delay-ticks { display: flex; justify-content: space-between; margin-inline: calc(var(--thumb) / 2 - 15px); font-size: 13px; color: var(--muted); }
+.delay-ticks span { width: 30px; text-align: center; }
+.delay-ticks span::before { content: ""; display: block; width: 1px; height: 5px; background: #bacbd0; margin: 0 auto 4px; }
+.fixed { padding-top: 18px; border-top: 1px solid var(--faint); font-size: 14px; color: var(--muted); font-weight: 530; }
+.fixed > span { display: inline-flex; gap: 7px; align-items: center; }
+.fixed .icon { width: 16px; height: 16px; }
+.fixed .gain-pair { gap: 20px; }
+.gain-pair b { margin-left: 3px; color: var(--ink); font-weight: 670; }
+.cta {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: clamp(52px, 6.55vh, 60px);
+  border-radius: 13px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  font-weight: 720;
+  color: #291909;
+  background: var(--orange);
+  box-shadow: inset 0 -2px 0 #ac39092e, 0 3px 6px #cf541015;
+}
+.cta:hover { background: #ff8a51; box-shadow: inset 0 -2px 0 #ac39092e, 0 4px 9px #d8682724; }
+.cta:active { background: #fa692a; box-shadow: inset 0 1px 2px #ac39094a; }
+.action-label { display: inline-flex; gap: 10px; align-items: center; }
+.cta .icon { width: 24px; height: 24px; stroke-width: 2.15; }
+kbd { padding: 2px 6px; border-radius: 6px; background: #f1f5f6; border: 1px solid #d6e0e4; font: 560 12px/1.4 system-ui, sans-serif; letter-spacing: 0; }
+.cta kbd { position: absolute; right: 16px; color: #502209; border-color: #8c380743; background: #fff2; }
+.tuning { display: grid; gap: 8px; --thumb: 22px; }
+.tuning output { font-size: 21px; letter-spacing: -.025em; }
+.gain label { font-size: 15px; }
+.gain label i { font-weight: 500; color: var(--muted); font-style: normal; margin-left: 4px; }
+
+
+/* Measurement panels */
+.plot { grid-area: plot; display: flex; flex-direction: column; gap: 18px; padding-bottom: 21px; }
+.chart-wrap, .mini-graph { position: relative; flex: 1; min-height: 96px; }
+.chart-wrap canvas, .mini-graph svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.legend, .legend span, .comparison span { display: flex; align-items: center; }
+.legend { gap: 22px; font-size: 13px; color: #465d6b; font-weight: 530; }
+.legend span, .comparison div > span { gap: 7px; }
+.actual, .seen { display: inline-block; width: 23px; height: 3px; border-radius: 3px; }
+.actual { background: var(--teal); }
+.seen { background: repeating-linear-gradient(to right, #f3722e 0 6px, transparent 6px 9px); }
+.insights { grid-area: insights; display: flex; }
+.mode-panel { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 14px; min-width: 0; }
+.note { color: var(--muted); font-size: 13px; font-weight: 500; }
+.note.limited { color: var(--rust); font-weight: 660; }
+.bar-label { font-size: 14px; font-weight: 570; }
+.bar-label > span { color: #5a7180; font-size: 13px; font-weight: 450; }
+.bar-label b { color: var(--ink); font-size: 15px; font-weight: 670; }
+.meter { height: 11px; margin-top: 9px; background: #e5ecee; border-radius: 4px; overflow: hidden; position: relative; }
+.meter::after { content:""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), #ffffffdf calc(5% - 2px) 5%); }
+.meter i { display: block; height: 100%; background: #07868a; transform-origin: left center; transform: scaleX(.52); }
+.meter i.max { background: #ec672c; }
+.comparison { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+.comparison > div + div { border-left: 1px solid var(--faint); padding-left: 14%; }
+.comparison span { color: var(--muted); font-size: 13px; }
+.comparison b { display: block; font-size: 25px; color: var(--ink-teal); letter-spacing: -.04em; margin-top: 2px; }
+.comparison div + div b { color: var(--rust); }
+.mode-panel p { font-size: 14px; line-height: 1.45; }
+#marginPanel, #scorePanel, #feedbackPanel { gap: 11px; }
+#marginDeg { font-size: 27px; line-height: 1.2; letter-spacing: -.05em; }
+.positive { color: var(--green); }
+.negative { color: var(--danger); }
+.mini-graph { min-height: 78px; }
+.limit-line { font-size: 14px; color: var(--muted); }
+.limit-line b { font-size: 16px; font-weight: 660; color: var(--ink); }
+.limit-line .positive { color: var(--green); }
+.limit-line .negative { color: var(--danger); }
+.score-metrics { display: grid; gap: 6px; }
+.verdict { font-size: 13px; background: #eaf1f3; border-radius: 24px; padding: 5px 12px; color: #3b5b66; font-weight: 600; }
+.verdict.positive { color: var(--green); background: #e2f6ee; }
+.verdict.negative { color: var(--danger); background: #ffede9; }
+/* Mode explanations */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pad); margin-top: 23px; }
+.columns > article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+h3 { font-size: 17px; letter-spacing: -.024em; font-weight: 660; line-height: 1.4; }
+article p { margin-top: 8px; }
+.explain h3 { display: flex; align-items: center; gap: 9px; }
+.explain h3 span { flex: 0 0 25px; text-align: center; line-height: 25px; background: #e3f4f3; border-radius: 50%; color: var(--ink-teal); font-size: 14px; }
+.equation { display: flex; align-items: center; min-height: 64px; margin: 10px 0; font-size: 18px; }
+math { font-family: "Cambria Math", math; }
+.equation math, .formula-list math { math-style: normal; }
+.live-equation { margin-top: 12px; font-size: 18px; color: var(--ink-teal); }
+.text-link, .best { font-size: 14px; color: var(--ink-teal); }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* Model notebook */
+body:has(dialog[open]) { overflow: hidden; }
+dialog { width: min(740px, calc(100% - 32px)); max-width: none; height: min(800px, 89vh); max-height: none; color: var(--ink); border: 0; border-radius: 20px; box-shadow: 0 24px 85px #0018244d; padding: 0; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #09263587; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 27px 10px; }
+.dialog-head h2 { font-size: 23px; }
+#closeNotes { background: #f1f5f6; width: 36px; height: 36px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 26px; padding-inline: 28px; border-bottom: 1px solid var(--faint); }
+.sheet-nav button { min-height: 44px; font-size: 14px; color: #5e737e; border-bottom: 3px solid transparent; }
+.sheet-nav [aria-pressed="true"] { border-color: var(--teal); color: var(--ink-teal); }
+.sheet-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 36px; scrollbar-gutter: stable; }
+.sheet-body:focus-visible { outline: 2px solid #188887; outline-offset: -2px; }
+.sheet-body h3 { margin: 24px 0 10px; font-size: 18px; }
+.sheet-body h3:first-child { margin-top: 0; }
+.sheet-body p, .sheet-body li { font-size: 14.5px; margin-top: 10px; color: #405762; line-height: 1.58; }
+.sheet-body ul, .sheet-body ol { padding-left: 20px; margin-top: 8px; }
+.sheet-body .license { font-size: 12px; color: var(--muted); }
+.sheet-body .quiet { background: #fff3e9; color: #833712; padding: 14px; border-radius: 9px; }
+.formula-list { display: grid; gap: 16px; justify-items: center; overflow-x: auto; padding: 16px; margin: 14px 0; background: #f1f6f7; border-radius: 9px; font-size: 18px; }
+.source-table { margin-top: 18px; overflow-x: auto; }
+table { width: 100%; border-spacing: 0; text-align: left; font-size: 13.5px; }
+td, th { padding: 9px; border-bottom: 1px solid var(--faint); }
+th { font-weight: 630; background: #eef4f4; }
+.test-actions { display: flex; align-items: center; gap: 18px; margin: 18px 0 22px; font-size: 15px; flex-wrap: wrap; }
+.run-tests { border-radius: 10px; background: var(--ink-teal); color: #fff; min-height: 45px; padding: 0 18px; }
+.run-tests:hover { background: #124653; }
+.test-line { display: flex; align-items: start; gap: 9px; padding: 11px 0; border-top: 1px solid var(--faint); font-size: 14.5px; }
+.test-line strong { font-weight: 640; }
+.test-line .icon { margin-top: 2px; stroke-width: 2.6; }
+.test-line p { margin: 3px 0 0; font-size: 13.5px; }
+details { border: 1px solid var(--faint); padding: 13px; border-radius: 10px; margin-top: 14px; }
+summary { cursor: pointer; font-size: 15px; font-weight: 620; }
+
+
+@media (max-height: 800px) and (min-width: 861px) {
+  :root { --gutter: 18px; --pad: 23px; --gap: 17px; --top-height: 70px; --scene-height: clamp(356px, 52.6vh, 416px); --data-height: clamp(194px, 28.5vh, 222px); }
+  .controls { gap: 14px; }
+  .intro p { margin-top: 8px; }
+  .fixed { padding-top: 15px; }
+  .plot { padding-bottom: 17px; gap: 14px; }
+  #scorePanel, #feedbackPanel, #marginPanel { gap: 9px; }
+}
+@media (max-height: 705px) and (min-width: 861px) {
+  :root { --gutter: 14px; --top-height: 62px; --scene-height: 338px; --data-height: 179px; --gap: 14px; --pad: 18px; }
+  .mode-nav { padding: 4px; }
+  .mode-nav button { min-height: 36px; }
+  .controls { gap: 12px; }
+  .intro p { line-height: 1.42; font-size: 15px; }
+  .cta { min-height: 48px; }
+  .fixed { padding-top: 11px; }
+  .reading strong { font-size: 21px; }
+  .plot { gap: 10px; padding-bottom: 13px; }
+  .meter { margin-top: 6px; }
+  .tuning { gap: 3px; }
+}
+@media (max-width: 1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1.94fr) minmax(335px, 1fr); }
+  .slider { margin-top: 4px; }
+  .cta kbd { right: 10px; }
+  .columns { gap: 18px; }
+  .columns > article + article { padding-left: 18px; }
+}
+@media (min-width: 861px) and (max-width: 1030px) {
+  .notes-launch span { display: none; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .legend { gap: 12px; }
+  .intro p { font-size: 14.5px; }
+  .cta { font-size: 16px; }
+  .action-label { gap: 7px; }
+  .cta kbd { font-size: 11px; }
+  .equation, .live-equation { font-size: 16px; }
+  .extra h3 { font-size: 16px; }
+  #controlHeading { font-size: 20px; }
+  .horizon span { font-size: 12px; }
+  .scene-bar { inset: 16px 16px auto; }
+}
+@media (max-width: 860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; }
+  .wrap { width: min(94%, 720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .notes-launch { min-height: 36px; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: clamp(255px, 54vw, 385px) auto auto 225px; grid-template-areas: "scene" "controls" "insights" "plot"; }
+  .scene-bar { inset: 15px 15px auto; }
+  .controls { gap: 16px; }
+  .fixed { padding-top: 0; border: 0; }
+  .intro p { margin-top: 6px; line-height: 1.4; }
+  .intro h2 { font-size: 20px; }
+  .cta kbd { display: none; }
+  .cta { min-height: 51px; }
+  .tuning { gap: 5px; }
+  .bar-label { font-size: 14px; }
+  .meter { margin-top: 7px; }
+  .plot { gap: 13px; padding-bottom: 15px; }
+  .columns { grid-template-columns: 1fr; gap: 20px; margin-top: 19px; }
+  .columns > article + article { border: 0; padding: 0; }
+  .equation { min-height: 50px; }
+  .extra .panel-title { flex-wrap: wrap; gap: 12px; }
+  .mini-graph { min-height: 92px; }
+}
+@media (max-width: 580px) {
+  :root { --pad: 18px; --gutter: 12px; --gap: 12px; --radius: 16px; }
+  .wrap { width: calc(100% - 24px); }
+  .workspace { grid-template-rows: clamp(238px, 62vw, 300px) auto auto 216px; }
+  .notes-launch { width: 36px; padding: 0; }
+  .notes-launch span { display: none; }
+  h1 { font-size: 18px; letter-spacing: -.04em; }
+  .top-inner { gap: 10px 6px; padding: 10px 0; }
+  .mode-nav { gap: 0; }
+  .mode-nav .icon { display: none; }
+  .mode-nav button { padding-inline: 4px; font-size: clamp(12px, 3.32vw, 14px); min-height: 36px; letter-spacing: -.025em; }
+  .scene-bar { inset: 12px 12px auto; }
+  .transport { gap: 7px; }
+  .transport button { width: 34px; height: 34px; border-radius: 9px; }
+  .transport .icon { width: 18px; }
+  .flight-state { padding: 8px 11px; font-size: 12px; gap: 7px; }
+  .light { width: 8px; height: 8px; }
+  .telemetry { left: 16px; right: 16px; bottom: 11px; }
+  .reading { gap: 1px; min-width: 4.8em; }
+  .reading + .reading { padding-left: 14px; margin-left: 5px; }
+  .reading > span { font-size: 11.5px; }
+  .reading strong { font-size: 20px; }
+  .clock { gap: 4px; font-size: 12px; }
+  .clock .icon { width: 15px; }
+  .horizon span { font-size: 11px; transform: translate(3px, -50%); }
+  #controlHeading { font-size: 20px; }
+  #controlHeading .locked { font-size: 13px; }
+  .controls { gap: 13px; }
+  .intro p { font-size: 14px; }
+  .field-line label { font-size: 15px; }
+  .fixed { font-size: 13px; }
+  .slider { margin-top: 1px; }
+  .delay-ticks { font-size: 12px; }
+  .delay-ticks span::before { margin-bottom: 2px; }
+  .plot h2 { font-size: 16px; }
+  .plot h2 .icon { display: none; }
+  .legend { gap: 11px; font-size: 12px; }
+  .legend span { gap: 4px; }
+  .legend i { width: 16px; }
+  .dialog-head { padding: 14px 17px 5px; }
+  .sheet-body { padding: 16px; }
+  .sheet-nav { gap: 18px; padding-inline: 18px; }
+  .sheet-nav button { font-size: 13px; }
+  .formula-list { font-size: 15px; padding: 10px 6px; }
+  .source-table { margin-inline: -5px; }
+  td, th { padding: 7px 5px; font-size: 12px; }
+  .extra .text-link { white-space: normal; }
+  dialog { width: calc(100% - 16px); height: 94vh; border-radius: 15px; }
+}
+@media (max-width: 370px) {
+  :root { --pad: 15px; }
+  .wrap { width: calc(100% - 18px); }
+  .mode-nav button { font-size: 11.5px; padding: 0 3px; }
+  .plot .panel-title { flex-wrap: wrap; }
+  .legend { gap: 8px; }
+  .formula-list { font-size: 14px; justify-items: start; }
+  .sheet-nav { gap: 12px; }
+  .horizon span { display: none; }
+}
+@media (max-width: 1050px) {
+  .flock { display: none; }
+  .telemetry { text-shadow: 0 1px 3px #031822, 0 0 8px #0d263baf; }
+}
+@media (max-width: 580px) and (max-height: 720px) {
+  :root { --gutter: 10px; --pad: 15px; --gap: 10px; }
+  .top-inner { padding-block: 8px; gap: 8px; }
+  .workspace { grid-template-rows: clamp(186px, 34vh, 238px) auto auto 204px; }
+  .controls { gap: 11px; }
+  .intro p { line-height: 1.35; margin-top: 4px; }
+  .cta { min-height: 48px; }
+  .reading > span { font-size: 11px; }
+  .reading strong { font-size: 18px; }
+  .telemetry { bottom: 8px; }
+}
+@media (max-width: 580px) and (max-height: 605px) {
+  :root { --gutter: 8px; --pad: 12px; --gap: 9px; }
+  .top-inner { padding-block: 6px; gap: 6px; }
+  .workspace { grid-template-rows: max(178px, 32vh) auto auto 188px; }
+  .controls { gap: 8px; }
+  #controlHeading { font-size: 18px; }
+  .intro p { font-size: 13px; }
+  .cta { min-height: 44px; }
+  .field-line output { font-size: 24px; }
+  .tuning output { font-size: 18px; }
+  input[type="range"] { height: 32px; }
+  .scene-bar { inset: 8px 9px auto; }
+  .transport button { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+/* Light or dark switch */
+.tools { display: flex; gap: 8px; }
+.theme-switch { width: 41px; min-height: 41px; border: 1px solid #d4dfe3; border-radius: 11px; color: #304d5a; }
+.theme-switch:hover { background: #e5edef; }
+.theme-switch .icon { width: 20px; height: 20px; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+.night { display: none; }
+@media (max-width: 860px) { .theme-switch { width: 36px; min-height: 36px; } }
+
+/* Chart colors, read by the drawing code */
+:root {
+  --cloud: #fffff8;
+  --chart-text: #536c78; --chart-zero: #b7c8ce; --chart-line: #e1e9ec; --chart-faint: #f0f4f5;
+  --chart-actual: #047f83; --chart-delayed: #e76a2f; --chart-dot: #fff;
+}
+
+/* Dark: the same page at dusk */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f0f5; --muted: #a5b5c2; --faint: #2b3a49;
+  --teal: #3fc9c3; --ink-teal: #74dcd5; --orange: #ff7f47; --rust: #ffa273; --danger: #ff9385; --green: #63dba7;
+  --cloud: #9a7fb5;
+  --chart-text: #a5b5c2; --chart-zero: #5a6e80; --chart-line: #2d3d4c; --chart-faint: #223040;
+  --chart-actual: #3fc9c3; --chart-delayed: #ff8d57; --chart-dot: #18222f;
+  background: #0f1722;
+}
+[data-theme="dark"] ::selection { background: #17605f; }
+[data-theme="dark"] :is(button, input, a, summary):focus-visible { outline-color: #6fd3f2; }
+[data-theme="dark"] :is(.top, .panel, dialog) { background: #18222f; }
+[data-theme="dark"] .panel { border-color: #263442; }
+[data-theme="dark"] .mode-nav { background: #0f1722; }
+[data-theme="dark"] .mode-nav button { color: #b3c3cf; }
+[data-theme="dark"] :is(.notes-launch, .theme-switch) { color: #cfdbe3; border-color: #364859; }
+[data-theme="dark"] :is(.mode-nav button, .notes-launch, .theme-switch):hover { background: #26364a; color: #fff; }
+[data-theme="dark"] #closeNotes:hover { background: #34475c; color: #fff; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"] { background: #d9f3f0; color: #0d2c33; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"]:hover { background: #fff; color: #0d2c33; }
+[data-theme="dark"] #controlHeading .locked, [data-theme="dark"] #closeNotes { background: #243243; color: #cfdbe3; }
+[data-theme="dark"] input[type="range"] { --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #33455a var(--fill) 100%); }
+[data-theme="dark"] input[type="range"]::-webkit-slider-thumb { border-color: #fff3ea; }
+[data-theme="dark"] .delay-ticks span::before { background: #506374; }
+[data-theme="dark"] .legend, [data-theme="dark"] .bar-label > span { color: var(--muted); }
+[data-theme="dark"] .meter { background: #2a3a4a; }
+[data-theme="dark"] .meter::after { background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), #18222f calc(5% - 2px) 5%); }
+[data-theme="dark"] .meter i { background: #35b9b4; }
+[data-theme="dark"] .meter i.max { background: #ff7f47; }
+[data-theme="dark"] .verdict { background: #263647; color: #cfdbe3; }
+[data-theme="dark"] .verdict.positive { background: #173c33; color: var(--green); }
+[data-theme="dark"] .verdict.negative { background: #46262a; color: var(--danger); }
+[data-theme="dark"] .explain h3 span { background: #1d4448; }
+[data-theme="dark"] .sheet-nav button { color: #a5b5c2; }
+[data-theme="dark"] .sheet-nav [aria-pressed="true"] { color: var(--ink-teal); }
+[data-theme="dark"] :is(.sheet-body p, .sheet-body li) { color: #bdcad4; }
+[data-theme="dark"] .sheet-body .quiet { background: #3d2a20; color: #ffc9a8; }
+[data-theme="dark"] :is(.formula-list, th) { background: #212e3d; }
+[data-theme="dark"] .run-tests { background: #74dcd5; color: #0d2c33; }
+[data-theme="dark"] .run-tests:hover { background: #a3ece7; }
+[data-theme="dark"] .mini-graph [fill="#def2ee"] { fill: #173c3f; }
+[data-theme="dark"] .mini-graph [fill="#ffece7"] { fill: #43282b; }
+[data-theme="dark"] .mini-graph [fill="#4f6571"] { fill: #a5b5c2; }
+[data-theme="dark"] .mini-graph [stroke="#ccdade"] { stroke: #3a4c5d; }
+[data-theme="dark"] .mini-graph [stroke="#91a5ac"] { stroke: #748898; }
+[data-theme="dark"] .mini-graph [stroke="#087e7b"] { stroke: #3fc9c3; }
+[data-theme="dark"] .mini-graph [stroke="#d2553e"] { stroke: #ff8473; }
+[data-theme="dark"] .mini-graph [stroke="#284351"] { stroke: #cfdbe3; }
+[data-theme="dark"] #phaseDot { fill: #fff; stroke: #18222f; }
+
+/* The scene at dusk */
+[data-theme="dark"] .scene { background: #2a2d63; }
+[data-theme="dark"] .flight-state, [data-theme="dark"] .transport button { background: #141c33e6; color: #e9f0f5; }
+[data-theme="dark"] .transport button:hover:enabled { background: #2a3558; }
+[data-theme="dark"] .flight-state { color: #8be8c0; }
+[data-theme="dark"] .flight-state[data-state="unstable"] { background: #43202be6; color: #ffb3a3; }
+[data-theme="dark"] .flight-state[data-state="paused"] { color: #cfdbe3; }
+[data-theme="dark"] .horizon { background: repeating-linear-gradient(to right, #f3ddeeb0 0 9px, transparent 9px 17px); }
+[data-theme="dark"] .horizon span { color: #fff; text-shadow: 0 0 6px #1c1a45; }
+[data-theme="dark"] #scaleTicks { stroke: #f0dff0; }
+[data-theme="dark"] .night { display: inline; }
+[data-theme="dark"] .moon-disc {
+  display: block; position: absolute; left: 67%; top: 11%; width: clamp(26px, 5%, 44px); aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 36% 34%, #e6cdc4 0 12%, transparent 13%), radial-gradient(circle at 68% 58%, #e6cdc4 0 16%, transparent 17%), radial-gradient(circle at 40% 78%, #e6cdc4 0 7%, transparent 8%), #fff1dc;
+  box-shadow: 0 0 0 13px #fff1dc1c, 0 0 0 30px #fff1dc12;
+}
+[data-theme="dark"] .flock { display: none; }
+[data-theme="dark"] #sky stop:nth-child(1) { stop-color: #10153a; }
+[data-theme="dark"] #sky stop:nth-child(2) { stop-color: #3a3472; }
+[data-theme="dark"] #sky stop:nth-child(3) { stop-color: #b0648d; }
+[data-theme="dark"] #sky stop:nth-child(4) { stop-color: #e58f82; }
+[data-theme="dark"] #distant stop:nth-child(1) { stop-color: #54508f; }
+[data-theme="dark"] #distant stop:nth-child(2) { stop-color: #a56f9d; }
+[data-theme="dark"] #ridge stop:nth-child(1) { stop-color: #373a78; }
+[data-theme="dark"] #ridge stop:nth-child(2) { stop-color: #6b5a92; }
+[data-theme="dark"] #lake stop:nth-child(1) { stop-color: #e7a09c; }
+[data-theme="dark"] #lake stop:nth-child(2) { stop-color: #8a5f97; }
+[data-theme="dark"] #lake stop:nth-child(3) { stop-color: #35356e; }
+[data-theme="dark"] #shade stop { stop-color: #0a0d28; }
+[data-theme="dark"] .landscape [fill="#fff"] { fill: #c79cc0; }
+[data-theme="dark"] .landscape [fill="#b2d0da"] { fill: #8a649c; }
+[data-theme="dark"] .landscape :is([fill="#f1f5ed"], [fill="#dbedec"], [fill="#f2f6ec"]) { fill: #d8b3cf; }
+[data-theme="dark"] .landscape [fill="#75a6bc"] { fill: #4b4888; }
+[data-theme="dark"] .landscape [fill="#a3c7d0"] { fill: #7a6aa6; }
+[data-theme="dark"] .landscape [fill="#5b92a8"] { fill: #3b3b7a; }
+[data-theme="dark"] .landscape [fill="#b5d0d6"] { fill: #8372ab; }
+[data-theme="dark"] .landscape [fill="#4a8c98"] { fill: #393c73; }
+[data-theme="dark"] .landscape [fill="#67a3a9"] { fill: #55508a; }
+[data-theme="dark"] .landscape [fill="#f5fce7"] { fill: #ffd9c4; }
+[data-theme="dark"] .landscape [fill="#367c86"] { fill: #2b3166; }
+[data-theme="dark"] .landscape [fill="#286978"] { fill: #222a59; }
+[data-theme="dark"] .landscape [fill="#175567"] { fill: #1b234e; }
+[data-theme="dark"] .landscape [fill="#144e5d"] { fill: #151c43; }
+[data-theme="dark"] .landscape [fill="#0c394b"] { fill: #0e1433; }
+</style>
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.7q0-2 1.7-1L20 11q1.5 1 0 2L7.7 20.3q-1.7 1-1.7-1z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.3 7M3.5 4.5V10h5.6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M2.5 4.5q5-1.5 9.5 1.5 4.5-3 9.5-1.5v14q-5-1.5-9.5 1.5-4.5-3-9.5-1.5zM12 6v14"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M9 15q0-1.5-1.8-3.3a6.5 6.5 0 1 1 9.6 0Q15 13.5 15 15z"/></symbol>
+    <symbol id="i-math" viewBox="0 0 24 24"><path d="M4 17.5h.65q2 0 2.4-2.2l2-10Q9.5 3 12 3h1.4M5 9h7m1 5 6 6m0-6-6 6"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6.5 3H18q.4 11.5-6 11.5T6.5 3zM6 5H2.5q0 6.4 5 6.4M18 5h3.5q0 6.4-5 6.4M12 15v3.5M7 21h10M9 21v-2h6v2"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h2m4 0h12"/><circle cx="9" cy="6" r="2.1"/><circle cx="16" cy="12" r="2.1"/><circle cx="7" cy="18" r="2.1"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M1.5 12h4L9 4l5 16 3.5-8h5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1.5"/></symbol>
+    <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 12h15a3 3 0 1 0-3-3M2 7h7a2.5 2.5 0 1 0-2.5-2.5M5 17h8.5a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
+    <symbol id="i-rotor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.1"/><path d="M10.5 10.5C5 9 6.2 3.8 10.7 2.2c3-1 5.7.8 4.1 3.4L12.6 10m1.4 1.6c4-4.2 9 .3 7.5 5.7-.8 2.6-3 3.1-4.5.9l-4-4m-2.3-.5C12.5 20 5 22.2 2.8 18c-1.4-2.6-.3-4.1 2-4.1l5-1.7"/></symbol>
+    <symbol id="i-progress" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 12 4-4m-9 4h.5m.5-4 .5.5M12 6.5V7m5 5h.5M9 16h6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8"/><path d="M10 2.2h4M12 2.5V5m0 4v5m5.8-6.5 1.5-1.6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12Q6 5 12 5t10 7q-4 7-10 7T2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6l-6 9q-2 3 2 3h12q4 0 2-3l-6-9V3m-6 11h8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.500 8.500 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.300"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300 19 19M5 19l1.700-1.700M17.300 6.700 19 5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.25" stroke-width="2.3"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#153540"/>
+        <path d="M5 22h6l5-13 7 22 5-13 2 4h5" fill="none" stroke="#ff864b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      The Delayed Controller
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>This simulation needs JavaScript enabled in a modern browser. No network connection is needed.</noscript>
+<main class="wrap">
+  <div class="workspace">
+    <section class="scene" id="scene" aria-label="Drone pitch simulator">
+      <svg class="landscape" viewBox="0 0 1000 540" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x1="0" x2="0" y2="1">
+      <stop stop-color="#80c9eb"/>
+      <stop offset=".43" stop-color="#caeaf2"/>
+      <stop offset=".69" stop-color="#fff2d8"/>
+      <stop offset="1" stop-color="#eff0d3"/>
+    </linearGradient>
+    <linearGradient id="distant" x1="0" x2="0" y2="1">
+      <stop stop-color="#79a9c5"/><stop offset="1" stop-color="#cde2e1"/>
+    </linearGradient>
+    <linearGradient id="ridge" x1="0" x2="0" y2="1">
+      <stop stop-color="#4e859e"/><stop offset="1" stop-color="#8cbabb"/>
+    </linearGradient>
+    <linearGradient id="lake" x1="0" x2="0" y2="1">
+      <stop stop-color="#cef1e9"/><stop offset=".48" stop-color="#71bac8"/>
+      <stop offset="1" stop-color="#3b859d"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" x2="0" y2="1">
+      <stop stop-color="#072736" stop-opacity="0"/><stop offset=".46" stop-color="#061e2b" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#061e2b" stop-opacity=".76"/>
+    </linearGradient>
+    <path id="fir" d="M0-55 -4-43 -2-44 -7-34 -4-35 -9-26 -6-27 -13-17 -8-18 -16-6 -3-9 -2 4 2 4 3-9 16-6 8-18 12-17 6-27 9-26 4-35 7-34 2-44 4-43Z"/>
+    <g id="timber">
+      <use href="#fir" transform="translate(2) scale(.58 .7)"/>
+      <use href="#fir" transform="translate(12) scale(.47 .44)"/>
+      <use href="#fir" transform="translate(25) scale(.6 .87)"/>
+      <use href="#fir" transform="translate(35) scale(.65 .55)"/>
+      <use href="#fir" transform="translate(45) scale(.42 .68)"/>
+      <use href="#fir" transform="translate(58) scale(.76 1.1)"/>
+      <use href="#fir" transform="translate(69) scale(.4 .65)"/>
+      <use href="#fir" transform="translate(81) scale(.51 .5)"/>
+      <use href="#fir" transform="translate(95) scale(.66 .92)"/>
+      <path d="M0-7 8-10 11-6 19-9 27-5 35-10 45-6 59-8 75-5 81-9 94-6 100-9V8H0Z"/>
+    </g>
+    <g id="treeline">
+      <use href="#timber"/><use href="#timber" transform="translate(100) scale(1 .7)"/>
+      <use href="#timber" x="198"/><use href="#timber" transform="translate(294) scale(1 .85)"/>
+    </g>
+    <g id="cloud" fill="#fffff8" style="fill:var(--cloud)">
+      <path d="M0 32q7-8 25-7 5-11 24-8Q60 1 78 6q33-20 54 9 25-4 29 8 19-1 26 6l26 3z"/>
+      <path opacity=".77" d="M28 34h155l-47 4H62zm117 6h85l-18 2zM-30 29h46l-11 2z"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1000V540H0Z"/>
+  <g class="night" fill="#fdf3ff"><ellipse cx="240" cy="28" rx="1.02" ry="1.20" opacity="0.71"/><ellipse cx="97" cy="10" rx="0.75" ry="0.88" opacity="0.88"/><ellipse cx="761" cy="52" rx="0.75" ry="0.88" opacity="0.57"/><ellipse cx="178" cy="28" rx="0.54" ry="0.64" opacity="0.87"/><ellipse cx="33" cy="140" rx="0.75" ry="0.88" opacity="0.43"/><ellipse cx="198" cy="71" rx="0.75" ry="0.88" opacity="0.46"/><ellipse cx="604" cy="146" rx="0.54" ry="0.64" opacity="0.29"/><ellipse cx="474" cy="25" rx="0.75" ry="0.88" opacity="0.55"/><ellipse cx="295" cy="153" rx="0.75" ry="0.88" opacity="0.39"/><ellipse cx="508" cy="93" rx="0.75" ry="0.88" opacity="0.50"/><ellipse cx="167" cy="70" rx="0.54" ry="0.64" opacity="0.46"/><ellipse cx="463" cy="214" rx="1.02" ry="1.20" opacity="0.22"/><ellipse cx="151" cy="147" rx="0.54" ry="0.64" opacity="0.33"/><ellipse cx="207" cy="138" rx="0.75" ry="0.88" opacity="0.32"/><ellipse cx="437" cy="129" rx="0.54" ry="0.64" opacity="0.48"/><ellipse cx="107" cy="19" rx="0.54" ry="0.64" opacity="0.66"/><ellipse cx="581" cy="186" rx="0.54" ry="0.64" opacity="0.21"/><ellipse cx="183" cy="102" rx="0.54" ry="0.64" opacity="0.45"/><ellipse cx="89" cy="208" rx="0.75" ry="0.88" opacity="0.22"/><ellipse cx="953" cy="10" rx="0.75" ry="0.88" opacity="0.70"/><ellipse cx="158" cy="142" rx="0.54" ry="0.64" opacity="0.32"/><ellipse cx="196" cy="99" rx="0.54" ry="0.64" opacity="0.43"/><ellipse cx="597" cy="39" rx="0.54" ry="0.64" opacity="0.63"/><ellipse cx="456" cy="82" rx="0.75" ry="0.88" opacity="0.68"/><ellipse cx="570" cy="98" rx="0.54" ry="0.64" opacity="0.48"/><ellipse cx="213" cy="18" rx="0.54" ry="0.64" opacity="0.83"/><ellipse cx="594" cy="209" rx="0.54" ry="0.64" opacity="0.20"/><ellipse cx="581" cy="73" rx="0.54" ry="0.64" opacity="0.47"/><ellipse cx="529" cy="168" rx="1.02" ry="1.20" opacity="0.31"/><ellipse cx="205" cy="48" rx="1.02" ry="1.20" opacity="0.62"/><ellipse cx="44" cy="94" rx="0.54" ry="0.64" opacity="0.55"/><ellipse cx="429" cy="51" rx="0.54" ry="0.64" opacity="0.49"/><ellipse cx="258" cy="57" rx="0.54" ry="0.64" opacity="0.71"/><ellipse cx="418" cy="61" rx="0.75" ry="0.88" opacity="0.48"/><ellipse cx="921" cy="124" rx="1.02" ry="1.20" opacity="0.51"/><ellipse cx="651" cy="188" rx="0.54" ry="0.64" opacity="0.22"/><ellipse cx="99" cy="50" rx="0.54" ry="0.64" opacity="0.59"/><ellipse cx="654" cy="173" rx="0.75" ry="0.88" opacity="0.31"/><ellipse cx="528" cy="143" rx="0.75" ry="0.88" opacity="0.33"/><ellipse cx="394" cy="110" rx="0.75" ry="0.88" opacity="0.57"/><ellipse cx="666" cy="15" rx="0.54" ry="0.64" opacity="0.85"/><ellipse cx="273" cy="185" rx="0.54" ry="0.64" opacity="0.25"/><ellipse cx="465" cy="105" rx="1.02" ry="1.20" opacity="0.58"/><ellipse cx="223" cy="7" rx="0.54" ry="0.64" opacity="0.59"/><ellipse cx="870" cy="30" rx="1.02" ry="1.20" opacity="0.84"/><ellipse cx="550" cy="190" rx="0.54" ry="0.64" opacity="0.18"/><ellipse cx="607" cy="177" rx="1.02" ry="1.20" opacity="0.31"/><ellipse cx="441" cy="23" rx="0.54" ry="0.64" opacity="0.73"/><ellipse cx="859" cy="133" rx="0.54" ry="0.64" opacity="0.30"/><ellipse cx="86" cy="190" rx="0.54" ry="0.64" opacity="0.19"/><ellipse cx="349" cy="22" rx="1.02" ry="1.20" opacity="0.69"/><ellipse cx="783" cy="71" rx="0.54" ry="0.64" opacity="0.66"/><ellipse cx="850" cy="90" rx="0.54" ry="0.64" opacity="0.42"/><ellipse cx="619" cy="191" rx="1.02" ry="1.20" opacity="0.20"/><ellipse cx="708" cy="99" rx="0.54" ry="0.64" opacity="0.53"/><ellipse cx="923" cy="106" rx="0.54" ry="0.64" opacity="0.54"/><ellipse cx="173" cy="189" rx="0.54" ry="0.64" opacity="0.24"/><ellipse cx="329" cy="186" rx="0.75" ry="0.88" opacity="0.23"/><ellipse cx="898" cy="154" rx="0.54" ry="0.64" opacity="0.35"/><ellipse cx="127" cy="29" rx="1.02" ry="1.20" opacity="0.72"/><ellipse cx="520" cy="92" rx="0.75" ry="0.88" opacity="0.48"/><ellipse cx="762" cy="212" rx="0.54" ry="0.64" opacity="0.22"/><ellipse cx="608" cy="71" rx="1.02" ry="1.20" opacity="0.66"/><ellipse cx="567" cy="202" rx="1.02" ry="1.20" opacity="0.21"/><ellipse cx="443" cy="35" rx="0.75" ry="0.88" opacity="0.86"/><ellipse cx="343" cy="97" rx="0.54" ry="0.64" opacity="0.55"/><ellipse cx="620" cy="66" rx="0.75" ry="0.88" opacity="0.51"/><ellipse cx="789" cy="147" rx="0.54" ry="0.64" opacity="0.27"/><ellipse cx="643" cy="195" rx="0.75" ry="0.88" opacity="0.22"/><ellipse cx="329" cy="69" rx="0.54" ry="0.64" opacity="0.62"/>
+  </g>
+  <g opacity=".83">
+    <use href="#cloud" transform="translate(-57 82) scale(1.63 1.14)"/>
+    <use href="#cloud" transform="translate(115 129) scale(.66 .45)" opacity=".56"/>
+    <use href="#cloud" transform="translate(273 48) scale(.48 .3)" opacity=".73"/>
+    <use href="#cloud" transform="translate(826 123) scale(1.31 1.02)"/>
+    <use href="#cloud" transform="translate(628 84) scale(.7 .35)" opacity=".68"/>
+    <use href="#cloud" transform="translate(-34 207) scale(.88 .53)"/>
+  </g>
+  <path fill="#fff" opacity=".53" d="M738 173h199l-42 3h-99zM0 152h132l-29 3H0zM38 136h101l-81 2zM632 102h66l-37 2zm-253 26h74l-44 2zM854 191h146v3l-67 1z"/>
+  <g class="flock" transform="translate(-68 0)" fill="none" stroke="#457790" stroke-width="1.8" stroke-linecap="round" opacity=".76">
+    <path d="M170 165q9-2 13 5 4-9 13-10m-47 24q5-2 10 2 2-6 7-7m39 5q6-1 9 4 4-7 9-7"/>
+  </g>
+  <!-- The ridges and reflections are static; the horizon never rotates. -->
+  <path fill="#b2d0da" d="M0 247 83 255 106 270 134 262 204 313 242 298 272 317 289 309 308 319 347 301 389 321 428 309 459 343 501 321 551 341 605 307 645 318 691 299 711 321 779 295 815 315 879 266 933 259 1000 272V505H0Z"/>
+  <path fill="#f1f5ed" d="M347 301l42 20-31-8-5 5-10-9-22 4zM605 307l31 10-23-2-6 7-8-4-24 9 19-14zm-177 2 25 28-20-16-13 1-9-7z"/>
+  <path fill="url(#distant)" d="M0 277l55-15 50 25 44-38 9 4 23-15 10 11 9-3 36 35 8 1 23 25 23-10 21 12 40 14 56 43 53-20 53 25 36-12 12-11 22 7 59-37 13-12 25 8 23 13 33-23 23-32 25-8 19-12 28 16 55-44 40 14 69-26v205H0Z"/>
+  <path fill="#dbedec" d="M91 299l59-50 8 4 23-15 10 11 9-3 36 35-37-21-5 10-19-9-14 25-6-18-15 10-10-2zm518 43 46-36 25 8 23 13-30-4-9-9-10 7-7-2zm108-24 42-46 25-8 19-12 28 16-22-4-12 12-10-5-21 21-7-4z"/>
+  <path fill="#75a6bc" opacity=".77" d="M181 238l-39 76 18-14-14 48 58 18 25-37-33-25-12-44-12 4zm474 68-45 38-40 47 85-30-6-35 10-7zm148-54-19 12-34 61 20-16 8 12z"/>
+  <path fill="url(#ridge)" d="M0 268l16-6 54 49 41-16 15-12 24 11 23 26 34 7 38 28 35-12 23 3 22-8 60 36 49 10 67 36H0Zm501 154 88-41 40-10 27-18 63-11 35-21 26-4 36-35 26-9 25-29 26-9 29-24 9 6 18 12 18 16 33 9v168z"/>
+  <path fill="#a3c7d0" d="M501 422l112-51 37-9 14-10 38-7 49-28 27-4 38-31 26-9 25-29 26-9 29-24-42 52-4 19-32 26 26-9-26 27 15-2-77 45-10 37z"/>
+  <path fill="#f2f6ec" d="M808 300l8-18 26-9 25-29 26-9 29-24 9 6 18 12 18 16-36-12-5 6-6-10-14 18-9 1-7 18-9-6-9 15-7-7-9 17-9-3-10 9-4-3z"/>
+  <path fill="#5b92a8" d="M922 211l-14 39-12 17-10 22 26-28-8 23 38-11 24-14 34 40v33l-63-5-46 30-99 6 67-39-15 2 26-27-26 9 32-26 4-19z" opacity=".58"/>
+  <path fill="#b5d0d6" d="M0 268l16-6 54 49 41-16 15-12 24 11 23 26 34 7-29 4-42-18-11-9-22 20-46 20-32-5z"/>
+  <path fill="#4a8c98" d="M0 293l31 6 26 15 56 22 28 11 56 6 70 18 41-9 69 18 56 22 37 9 44 8 37-13 51-9 89-27 57-8 58-9 53-24 41 7 66-32 34-3v139H0Z"/>
+  <path fill="#67a3a9" d="M325 417l35-27 42-1 93 27 34-6 15-10 26 3 15-9 37 7 79-18 101-11 42 15 31 34z"/>
+  <path fill="url(#lake)" d="M122 420H936V540H122Z"/>
+  <path fill="#f5fce7" opacity=".75" d="M389 420h335l-59 3H452zm35 8 79-1 68 2H451zm142 4h107l-46 2zm-191 7h102l-38 2zm180-1h53l-35 1zm-13 7h180l-128 3zm-79 6h88l-24 2h-80zm37 16h123l-41 2zm-67-5h66l-24 2zm51 20h155l-18 2H510z"/>
+  <path fill="#367c86" d="M0 312l27 8 50 18 39 7 36 14 17 12 60 8 105 20 38 15 42 3 27 11-97 4-111 16-233-8Zm588 112 64-17 38-4 71-28 53 3 26-10 49-6 45-21 66-21v124l-272-12z"/>
+  <g fill="#286978">
+    <use href="#treeline" transform="translate(-6 339) skewY(14) scale(.63 .48)"/>
+    <use href="#treeline" transform="translate(220 395) skewY(13) scale(.42 .32)"/>
+    <use href="#treeline" transform="translate(690 421) skewY(-13) scale(.81 .42)"/>
+    <path d="M0 330l211 54 69 19 42 6 67 25 118 9-205 5-302 37zm635 104 76-23 147-31 142-36v163l-224-66z"/>
+  </g>
+  <path fill="#175567" d="M0 358l116 38 51 35 71 13 69 6 54 11-361 51zm621 100 130-13 50-23 95-3 104-33v99z"/>
+  <g fill="#144e5d">
+    <use href="#treeline" transform="translate(0 396) skewY(16) scale(.69 .91)"/>
+    <use href="#treeline" transform="translate(738 471) skewY(-14) scale(.76 .99)"/>
+    <path d="M0 378 196 445 256 457 354 471 420 486 485 493 0 540zm623 98 116-13 118-34 96-11 47-33v151z"/>
+  </g>
+  <g fill="#0c394b">
+    <use href="#timber" transform="translate(-16 460) scale(1.64 2.1)"/>
+    <use href="#treeline" transform="translate(91 495) skewY(6) scale(.9 1.13)"/>
+    <use href="#treeline" transform="translate(620 532) skewY(-9) scale(1 1.11)"/>
+    <use href="#timber" transform="translate(891 487) scale(1.4 2.25)"/>
+    <use href="#fir" transform="translate(16 466) scale(1.8 2.83)"/>
+    <use href="#fir" transform="translate(989 488) scale(1.68 3.1)"/>
+    <path d="M0 412l77 34 32 40 126 8 115 12 123 14 62 20H0zm506 128 111-21 107-8 91-23 112-26 73-38v116z"/>
+  </g>
+  <path fill="url(#shade)" d="M0 402H1000V540H0Z"/>
+</svg>
+      <div class="moon-disc night" aria-hidden="true"></div>
+      <div class="horizon" aria-hidden="true"><span>0°</span></div>
+      <svg class="instrument" viewBox="-360 -270 720 540" aria-hidden="true">
+  <defs>
+    <linearGradient id="graphite" x1="0" x2="0" y2="1">
+      <stop stop-color="#526072"/><stop offset=".26" stop-color="#293a4b"/>
+      <stop offset="1" stop-color="#101c29"/>
+    </linearGradient>
+    <linearGradient id="barrel">
+      <stop stop-color="#334457"/><stop offset=".22" stop-color="#7c8991"/>
+      <stop offset=".46" stop-color="#374c5b"/><stop offset=".9" stop-color="#101c29"/>
+    </linearGradient>
+    <linearGradient id="canopy" x1=".2" y1="0" x2=".32" y2="1">
+      <stop stop-color="#ffb733"/><stop offset=".4" stop-color="#ff8a25"/>
+      <stop offset=".77" stop-color="#fb591f"/><stop offset="1" stop-color="#bb3312"/>
+    </linearGradient>
+    <linearGradient id="topCoat" x1="0" x2=".8" y2=".3">
+      <stop stop-color="#ff9833"/><stop offset=".6" stop-color="#ffbd41"/>
+      <stop offset="1" stop-color="#ffda83"/>
+    </linearGradient>
+    <linearGradient id="wingPaint" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffcf64"/><stop offset=".3" stop-color="#ff8729"/>
+      <stop offset="1" stop-color="#ec4e20"/>
+    </linearGradient>
+    <radialGradient id="optic" cx=".42" cy=".35" r=".7">
+      <stop stop-color="#73dbe7"/><stop offset=".26" stop-color="#157698"/>
+      <stop offset=".67" stop-color="#142b42"/><stop offset="1" stop-color="#030e1d"/>
+    </radialGradient>
+    <linearGradient id="downwash" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".66"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <g id="airflow" fill="none" stroke="url(#downwash)" stroke-width="3.2" stroke-linecap="round">
+      <path d="M-41 1l-6 92m26-80-1 66M4 40l2 80M26 27l5 73M48 10l9 68"/>
+    </g>
+    <g id="rotor">
+      <path fill="url(#barrel)" stroke="#182535" stroke-width="2" d="M-17-4l4-5h26l4 5v21l-5 7h-24l-5-7z"/>
+      <path fill="#0e1e2c" d="M-16 8q16 4 32 0v7q-16 4-32 0z"/>
+      <path fill="#f8882e" d="M-17 3q14 3 34 0v4q-18 3-34 0z"/>
+      <path fill="#a0aab3" d="M-12-6h24l4 4h-32z"/>
+      <path fill="#283648" d="M-6-16h12v9H-6z"/>
+      <ellipse cy="-14" rx="86" ry="8.3" fill="#eafaff" opacity=".56"/>
+      <ellipse cy="-14" rx="84" ry="6.6" fill="#637787" opacity=".18"/>
+      <g fill="none" stroke="#293a45" stroke-width="1.4" stroke-linecap="round">
+        <path d="M-86-13q3-8 75-10m42 16q48-1 53-5M-58-7q-19-2-21-3" opacity=".5"/>
+        <path d="M43-21q28 0 37 4M-87-10l8 2" opacity=".65"/>
+      </g>
+      <path fill="#172938" d="M-86-16q5-3 52-2l23 2 10-1 31 2q34-1 56 3l-3 2q-33 1-64-2l-22 1-26-2-49-1z"/>
+      <path fill="#fb8130" d="M-83-16l11-1-2 3h-9M73-13l10 1-1 2H71z"/>
+      <path fill="#25384a" d="M-10-14l6-6h8l6 6-3 2H-6z"/>
+      <path fill="#7d909b" d="M-4-19h8l1 2H-5z"/>
+    </g>
+    <g id="wing">
+      <path fill="url(#graphite)" stroke="#0c1c29" stroke-width="2.5" stroke-linejoin="round" d="M50-9 126-18 154-23 176-20 171-4 94 9 59 16 44 4Z"/>
+      <path fill="#617381" d="M71-8l83-13 18 2-12 5-68 9-20 8z"/>
+      <path fill="url(#wingPaint)" d="M80-7l45-8 22-7 30 1-4 8-37 2-46 8Z"/>
+      <path fill="#fff2ce" d="M126-15l8-3-4 8-8 2zm-8 1 5-1-3 7-5 1z"/>
+      <path fill="#243443" d="M109-4l37-6 5 2-44 9z"/>
+      <path fill="#101e2a" d="M147-10l26-3 2 3-6 7-14 3Z"/>
+      <use href="#rotor" x="162" y="-36"/>
+    </g>
+    <g id="backWing">
+      <path fill="#344a5b" stroke="#1b3041" stroke-width="2.5" d="M35-20 84-35 103-49h34l-2 10-19 2-28 16-50 19z"/>
+      <path fill="#77909b" d="M53-24l32-11 21-14h27l-3 4h-22L84-30z"/>
+      <use href="#rotor" transform="translate(123 -61) scale(.78)"/>
+    </g>
+    <g id="strut" stroke="#112130" stroke-linejoin="round">
+      <path stroke-width="3" fill="url(#graphite)" d="M-52 12-71 46-81 66-96 73-96 78H-58L-59 73-68 67-52 45-31 19Z"/>
+      <path stroke-width="2" fill="#506274" d="M-51 18-76 68-69 66-41 20z"/>
+      <path stroke="none" fill="#f38331" d="M-78 57l9 2-4 6-9-2z"/>
+      <path stroke-width="4" stroke-linecap="round" d="M-99 77h42"/>
+    </g>
+  </defs>
+  <!-- Static angular scale, delayed chord, and the body: three independent transforms. -->
+  <g id="scaleTicks" fill="none" stroke="#285669" stroke-linecap="round"></g>
+  <g id="delayedChord" hidden>
+    <path stroke="#fff9eb" stroke-width="6" stroke-opacity=".82" d="M-271 0H271"/>
+    <path stroke="#e65c19" stroke-width="3.4" stroke-dasharray="10 7" d="M-271 0H271"/>
+    <g fill="#f46b24" stroke="#fff5d6" stroke-width="2.5">
+      <circle cx="-273" r="6.5"/><circle cx="273" r="6.5"/>
+    </g>
+  </g>
+  <g id="attitude">
+    <g fill="#123949" stroke="#edfaff" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M-278 0l18-8V8zM278 0l-18-8V8z"/>
+    </g>
+    <g transform="translate(-163 -5)"><use id="rearWash" href="#airflow"/></g>
+    <g transform="translate(163 -5)"><use id="frontWash" href="#airflow"/></g>
+    <g id="airframe" stroke-linejoin="round">
+      <g opacity=".9">
+        <use href="#backWing"/><use href="#backWing" transform="scale(-1 1)"/>
+      </g>
+      <!-- Gear and the underslung camera -->
+      <use href="#strut" transform="translate(35 -8) scale(.83 .93)" opacity=".78"/>
+      <use href="#strut" transform="translate(-35 -8) scale(-.83 .93)" opacity=".78"/>
+      <use href="#strut" transform="translate(9) scale(-1 1)"/>
+      <path fill="#162432" d="M-59-8 72-6 54 30 31 36-26 34-51 24Z"/>
+      <g transform="translate(38 42)">
+        <path fill="#121e29" d="M-16-26 9-18 11 7-13 8-22-6Z"/>
+        <path fill="url(#graphite)" stroke="#101d2a" stroke-width="2.5" d="M-16-8q0-8 8-8h21q6 0 6 7v14q0 8-9 8H-8q-8 0-8-7Z"/>
+        <path stroke="#697985" stroke-width="2" stroke-linecap="round" d="M-12-10h11m-10 5v8"/>
+        <circle cx="12" cy="-2" r="14.2" fill="#101927" stroke="#516475" stroke-width="2"/>
+        <circle cx="12" cy="-2" r="10.1" fill="url(#optic)" stroke="#8397a3"/>
+        <circle cx="12" cy="-2" r="5.2" fill="#0a2030"/>
+        <circle cx="8.3" cy="-6.1" r="2.3" fill="#e3ffff"/>
+      </g>
+      <use href="#strut"/>
+      <use href="#wing"/><use href="#wing" transform="scale(-1 1)"/>
+      <path d="M-61-18-70-52" stroke="#243849" stroke-linecap="round" stroke-width="4.5"/>
+      <path d="M-71-50-74-60" stroke="#152638" stroke-linecap="round" stroke-width="6.4"/>
+      <path fill="url(#graphite)" stroke="#152539" stroke-width="3.3" d="M-89-20-47-39 32-40 78-26Q94-19 88 0L72 21 51 29-47 26-81 15-91-3Z"/>
+      <path fill="#455762" d="M-75 5-52 6-25 22-1 27-44 25-76 13Z"/>
+      <path fill="#071626" d="M-59 7H64L51 20 16 26-25 22Z"/>
+      <path fill="#172b37" d="M-34-38-28-47 28-46 41-35Z"/>
+      <path fill="#768893" d="M-26-47H25l7 4h-63Z"/>
+      <path fill="url(#canopy)" stroke="#243345" stroke-width="2.7" d="M-92-8-86-24-62-32-40-39Q-31-42-17-42H30Q45-41 57-36L80-25Q95-18 93-4L80 7 49 14-29 10-52 1-85 1Z"/>
+      <path fill="url(#topCoat)" d="M-84-23-42-37Q-29-41-12-40L34-39Q55-39 78-25L43-23-19-27Z"/>
+      <path fill="#ffe8ab" d="M-69-27-39-37-27-38-38-34zm50-10 48-1 16 2H-18Z"/>
+      <path fill="#b8391a" d="M-91-7-85-13-46-10-19 3 42 8 81 1 90-6 91-2 79 6 48 12-27 9-51 0-84 0z"/>
+      <path fill="#fff2d6" d="M25-38l11 1L13 9 1 8zm16 1 5 1-22 46-5-1z"/>
+      <path fill="#e5ad6b" d="M3 5l11 1-2 3-11-1zm18 2 5 .4L24 10l-5-1z"/>
+      <path fill="#233545" d="M68-23l15 2q9 5 8 13l-17 5-17-5z"/>
+      <path fill="#8eb7c6" d="M68-21l14 2 7 5-16-1-10 4z"/>
+      <path fill="#f8faf0" d="M69-20l12 2 4 3-16-3z"/>
+      <path fill="#101d27" d="M-87-17l33-1 9 8-37-1z"/>
+      <path fill="#f6ead5" d="M-86-15h14l3 3h-15z"/>
+      <g fill="#2d3844">
+        <path d="M-44-15h6l6 10h-6zm10 0h6l6 10h-6zm10 0h6l6 10h-6z"/>
+        <circle cx="-50" cy="-23" r="1.6"/><circle cx="47" cy="-7" r="1.6"/>
+      </g>
+      <path fill="#677783" d="M1 18h17v2H1zm-5 4h16v2H-4Z"/>
+      <path fill="#8cfde4" d="M32 18h13l-4 4H29Z"/>
+      <path fill="#36f0cc" d="M157-16h12v3h-12Z"/>
+      <path fill="#ff6954" d="M-169-16h12v3h-12Z"/>
+    </g>
+    <g id="pushArrow" opacity="0">
+      <path d="M-163-161v53m-19-19 19 19 19-19" fill="none" stroke="#fff" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M-163-161v53m-19-19 19 19 19-19" fill="none" stroke="#f25b21" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>
+      <div class="scene-bar">
+        <div class="flight-state" id="statusTag" title="Local stability about level for the current settings">
+          <span class="light"></span><span id="flightStatus" role="status">Stable</span>
+        </div>
+        <div class="transport">
+          <button id="pause" title="Pause (P)" aria-label="Pause simulation"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button id="reset" title="Reset to level, keep settings (R)" aria-label="Reset to level"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div class="telemetry">
+        <div class="reading"><span>Pitch</span><strong id="pitch">0.0°</strong></div>
+        <div class="reading"><span>Pitch rate</span><strong><span id="rate">0</span><small>°/s</small></strong></div>
+        <div class="clock" aria-label="Simulation time"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg> <span id="time">0.00 s</span></div>
+      </div>
+    </section>
+
+    <section class="panel controls" aria-label="Experiment controls">
+      <div class="intro">
+        <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Flight controls</h2>
+        <p id="prompt">Push the drone off level. Increase the delay and push again. Can you make it flip?</p>
+      </div>
+      <div class="delay-block" id="delayBlock">
+        <div class="field-line">
+          <label for="delay">Feedback delay</label>
+          <output for="delay"><span id="delayValue">0</span> <small>ms</small></output>
+        </div>
+        <div class="slider">
+          <input id="delay" type="range" min="0" max="250" step="1" value="0" aria-valuetext="0 milliseconds">
+          <div class="delay-ticks" aria-hidden="true"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>250</span></div>
+        </div>
+      </div>
+      <div class="fixed" id="fixedGains">
+        <span><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg> Fixed gains</span>
+        <span class="gain-pair" title="Angle gain in 1/s² and rate gain in 1/s"><span>K<sub>p</sub> <b>25</b></span><span>K<sub>d</sub> <b>10</b></span></span>
+      </div>
+      <div class="tuning" id="tuning" hidden>
+        <div class="gain">
+          <div class="field-line"><label for="kp">Angle gain <i>K<sub>p</sub> (s⁻²)</i></label><output for="kp" id="kpValue">25</output></div>
+          <input id="kp" type="range" min="1" max="25" step="1" value="25">
+        </div>
+        <div class="gain">
+          <div class="field-line"><label for="kd">Rate gain <i>K<sub>d</sub> (s⁻¹)</i></label><output for="kd" id="kdValue">10</output></div>
+          <input id="kd" type="range" min="1" max="10" step="0.5" value="10">
+        </div>
+      </div>
+      <button class="cta" id="push" aria-keyshortcuts="Space">
+        <span class="action-label"><svg class="icon" aria-hidden="true"><use href="#i-wind"/></svg> <span id="actionText">Push drone</span></span><kbd>Space</kbd>
+      </button>
+    </section>
+
+    <section class="panel plot" aria-label="Pitch response over the last four seconds">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg> Pitch response</h2>
+        <div class="legend"><span><i class="actual"></i>Actual</span><span><i class="seen"></i>Delayed</span></div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart" role="img" aria-label="Pitch in degrees over the last four seconds; solid is actual, dashed is delayed."></canvas></div>
+    </section>
+
+    <div class="panel insights">
+      <section id="thrustPanel" class="mode-panel">
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-rotor"/></svg> Motor thrust</h2><span id="limitState" class="note">Per rotor</span></div>
+        <div class="force">
+          <div class="bar-label">Rear pair<span><b id="rearN">3.68</b> / 7.07 N</span></div>
+          <div class="meter"><i id="rearBar"></i></div>
+        </div>
+        <div class="force">
+          <div class="bar-label">Front pair<span><b id="frontN">3.68</b> / 7.07 N</span></div>
+          <div class="meter"><i id="frontBar"></i></div>
+        </div>
+      </section>
+      <section id="feedbackPanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg> What the controller sees</h2></div>
+        <div class="comparison">
+          <div><span><i class="actual"></i>Now</span><b id="angleNow">0.0°</b></div>
+          <div><span><i class="seen"></i><span id="ageText">0 ms ago</span></span><b id="angleThen">0.0°</b></div>
+        </div>
+        <p id="insightText">With no delay, the measured pitch is current. The motors still take time to respond.</p>
+      </section>
+      <section id="marginPanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-progress"/></svg> Phase margin</h2><strong id="marginDeg">+61.9°</strong></div>
+        <div class="mini-graph"><svg id="phasePlot" viewBox="0 0 320 84" aria-label="Straight-line decrease of phase margin against feedback delay" role="img"></svg></div>
+        <div class="limit-line"><span>Delay limit</span><b id="limitValue">108.08 ms</b></div>
+      </section>
+      <section id="scorePanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Trial results</h2><span id="verdict" class="verdict" role="status">Ready</span></div>
+        <div class="score-metrics">
+          <div class="limit-line"><span>Phase margin</span><b id="trialMargin">—</b></div>
+          <div class="limit-line"><span>Settling time</span><b id="trialTime">—</b></div>
+        </div>
+        <p id="trialHint">Tune both gains, then run a 4-second test.</p>
+      </section>
+    </div>
+  </div>
+
+
+  <section class="panel extra" id="understandMore" hidden>
+    <div class="panel-title"><h2>Why does the drone wobble?</h2></div>
+    <div class="columns explain">
+      <article><h3><span>1</span> A push changes the rate</h3>
+        <p>A push kicks the nose upward. Without correction it would keep rotating. The controller wants the pitch and pitch rate back at zero.</p>
+      </article>
+      <article><h3><span>2</span> The measurement arrives late</h3>
+        <p>The controller uses the old angle to decide how hard to turn back, and the old rate to brake. During the wait the drone keeps moving. The motors also need time to change thrust.</p>
+      </article>
+      <article><h3><span>3</span> Braking can become a push</h3>
+        <p>When the rate reverses, a late correction can help the new motion instead of stopping it. Try 100 ms, then 150 ms. Compare the height of successive swings.</p>
+      </article>
+    </div>
+  </section>
+  <section class="panel extra" id="mathMore" hidden>
+    <div class="panel-title"><h2>Where does the limit come from?</h2><button class="text-link" id="proofTests">Run physics tests <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+    <div class="columns maths">
+      <article><h3>Open loop</h3>
+        <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mo stretchy="false">(</mo><msub><mi>K</mi><mi>p</mi></msub><mo>+</mo><msub><mi>K</mi><mi>d</mi></msub><mi>s</mi><mo stretchy="false">)</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>s</mi><mi>T</mi></mrow></msup></mrow><mrow><msup><mi>s</mi><mn>2</mn></msup><mo stretchy="false">(</mo><mn>1</mn><mo>+</mo><mi>τ</mi><mi>s</mi><mo stretchy="false">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">L(s)=\frac{(K_p+K_d s)e^{-sT}}{s^2(1+\tau s)}</annotation></semantics></math></div>
+        <p>Level flight, no clipping. The motor time constant is 25 ms. A pure delay <i>T</i> adds phase lag but leaves the gain crossover at <b>10 rad/s</b>.</p>
+      </article>
+      <article><h3>Phase margin</h3>
+        <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>φ</mi><mn>0</mn></msub><mo>=</mo><mi>arctan</mi><mfrac><mrow><msub><mi>K</mi><mi>d</mi></msub><msub><mi>ω</mi><mi>c</mi></msub></mrow><msub><mi>K</mi><mi>p</mi></msub></mfrac><mo>−</mo><mi>arctan</mi><mo stretchy="false">(</mo><msub><mi>ω</mi><mi>c</mi></msub><mi>τ</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\phi_0=\arctan\frac{K_d\omega_c}{K_p}-\arctan(\omega_c\tau)</annotation></semantics></math></div>
+        <p>The loop can tolerate <b>1.08084 rad</b> of extra phase lag at crossover. Each millisecond of delay takes away 0.01 rad.</p>
+        <div class="live-equation"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>φ</mi><mo stretchy="false">(</mo><mi>T</mi><mo stretchy="false">)</mo><mo>=</mo><msub><mi>φ</mi><mn>0</mn></msub><mo>−</mo><msub><mi>ω</mi><mi>c</mi></msub><mi>T</mi><mo>=</mo><mn id="liveRadians">1.081</mn><mtext> rad</mtext></mrow><annotation encoding="application/x-tex">\phi(T)=\phi_0-\omega_c T</annotation></semantics></math></div>
+      </article>
+      <article><h3>First loss of stability</h3>
+        <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>crit</mtext></msub><mo>=</mo><mfrac><msub><mi>φ</mi><mn>0</mn></msub><msub><mi>ω</mi><mi>c</mi></msub></mfrac><mo>=</mo><mfrac><mn>1.08084</mn><mn>10</mn></mfrac><mtext> s</mtext></mrow><annotation encoding="application/x-tex">T_{\rm crit}=\frac{\phi_0}{\omega_c}=\frac{1.08084}{10}\;\mathrm{s}</annotation></semantics></math></div>
+        <p>At <b>108.08 ms</b> the margin reaches zero. This is the onset of growing small disturbances, not a predicted flip time. Thrust limits can bound a large oscillation.</p>
+      </article>
+    </div>
+  </section>
+  <section class="panel extra" id="challengeMore" hidden>
+    <div class="panel-title"><h2>How to beat the delay</h2><span class="best" id="best">No passing run yet</span></div>
+    <div class="columns">
+      <article><h3>Keep some margin</h3><p>At 150 ms the usual gains react too strongly. Lower both gains until the phase margin is positive. A stable response can still be too slow.</p></article>
+      <article><h3>Balance speed and braking</h3><p>Angle gain pulls the drone back to level. Rate gain brakes the motion, but too much delayed braking can restart a swing. Change one gain at a time.</p></article>
+      <article><h3>Pass both checks</h3><p>Each trial starts level with an identical push. The margin must be positive. Stay within both bands from 2.5 s through 4 s, without flipping. Changing a gain clears the trial.</p></article>
+    </div>
+  </section>
+</main>
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="dialog-head">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" aria-label="Close model and tests" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Lab notes">
+    <button data-sheet="model" aria-pressed="true">Model</button>
+    <button data-sheet="tests" aria-pressed="false">Tests</button>
+    <button data-sheet="sources" aria-pressed="false">Sources &amp; license</button>
+  </nav>
+  <div id="sheetBody" class="sheet-body" tabindex="0">
+    <section id="modelSheet">
+      <h3>One axis, one variable delay</h3>
+      <p>Think of a rigid quadrotor on a frictionless pitch stand through its center of mass. Nose right, nose-up positive. The goal is level. No pitch torque from gravity, air drag, motor reaction torques, cross-axis coupling, translation or altitude control. The illustration is schematic, not a scale drawing.</p>
+      <p>Each end has two identical motors. The forces below are <em>per rotor</em>. Front thrust acts nose-up; rear thrust acts nose-down. The angle is unwrapped until the first inversion at ±180°, where the run stops. No artificial restoring force or flip animation.</p>
+      <div class="formula-list"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mover accent="true"><mi>θ</mi><mo>¨</mo></mover><mo>=</mo><mn>2</mn><mi>ℓ</mi><mo stretchy="false">(</mo><msub><mi>F</mi><mi>f</mi></msub><mo>−</mo><msub><mi>F</mi><mi>r</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">J\ddot{\theta}=2\ell(F_f-F_r)</annotation></semantics></math><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mo>−</mo><mi>J</mi><mo stretchy="false">[</mo><msub><mi>K</mi><mi>p</mi></msub><mi>θ</mi><mo stretchy="false">(</mo><mi>t</mi><mo>−</mo><mi>T</mi><mo stretchy="false">)</mo><mo>+</mo><msub><mi>K</mi><mi>d</mi></msub><mover accent="true"><mi>θ</mi><mo>˙</mo></mover><mo stretchy="false">(</mo><mi>t</mi><mo>−</mo><mi>T</mi><mo stretchy="false">)</mo><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">u=-J[K_p\theta(t-T)+K_d\dot{\theta}(t-T)]</annotation></semantics></math><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>τ</mi><mover accent="true"><mi>F</mi><mo>˙</mo></mover><mo>=</mo><mi>clip</mi><mo stretchy="false">(</mo><msub><mi>F</mi><mn>0</mn></msub><mo>±</mo><mi>u</mi><mo>/</mo><mo stretchy="false">(</mo><mn>4</mn><mi>ℓ</mi><mo stretchy="false">)</mo><mo>,</mo><mn>0</mn><mo>,</mo><msub><mi>F</mi><mtext>max</mtext></msub><mo stretchy="false">)</mo><mo>−</mo><mi>F</mi></mrow><annotation encoding="application/x-tex">\tau\dot F=\mathrm{clip}(F_0\pm u/(4\ell),0,F_{\max})-F</annotation></semantics></math></div>
+      <p>The proportional–derivative (PD) controller asks for torque <i>u</i> using angle and angular rate from <i>T</i> seconds ago. The displayed gains are torque gains divided by pitch inertia: angle gain in s⁻² and rate gain in s⁻¹. Both measurements are exact, with no noise, filtering, jitter or rate estimation. A delay edit changes the history read immediately, not the gains or actuator state.</p>
+      <p>Mix the torque around hover thrust using plus for the front pair and minus for the rear. Clamp each command to the available thrust, then apply a first-order thrust lag. Collective thrust can change during clipping. Test-only unlimited runs bypass both clamps.</p>
+      <h3>What is the predicted boundary?</h3>
+      <p>At small amplitude the unsaturated open loop has one positive unity-gain frequency. The code brackets and bisects the gain equation below. The zero-delay loop is stable for the nominal gains. Subtract the extra phase lag at crossover and set the remaining margin to zero.</p>
+      <div class="formula-list"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mo stretchy="false">(</mo><msub><mi>K</mi><mi>p</mi></msub><mo>+</mo><msub><mi>K</mi><mi>d</mi></msub><mi>s</mi><mo stretchy="false">)</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>s</mi><mi>T</mi></mrow></msup></mrow><mrow><msup><mi>s</mi><mn>2</mn></msup><mo stretchy="false">(</mo><mn>1</mn><mo>+</mo><mi>τ</mi><mi>s</mi><mo stretchy="false">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">L(s)=\frac{(K_p+K_d s)e^{-sT}}{s^2(1+\tau s)}</annotation></semantics></math><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>K</mi><mi>p</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>K</mi><mi>d</mi><mn>2</mn></msubsup><msubsup><mi>ω</mi><mi>c</mi><mn>2</mn></msubsup><mo>=</mo><msubsup><mi>ω</mi><mi>c</mi><mn>4</mn></msubsup><mo stretchy="false">(</mo><mn>1</mn><mo>+</mo><msup><mi>τ</mi><mn>2</mn></msup><msubsup><mi>ω</mi><mi>c</mi><mn>2</mn></msubsup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">K_p^2+K_d^2\omega_c^2=\omega_c^4(1+\tau^2\omega_c^2)</annotation></semantics></math><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>φ</mi><mn>0</mn></msub><mo>=</mo><mi>arctan</mi><mfrac><mrow><msub><mi>K</mi><mi>d</mi></msub><msub><mi>ω</mi><mi>c</mi></msub></mrow><msub><mi>K</mi><mi>p</mi></msub></mfrac><mo>−</mo><mi>arctan</mi><mo stretchy="false">(</mo><msub><mi>ω</mi><mi>c</mi></msub><mi>τ</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\phi_0=\arctan\frac{K_d\omega_c}{K_p}-\arctan(\omega_c\tau)</annotation></semantics></math><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>crit</mtext></msub><mo>=</mo><mfrac><msub><mi>φ</mi><mn>0</mn></msub><msub><mi>ω</mi><mi>c</mi></msub></mfrac><mo>=</mo><mfrac><mn>1.08084</mn><mn>10</mn></mfrac><mtext> s</mtext></mrow><annotation encoding="application/x-tex">T_{\rm crit}=\frac{\phi_0}{\omega_c}=\frac{1.08084}{10}\;\mathrm{s}</annotation></semantics></math></div>
+      <p>The status badge describes local stability at the selected fixed settings, not a prediction that every push will flip. Exact equilibrium persists until disturbed, even if unstable. A negative phase margin can lead to repeated bounded swings because of thrust limits. Changing delay in flight makes the system time-varying: the margin is then a snapshot.</p>
+      <h3>Time and controls</h3>
+      <ul>
+        <li>Start with a level, motionless history and hover thrust. Click the scene or the push button to add an instantaneous pitch-rate change. Further pushes add to the motion. The clock starts with the first push.</li>
+        <li>A second-order explicit midpoint integrator uses a fixed 1 ms step. Interpolate the stored angle and rate at both stages, respecting the rate jump at each push. Zero delay uses the current stage. Display frames never set the integration step.</li>
+        <li>The scope shows the last 4 seconds, with adaptive, labeled angle range. After at least 4 seconds from the last input, a stable run holds when both readings have rounded to zero for 250 ms. This saves power and keeps the trace visible; the state is not zeroed. Push again or resume. A flipped flight restarts on the next push.</li>
+        <li>The lab pauses behind these notes or a hidden tab. On a very slow computer simulation time may lag wall time. The rotors and air streaks are illustrative; the attitude uses the computed angle directly.</li>
+        <li><kbd>Space</kbd> Push or start a trial. <kbd>P</kbd> Pause or resume. <kbd>R</kbd> Reset to level, keeping settings. With a slider focused, arrow keys fine-tune its value.</li>
+      </ul>
+      <p class="quiet">This is a control experiment, not a validated aircraft, flight envelope or set of real flight gains.</p>
+    </section>
+    <section id="testsSheet" hidden>
+      <h3>Test the actual flight code</h3>
+      <p>The tests use fresh states of the same integrator as the drone. They check the fixed gains and the challenge separately. They neither read nor change your flight. No network or test framework is required.</p>
+      <div class="test-actions">
+        <button class="run-tests" id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg> Run physics tests</button>
+        <strong id="testStatus" role="status">Not run yet</strong>
+      </div>
+      <div id="testResults"></div>
+      <details id="testMethod">
+        <summary>How the independent delay search works</summary>
+        <p>Disable thrust limits. Kick with 10⁻⁶ rad/s and simulate for up to 10 s. Stop a clearly growing run as soon as the absolute angle crosses 0.001 rad so it remains small. Ignore the first 2 s of transients.</p>
+        <p>Fit a straight line to log peak magnitude versus time, using parabolic peak interpolation. A positive slope means growth. If there are fewer than four peaks, compare maxima over seconds 2–4 and 8–10. Bracket decay versus growth over 0–250 ms and bisect 22 times, independently of the analytical answer.</p>
+        <p>Repeat at half the time step. Each measured limit must be within 5% of the prediction and the two estimates must agree within 0.1%. The tests also compare the saturated trajectories at every common sample, inversion times and the challenge decision. Numerical precision is not hardware accuracy.</p>
+      </details>
+    </section>
+    <section id="sourcesSheet" hidden>
+      <h3>Constants and their origins</h3>
+      <p>Physical values are from a public simulation model, not measurements of a particular vehicle. They are reproduced here for offline use. Only following a reference link needs a connection.</p>
+      <div class="source-table">
+        <table>
+          <thead><tr><th>Quantity</th><th>Value</th><th>Source</th></tr></thead>
+          <tbody>
+            <tr><td>Body mass</td><td>1.5 kg</td><td>[1] line 8</td></tr>
+            <tr><td>Pitch inertia <i>J</i></td><td>0.029125 kg·m²</td><td>[1] line 13</td></tr>
+            <tr><td>Lever arm <i>ℓ</i></td><td>0.13 m</td><td>[1] lines 89, 154, 219, 284</td></tr>
+            <tr><td>Motor lag <i>τ</i></td><td>25 ms</td><td>[1] line 359</td></tr>
+            <tr><td>Speed limit</td><td>1,100 rad/s</td><td>[1] line 360</td></tr>
+            <tr><td>Thrust coefficient</td><td>5.84 × 10⁻⁶ N/(rad/s)²</td><td>[1] line 361</td></tr>
+            <tr><td>Standard gravity</td><td>9.80665 m/s²</td><td>[3]</td></tr>
+            <tr><td>Hover per rotor</td><td>3.67749375 N</td><td>One quarter of body weight [1, 3]</td></tr>
+            <tr><td>Per-rotor range</td><td>0–7.0664 N</td><td>Nonreversing; coefficient times speed squared [1, 2]</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>We use the base link alone for mass and inertia, neglecting separate rotor, sensor and payload masses. The four longitudinal offsets define two opposed pairs. The source filters motor speed with different rise and fall times (12.5 and 25 ms). Here, the slower value is used symmetrically for a first-order <em>thrust</em> response. No battery, inflow or forward-speed effects.</p>
+      <h3>Reproducible design choices</h3>
+      <p>These are the exercise’s open settings, not measured constants. The choices below and their definitions in <code>pitch-physics</code> are the source for the protocol.</p>
+      <ul>
+        <li><b>Fixed gains.</b> For the lag-free double integrator, choose critical damping [4] and a nominal frequency one eighth of the motor pole magnitude (8 is within the separation heuristic in [5]). This gives 5 rad/s. Squaring gives the angle gain of 25 s⁻²; doubling gives the rate gain of 10 s⁻¹. The motor lag is retained in all runs and in the phase analysis [6].</li>
+        <li><b>Push.</b> Use the angular impulse of maximum pair torque sustained for two motor time constants, applied instantaneously. The implied rate jump is 3.15410 rad/s, not a continuous motor command [1, 2].</li>
+        <li><b>Timing.</b> Divide the motor time constant into 25 steps for a 1 ms resolution, then halve the step to test convergence. The selectable delay spans zero to ten motor time constants. The locked challenge delay is six motor time constants.</li>
+        <li><b>Challenge.</b> The 2° band borrows a teaching target from [7]; multiply by the nominal 5 rad/s to set the 10°/s rate band. The deadline and observation window are ten and sixteen full delay-slider spans (2.5 s and 4 s). Angle gain ranges from 1 to 25 in units of 1 s⁻²; rate gain from 1 to 10 in halves of 1 s⁻¹. They are classroom tuning ranges, not restrictions on a real controller.</li>
+        <li><b>Definitions.</b> A full revolution is 2π radians or 360°. The run stops on the first sample at or beyond half a revolution; that sample can be slightly past 180°. Test stimulus, search length and convergence tolerances are numerical choices documented on the Tests tab.</li>
+      </ul>
+      <h3>Public references</h3>
+      <ol class="references">
+        <li><a target="_blank" rel="noopener noreferrer" href="https://github.com/PX4/PX4-SITL_gazebo-classic/blob/9a5f62692222d009ee81aadb561b00f0b4e90886/models/iris/iris.sdf.jinja">PX4 · airframe and motor parameters</a>, pinned model revision.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://github.com/PX4/PX4-SITL_gazebo-classic/blob/9a5f62692222d009ee81aadb561b00f0b4e90886/src/gazebo_motor_model.cpp#L161-L224">PX4 · speed filter, limit and thrust law</a>.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://physics.nist.gov/cgi-bin/cuu/Value?gn">NIST · standard acceleration of gravity</a>.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://modernrobotics.northwestern.edu/nu-gm-book-resource/11-4-motion-control-with-torque-or-force-inputs-part-1-of-3/">Modern Robotics · §11.4, PD torque control</a>.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://pressbooks.library.torontomu.ca/controlsystems/chapter/8-3dominant-system-dynamics-and-reduced-order-models-part-2/">Introduction to Control Systems · §8.3, pole separation</a>.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://ocw.mit.edu/courses/16-30-feedback-control-systems-fall-2010/cb4fd48f2435b6d67fb6d3c3ecf9bc86_MIT16_30F10_rec11.pdf">MIT OpenCourseWare · 16.30/31, Recitation 11, equation 1</a>.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://realtimelab.encs.concordia.ca/elec483/docs/Quanser%20AERO%20-%202DOF%20Lab%20Guide.pdf">AERO two-axis lab guide · page 19, pitch error target</a>.</li>
+      </ol>
+      <h3>Free &amp; open source · <a target="_blank" rel="noopener noreferrer" href="https://opensource.org/license/0bsd">0BSD</a></h3>
+      <p>The HTML is the complete source, including artwork and tests. No accounts, analytics, remote fonts, packages or cloud services.</p>
+      <p>Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted.</p>
+      <p class="license">THE SOFTWARE IS PROVIDED “AS IS” AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.</p>
+    </section>
+  </div>
+</dialog>
+
+<script id="pitch-physics">
+/* Plant, controller and experiment. SI units throughout. No DOM, timer or drawing code. */
+const PitchPhysics = (() => {
+  'use strict';
+
+  // See Model & tests → Sources. The wind-down time is used in both directions.
+  const mass = 1.5;
+  const gravity = 9.80665;
+  const inertia = 0.029125;
+  const arm = 0.13;
+  const motorTime = 0.025;
+  const thrustCoefficient = 5.84e-6;
+  const maxSpin = 1100;
+  const maxThrust = thrustCoefficient * maxSpin ** 2;
+  const hover = mass * gravity / 4;
+  const maxAcceleration = 2 * arm * maxThrust / inertia;
+  const radians = Math.PI / 180;
+
+  // The normalised PD law requests angular acceleration, not a motor voltage.
+  const natural = 1 / (8 * motorTime);
+  const nominal = Object.freeze({ kp: natural ** 2, kd: 2 * natural });
+  const step = motorTime / 25;
+  const delayMax = 10 * motorTime;
+  const impulse = 2 * motorTime * maxAcceleration;
+  const settings = Object.freeze({
+    mass, gravity, inertia, arm, motorTime, thrustCoefficient, maxSpin, maxThrust,
+    hover, maxAcceleration, radians, natural, nominal, step, delayMax, impulse
+  });
+  const challenge = Object.freeze({
+    delay: 6 * motorTime,
+    angleBand: 2 * radians,
+    rateBand: 2 * radians * natural,
+    deadline: 10 * delayMax,
+    duration: 16 * delayMax
+  });
+
+  // L(s) = (Kp + Kd s) exp(-sT) / (s² (1 + tau s)). No simulation here.
+  function analyse(kp = nominal.kp, kd = nominal.kd, delay = 0) {
+    const residual = w => kp * kp + (kd * w) ** 2 - w ** 4 * (1 + (w * motorTime) ** 2);
+    let lo = 0;
+    let hi = 1;
+    while (residual(hi) > 0) hi *= 2;
+    for (let n = 0; n < 64; n++) {
+      const mid = (lo + hi) / 2;
+      if (residual(mid) > 0) lo = mid;
+      else hi = mid;
+    }
+    const crossover = (lo + hi) / 2;
+    const initial = Math.atan2(kd * crossover, kp) - Math.atan(motorTime * crossover);
+    const margin = initial - crossover * delay;
+    return { crossover, initial, margin, limit: initial / crossover };
+  }
+
+  // Deviations from hover keep the unlimited, very small signal test well conditioned.
+  const minDeviation = -hover;
+  const maxDeviation = maxThrust - hover;
+  const clip = x => Math.max(minDeviation, Math.min(maxDeviation, x));
+  const accelPerDifference = 2 * arm / inertia;
+  const forcePerAcceleration = inertia / (4 * arm);
+
+  class Plant {
+    constructor({ kp = nominal.kp, kd = nominal.kd, delay = 0, h = step, limits = true } = {}) {
+      if (!(h > 0 && h <= motorTime) || !(kp > 0 && kd > 0)) {
+        throw new RangeError('Invalid integration step or gains');
+      }
+      this.h = h;
+      this.kp = kp;
+      this.kd = kd;
+      this.limits = limits;
+      this.ticks = 0;
+      this.theta = 0;
+      this.rate = 0;
+      this.front = 0;
+      this.rear = 0;
+      this.saturating = false;
+      this.index = 0;
+      this.capacity = Math.ceil(delayMax / h) + 3;
+      this.angles = new Float64Array(this.capacity);
+      // A kick is a discontinuity in rate: do not interpolate it backwards in time.
+      this.before = new Float64Array(this.capacity);
+      this.after = new Float64Array(this.capacity);
+      this.setDelay(delay);
+    }
+    get time() { return this.ticks * this.h; }
+    get frontThrust() { return hover + this.front; }
+    get rearThrust() { return hover + this.rear; }
+    get inverted() { return Math.abs(this.theta) >= Math.PI; }
+
+    setDelay(seconds) {
+      if (!(seconds >= 0 && seconds <= delayMax)) throw new RangeError('Delay outside history');
+      this.delay = seconds;
+      const steps = seconds / this.h;
+      const nearest = Math.round(steps);
+      this.back = Math.abs(steps - nearest) < 1e-10 ? nearest : steps;
+    }
+    push(deltaRate = impulse) {
+      this.rate += deltaRate;
+      this.after[this.index] = this.rate;
+    }
+
+    // Linearly interpolate stored states between physics ticks, not display frames.
+    // At 0 < T < h/2 the second stage uses the current step's midpoint predictor.
+    read(back, midAngle = 0, midRate = 0) {
+      if (back < 0) {
+        this.seenAngle = this.theta - 2 * back * (midAngle - this.theta);
+        this.seenRate = this.rate - 2 * back * (midRate - this.rate);
+        return;
+      }
+      const whole = Math.floor(back);
+      const fraction = back - whole;
+      const k = this.index - whole;
+      const recent = k < 0 ? k + this.capacity : k;
+      if (fraction === 0) {
+        this.seenAngle = this.angles[recent];
+        this.seenRate = this.after[recent];
+        return;
+      }
+      const older = recent === 0 ? this.capacity - 1 : recent - 1;
+      this.seenAngle = this.angles[recent] + fraction * (this.angles[older] - this.angles[recent]);
+      this.seenRate = this.before[recent] + fraction * (this.after[older] - this.before[recent]);
+    }
+    feedback() {
+      this.read(this.back);
+      return { theta: this.seenAngle, rate: this.seenRate };
+    }
+    command(back, midAngle, midRate) {
+      this.read(back, midAngle, midRate);
+      const requested = -this.kp * this.seenAngle - this.kd * this.seenRate;
+      return forcePerAcceleration * requested;
+    }
+
+    // Explicit midpoint method for (pitch, rate, front and rear thrust deviations).
+    // Each force is per rotor. The two motors in a pair have identical input.
+    advance() {
+      const h = this.h;
+      const lag = h / motorTime;
+      const initial = this.command(this.back, 0, 0);
+      const startF = this.limits ? clip(initial) : initial;
+      const startR = this.limits ? clip(-initial) : -initial;
+      const midAngle = this.theta + 0.5 * h * this.rate;
+      const midRate = this.rate + 0.5 * h * accelPerDifference * (this.front - this.rear);
+      const midF = this.front + 0.5 * lag * (startF - this.front);
+      const midR = this.rear + 0.5 * lag * (startR - this.rear);
+      const mid = this.command(this.back - 0.5, midAngle, midRate);
+      const targetF = this.limits ? clip(mid) : mid;
+      const targetR = this.limits ? clip(-mid) : -mid;
+      this.saturating = targetF !== mid || targetR !== -mid;
+      this.theta += h * midRate;
+      this.rate += h * accelPerDifference * (midF - midR);
+      this.front += lag * (targetF - midF);
+      this.rear += lag * (targetR - midR);
+      this.ticks++;
+      this.index = (this.index + 1) % this.capacity;
+      this.angles[this.index] = this.theta;
+      this.before[this.index] = this.rate;
+      this.after[this.index] = this.rate;
+    }
+  }
+
+  // Observe EVERY integration step, including excursions between drawn frames.
+  class Score {
+    constructor(plant) {
+      this.margin = analyse(plant.kp, plant.kd, plant.delay).margin;
+      this.lastOutside = -1;
+      this.flipped = false;
+      this.observe(plant);
+    }
+    observe(plant) {
+      this.time = plant.time;
+      this.inside = Math.abs(plant.theta) <= challenge.angleBand &&
+                    Math.abs(plant.rate) <= challenge.rateBand;
+      if (!this.inside) this.lastOutside = plant.ticks;
+      this.settling = (this.lastOutside + 1) * plant.h;
+      this.flipped ||= plant.inverted;
+      this.finished = this.flipped || this.time >= challenge.duration;
+      this.passed = this.finished && !this.flipped && this.margin > 0 &&
+                    this.inside && this.settling <= challenge.deadline;
+    }
+  }
+
+  return Object.freeze({ settings, challenge, Plant, Score, analyse });
+})();
+</script>
+
+<script id="physics-tests">
+/* Reproducible tests; these operate on fresh Plant states, never the visible flight. */
+const PhysicsTests = (() => {
+  'use strict';
+  const { settings: S, challenge: C, Plant, Score, analyse } = PitchPhysics;
+  const degrees = rad => rad / S.radians;
+  const ms = t => (1000 * t).toFixed(4);
+
+  // Independent time-domain identification. No frequency-domain result enters the search.
+  function grows(delay, h) {
+    const plant = new Plant({ delay, h, limits: false });
+    plant.push(1e-6);
+    const times = [];
+    const logs = [];
+    let earlier = 0;
+    let later = 0;
+    let a = 0;
+    let b = 0;
+    const steps = Math.round(10 / h);
+    for (let n = 1; n <= steps; n++) {
+      plant.advance();
+      const c = Math.abs(plant.theta);
+      if (!Number.isFinite(c)) throw new Error('Nonfinite response');
+      if (c > 1e-3) return true; // Already amplified many orders of magnitude; stop while small.
+      const t = (n - 1) * h;
+      if (t >= 2 && t < 4) earlier = Math.max(earlier, b);
+      if (t >= 8) later = Math.max(later, b);
+      if (t >= 2 && b > a && b >= c) {
+        // Fit a parabola through three samples of |pitch| to locate each peak.
+        const shift = 0.5 * (a - c) / (a - 2 * b + c);
+        times.push(t + h * shift);
+        logs.push(Math.log(b - 0.25 * (a - c) * shift));
+      }
+      a = b;
+      b = c;
+    }
+    if (times.length < 4) return later > earlier; // Nonoscillatory decay.
+    const meanTime = times.reduce((a, b) => a + b, 0) / times.length;
+    const meanLog = logs.reduce((a, b) => a + b, 0) / logs.length;
+    let covariance = 0;
+    for (let i = 0; i < times.length; i++) {
+      covariance += (times[i] - meanTime) * (logs[i] - meanLog);
+    }
+    return covariance > 0; // Sign of the fitted exponential growth rate.
+  }
+
+  function identify(h) {
+    let low = 0;
+    let high = S.delayMax;
+    if (grows(low, h) || !grows(high, h)) throw new Error('Stability change not bracketed');
+    for (let i = 0; i < 22; i++) {
+      const mid = (low + high) / 2;
+      if (grows(mid, h)) high = mid;
+      else low = mid;
+    }
+    return { limit: (low + high) / 2, low, high };
+  }
+
+  function trial(kp, kd, h) {
+    const plant = new Plant({ kp, kd, delay: C.delay, h });
+    plant.push();
+    const score = new Score(plant);
+    while (!score.finished) {
+      plant.advance();
+      score.observe(plant);
+    }
+    return score;
+  }
+
+  function run() {
+    const checks = [];
+    function check(title, ok, detail) {
+      checks.push({ title, ok: Boolean(ok), detail });
+    }
+    const h = S.step;
+    const base = analyse();
+    const result = identify(h);
+    const refined = identify(h / 2);
+    const relative = value => 100 * Math.abs(value - base.limit) / base.limit;
+    const change = 100 * Math.abs(refined.limit - result.limit) / refined.limit;
+    const w = base.crossover;
+    const mag = Math.hypot(S.nominal.kp, S.nominal.kd * w) /
+                (w * w * Math.hypot(1, S.motorTime * w));
+    check('Unity gain and zero margin',
+      Math.abs(mag - 1) < 1e-11 && Math.abs(analyse(25, 10, base.limit).margin) < 1e-11,
+      `At ${w.toFixed(3)} rad/s the gain is ${mag.toFixed(5)}. The predicted limit is ${ms(base.limit)} ms.`);
+    check('Small angles · no clipping · 1 ms step', relative(result.limit) <= 5,
+      `${ms(result.limit)} ms measured. Error ${relative(result.limit).toFixed(5)}% (allowed 5%).`);
+    check('Small angles · no clipping · 0.5 ms step', relative(refined.limit) <= 5 && change < 0.1,
+      `${ms(refined.limit)} ms measured. Error ${relative(refined.limit).toFixed(5)}%. Halving the step changes the limit by ${change.toFixed(5)}% (allowed 0.1%).`);
+    check('Growth changes sign',
+      [h, h / 2].every(dt => !grows(base.limit * 0.95, dt) && grows(base.limit * 1.05, dt)),
+      'At both steps the response must decay 5% below the prediction and grow 5% above it.');
+
+    const still = new Plant({ delay: S.delayMax });
+    for (let i = 0; i < 1000; i++) still.advance();
+    check('Exact hover without a push', still.theta === 0 && still.rate === 0 &&
+      still.frontThrust === S.hover && still.rearThrust === S.hover,
+      `Even with 250 ms delay, undisturbed pitch is ${degrees(still.theta).toFixed(2)}°.`);
+    const wait = new Plant({ delay: 0.1 });
+    wait.push();
+    for (let i = 0; i < 100; i++) wait.advance();
+    const causal = Math.abs(wait.theta - 0.1 * S.impulse) < 1e-12 &&
+                   wait.rate === S.impulse && wait.front === 0 && wait.rear === 0;
+    wait.advance();
+    check('Causality and torque direction', causal && wait.front < 0 && wait.rear > 0,
+      'The first 100 ms must be free rotation. Only then may a nose-up push reduce front thrust.');
+    const lag = new Plant();
+    lag.push(10 * S.impulse);
+    for (let i = 0; i < 25; i++) lag.advance();
+    const fraction = lag.rear / (S.maxThrust - S.hover);
+    check('Motor step response', Math.abs(fraction - (1 - Math.exp(-1))) < 0.0002,
+      `After one time constant, ${(100 * fraction).toFixed(3)}% of a saturated thrust step is delivered (ideal 63.212%).`);
+
+    const stable = new Plant();
+    stable.push();
+    let peak = 0;
+    for (let i = 0; i < 2000; i++) {
+      stable.advance();
+      peak = Math.max(peak, Math.abs(stable.theta));
+    }
+    check('Recovery at zero delay', peak > 0 && peak < Math.PI / 2 &&
+      Math.abs(stable.theta) < 0.1 * S.radians && Math.abs(stable.rate) < S.radians,
+      `Peak ${degrees(peak).toFixed(2)}°. After 2 s: ${degrees(stable.theta).toFixed(4)}°.`);
+
+    const coarse = new Plant({ delay: C.delay });
+    const fine = new Plant({ delay: C.delay, h: h / 2 });
+    coarse.push();
+    fine.push();
+    let largest = 0;
+    let reached = false;
+    let lowForce = S.hover;
+    let highForce = S.hover;
+    for (let i = 0; i < 4000; i++) {
+      coarse.advance();
+      fine.advance();
+      fine.advance();
+      reached ||= coarse.saturating;
+      lowForce = Math.min(lowForce, coarse.frontThrust, coarse.rearThrust);
+      highForce = Math.max(highForce, coarse.frontThrust, coarse.rearThrust);
+      largest = Math.max(largest, Math.abs(coarse.theta - fine.theta));
+    }
+    check('Thrust limits at 150 ms', reached && lowForce >= 0 && highForce <= S.maxThrust,
+      `Clipping engaged. Delivered range per rotor: ${lowForce.toFixed(5)}–${highForce.toFixed(5)} N.`);
+    check('Nonlinear trace convergence', degrees(largest) < 0.01,
+      `Largest pitch difference over 4 s at 150 ms: ${degrees(largest).toFixed(5)}° (allowed 0.01°).`);
+
+    function flipTime(dt) {
+      const plant = new Plant({ delay: 0.2, h: dt });
+      plant.push();
+      while (!plant.inverted && plant.time < C.duration) plant.advance();
+      return plant.inverted ? plant.time : Infinity;
+    }
+    const flips = [flipTime(h), flipTime(h / 2)];
+    check('Inversion at 200 ms', Number.isFinite(flips[0]) && Math.abs(flips[1] - flips[0]) <= h,
+      `First 180° crossing at ${flips[0].toFixed(4)} s and ${flips[1].toFixed(4)} s (within one step).`);
+    const win = trial(5, 3.5, h);
+    const again = trial(5, 3.5, h / 2);
+    const slow = trial(2, 2, h);
+    const unstable = trial(S.nominal.kp, S.nominal.kd, h);
+    check('Challenge scoring', win.passed && again.passed && Math.abs(win.settling - again.settling) <= h &&
+      !unstable.passed && unstable.margin < 0 && !slow.passed && slow.margin > 0,
+      'A feasible pair passes at both steps. An unstable pair and a stable but slow pair both fail.');
+    return { checks, predicted: base.limit, result, refined, change, largest, flips };
+  }
+  return Object.freeze({ run, identify });
+})();
+</script>
+
+<script id="flight-display">
+/* Interaction, drawing and the fixed-step clock. Physics has no dependency on any of this. */
+(() => {
+  'use strict';
+  const { Plant, Score, analyse, settings: S, challenge: C } = PitchPhysics;
+  const byId = id => document.getElementById(id);
+  const showText = (id, value) => {
+    const node = byId(id);
+    if (node.textContent !== value) node.textContent = value;
+  };
+  const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const degrees = x => x / S.radians;
+  const pitchText = angle => {
+    const deg = degrees(angle);
+    return (Math.abs(deg) < 0.05 ? '0.0' : deg.toFixed(1).replace('-', '−')) + '°';
+  };
+  const marginText = value => {
+    const deg = degrees(value);
+    return (deg > 0 ? '+' : '') + deg.toFixed(Math.abs(deg) < 1 ? 2 : 1).replace('-', '−') + '°';
+  };
+  const setSign = (id, positive) => {
+    byId(id).classList.toggle('positive', positive);
+    byId(id).classList.toggle('negative', !positive);
+  };
+  const modeOptions = {
+    play: {
+      panel: 'thrustPanel', title: 'Flight controls', symbol: 'tune',
+      intro: 'Push the drone off level. Increase the delay and push again. Can you make it flip?'
+    },
+    understand: {
+      panel: 'feedbackPanel', title: 'Follow the feedback', symbol: 'bulb',
+      intro: 'Add delay and push. Pause mid-swing to compare the drone with the dashed orange line.'
+    },
+    mathematics: {
+      panel: 'marginPanel', title: 'Stability limit', symbol: 'math',
+      intro: 'Slide the delay until the phase margin crosses zero. Push on either side of that limit.'
+    },
+    challenge: {
+      panel: 'scorePanel', title: 'Tune the gains', symbol: 'tune',
+      intro: 'Get within ±2° and ±10°/s by 2.5 s. Stay there through 4 s with positive phase margin.'
+    }
+  };
+  let mode = 'play';
+  let flight = 'ready';
+  let plant;
+  let analysis;
+  let score;
+  let best = Infinity;
+  let quietTicks = 0;
+  let lastInput = 0;
+  let lastPush = -Infinity;
+  let frames = 0;
+  let wall = 0;
+  let remainder = 0;
+  const tabs = Array.from(document.querySelectorAll('[data-mode]'));
+  const notes = byId('notes');
+  const inChallenge = () => mode === 'challenge';
+
+  function buildInstruments() {
+    let ticks = '';
+    for (let a = -45; a <= 45; a += 5) {
+      const major = a % 15 === 0;
+      const end = a === 0 ? 310 : major ? 300 : 292;
+      ticks += `<path d="M284 0H${end}M-284 0H-${end}" transform="rotate(${a})" stroke-width="${major ? 2.4 : 1.4}" opacity="${major ? 0.76 : 0.49}"/>`;
+    }
+    byId('scaleTicks').innerHTML = ticks;
+
+    const nominal = analyse();
+    const crossing = 35 + 260 * nominal.limit / S.delayMax;
+    const zero = 10 + 48 * nominal.limit / S.delayMax;
+    const low = degrees(nominal.initial - nominal.crossover * S.delayMax).toFixed(0).replace('-', '−');
+    byId('phasePlot').innerHTML = `
+      <path fill="#def2ee" d="M35 10V${zero}H${crossing}Z"/>
+      <path fill="#ffece7" d="M${crossing} ${zero}H295V58Z"/>
+      <path fill="none" stroke="#ccdade" d="M35 6V62H295M35 ${zero}H296"/>
+      <path fill="none" stroke="#91a5ac" stroke-dasharray="3 3" d="M${crossing} 5V63"/>
+      <path fill="none" stroke="#087e7b" stroke-width="2.6" d="M35 10L${crossing} ${zero}"/>
+      <path fill="none" stroke="#d2553e" stroke-width="2.6" d="M${crossing} ${zero}L295 58"/>
+      <g font-size="11.5" font-weight="510" fill="#4f6571">
+        <g text-anchor="end">
+          <text x="28" y="13">${degrees(nominal.initial).toFixed(0)}°</text>
+          <text x="28" y="${zero + 4}">0°</text><text x="28" y="61">${low}°</text>
+        </g>
+        <g text-anchor="middle"><text x="35" y="79">0</text>
+          <text x="${crossing}" y="79">${(1000 * nominal.limit).toFixed(0)} ms</text>
+          <text x="295" y="79">250 ms</text></g>
+      </g>
+      <path id="phaseGuide" fill="none" stroke="#284351" stroke-dasharray="2 2"/>
+      <circle id="phaseDot" r="5.2" stroke="#fff" stroke-width="2" fill="#153540"/>`;
+  }
+
+  function paintSlider(input) {
+    const fraction = (Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min));
+    input.style.setProperty('--fill', `${100 * fraction}%`);
+    showText(input.id + 'Value', input.value);
+  }
+
+  function updateTheory() {
+    analysis = analyse(plant.kp, plant.kd, plant.delay);
+    showText('marginDeg', marginText(analysis.margin));
+    showText('liveRadians', analysis.margin.toFixed(4).replace('-', '−'));
+    showText('limitValue', (1000 * analysis.limit).toFixed(2) + ' ms');
+    setSign('marginDeg', analysis.margin > 0);
+    showText('trialMargin', marginText(analysis.margin));
+    setSign('trialMargin', analysis.margin > 0);
+    if (!inChallenge()) {
+      const fraction = plant.delay / S.delayMax;
+      const x = 35 + 260 * fraction;
+      const y = 10 + 48 * fraction;
+      byId('phaseDot').setAttribute('cx', x);
+      byId('phaseDot').setAttribute('cy', y);
+      byId('phaseGuide').setAttribute('d', `M${x} ${y}V62`);
+    }
+    byId('delay').setAttribute('aria-valuetext', `${byId('delay').value} milliseconds`);
+    showText('ageText', `${byId('delay').value} ms ago`);
+  }
+
+  // Four seconds of samples. The display buffer is never used by the feedback loop.
+  const chart = byId('chart');
+  const ctx = chart.getContext('2d');
+  const span = C.duration;
+  const stride = 5;
+  const size = Math.round(span / (stride * S.step)) + 2;
+  const actual = new Float64Array(size);
+  const delayed = new Float64Array(size);
+  let width = 0;
+  let height = 0;
+  let pushes = [];
+  const chartColors = {};
+  function readChartColors() {
+    const css = getComputedStyle(document.documentElement);
+    for (const k of ['text', 'zero', 'line', 'faint', 'actual', 'delayed', 'dot']) chartColors[k] = css.getPropertyValue('--chart-' + k).trim();
+  }
+  readChartColors();
+  const themeSwitch = document.getElementById('themeSwitch');
+  const showTheme = () => themeSwitch.setAttribute('aria-pressed', String(Theme.get() === 'dark'));
+  themeSwitch.addEventListener('click', () => {
+    Theme.set(Theme.get() === 'dark' ? 'light' : 'dark');
+    showTheme();
+    readChartColors();
+    plot();
+  });
+  showTheme();
+
+  function fitChart() {
+    width = chart.clientWidth;
+    height = chart.clientHeight;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    chart.width = Math.round(width * scale);
+    chart.height = Math.round(height * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    plot();
+  }
+  function sample() {
+    const slot = (plant.ticks / stride) % size;
+    actual[slot] = degrees(plant.theta);
+    delayed[slot] = degrees(plant.feedback().theta);
+  }
+  function plot() {
+    if (!plant || width < 100 || height < 30) return;
+    const left = width > 380 ? 43 : 38;
+    const right = width - 15;
+    const top = 10;
+    const bottom = height - 26;
+    const zero = (top + bottom) / 2;
+    const elapsed = plant.time;
+    const start = inChallenge() ? 0 : elapsed - span;
+    const mapX = time => left + (time - start) * (right - left) / span;
+    const samplePeriod = stride * S.step;
+    const first = Math.max(0, Math.ceil(start / samplePeriod));
+    const end = Math.floor(plant.ticks / stride);
+    const angleNow = degrees(plant.theta);
+    const angleThen = degrees(plant.feedback().theta);
+    let peak = Math.max(Math.abs(angleNow), Math.abs(angleThen));
+    for (let n = first; n <= end; n++) {
+      peak = Math.max(peak, Math.abs(actual[n % size]), Math.abs(delayed[n % size]));
+    }
+    const scale = [20, 40, 60, 90, 120, 180].find(n => n >= peak - 1e-6) || 180;
+    const mapY = angle => zero - angle * (bottom - top) / (2 * scale);
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = `500 ${width > 420 ? 12 : 11}px system-ui, sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1;
+    ctx.fillStyle = chartColors.text;
+    ctx.setLineDash([]);
+    ctx.textAlign = 'right';
+    for (let j = -2; j <= 2; j++) {
+      const value = scale * j / 2;
+      const y = mapY(value);
+      ctx.strokeStyle = j === 0 ? chartColors.zero : chartColors.line;
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+      if (j % 2 === 0) ctx.fillText(String(value).replace('-', '−') + '°', left - 9, y);
+    }
+    ctx.textAlign = 'center';
+    for (let j = 0; j <= 8; j++) {
+      const x = left + (right - left) * j / 8;
+      ctx.strokeStyle = j % 2 ? chartColors.faint : chartColors.line;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+      if (j % 2 === 0) {
+        const label = inChallenge() ? `${j/2} s` : j === 8 ? 'Now' : `−${4-j/2} s`;
+        ctx.fillText(label, x, height - 7);
+      }
+    }
+    if (inChallenge()) {
+      ctx.fillStyle = '#079b7a14';
+      const x = mapX(C.deadline);
+      ctx.fillRect(x, top, right - x, bottom - top);
+      ctx.strokeStyle = '#498e82';
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+    } else {
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = '#d8642b99';
+      for (const time of pushes) {
+        if (time <= start) continue;
+        const x = mapX(time);
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+        ctx.stroke();
+      }
+    }
+    const cursor = mapX(elapsed);
+    function signal(values, valueNow, color, dashed) {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = dashed ? 2 : 2.5;
+      ctx.lineJoin = 'round';
+      ctx.setLineDash(dashed ? [6, 4] : []);
+      if (start < 0) ctx.moveTo(left, zero);
+      else if (first <= end) ctx.moveTo(left, mapY(values[first % size]));
+      for (let n = first; n <= end; n++) ctx.lineTo(mapX(n * samplePeriod), mapY(values[n % size]));
+      ctx.lineTo(cursor, mapY(valueNow));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(cursor, mapY(valueNow), dashed ? 3.6 : 4.6, 0, 2 * Math.PI);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = chartColors.dot;
+      ctx.stroke();
+    }
+    signal(delayed, angleThen, chartColors.delayed, true);
+    signal(actual, angleNow, chartColors.actual, false);
+  }
+
+
+
+  function renderScore() {
+    const verdict = byId('verdict');
+    let status = 'Ready';
+    let hint = analysis.margin <= 0 ? 'The margin is negative. Try lowering both gains.' :
+      'Positive margin. Run a trial to check the recovery time.';
+    let settling = '—';
+    if (score && !score.finished) {
+      status = flight === 'paused' ? 'Paused' : 'Running';
+      hint = plant.time < C.deadline ? 'Bring both readings into range before the shaded interval.' :
+        'Both readings must stay in range throughout the shaded interval.';
+      settling = score.inside ? `${score.settling.toFixed(3)} s so far` : 'Outside band';
+    } else if (score) {
+      settling = score.inside ? `${score.settling.toFixed(3)} s` : 'Not settled';
+      if (score.passed) {
+        status = 'Passed';
+        hint = 'Stable and fast. Both readings stayed in range. Can you beat your time?';
+        if (score.settling < best) {
+          best = score.settling;
+          showText('best', `Best: ${best.toFixed(3)} s at Kp ${plant.kp}, Kd ${plant.kd}`);
+        }
+      } else if (score.flipped || score.margin <= 0) {
+        status = score.flipped ? 'Flipped' : 'Unstable';
+        hint = 'The correction arrives too late for these gains. Reduce both and test again.';
+      } else {
+        status = 'Too slow';
+        hint = 'Stable, but too slow. For repeated swings reduce angle gain; for a slow drift raise it.';
+      }
+    }
+    verdict.classList.toggle('positive', Boolean(score?.passed));
+    verdict.classList.toggle('negative', Boolean(score?.finished && !score.passed));
+    showText('verdict', status);
+    showText('trialHint', hint);
+    showText('trialTime', settling);
+  }
+
+  function renderFeedback(seen) {
+    showText('angleNow', pitchText(plant.theta));
+    showText('angleThen', pitchText(seen.theta));
+    let explanation = 'No feedback delay. The measured angle is current, but the motors still need time to respond.';
+    if (plant.delay > 0) {
+      explanation = 'The dashed line shows the old pitch. The controller also uses the old rotation rate to brake.';
+      if (flight === 'paused') {
+        if (plant.rate * seen.rate < 0) {
+          explanation = 'The rate has reversed. The delayed braking term is pushing in the direction of motion.';
+        } else if (plant.theta * seen.theta < 0) {
+          explanation = 'The nose has crossed level. The angle correction is still aiming for the other side.';
+        } else {
+          explanation = `The controller sees ${Math.round(degrees(seen.rate))}°/s. Compare that old rate with the pitch rate on the drone.`;
+        }
+      }
+    }
+    showText('insightText', explanation);
+  }
+
+  function renderThrust(which, force) {
+    showText(which + 'N', force.toFixed(2));
+    const bar = byId(which + 'Bar');
+    bar.style.transform = `scaleX(${force / S.maxThrust})`;
+    bar.classList.toggle('max', plant.saturating && force > S.hover);
+  }
+
+  function draw() {
+    const seen = plant.feedback();
+    const angle = degrees(plant.theta);
+    byId('attitude').setAttribute('transform', `rotate(${-angle})`);
+    const echo = byId('delayedChord');
+    echo.toggleAttribute('hidden', mode !== 'understand' || plant.delay === 0);
+    if (mode === 'understand') echo.setAttribute('transform', `rotate(${-degrees(seen.theta)})`);
+    const age = plant.time - lastPush;
+    byId('pushArrow').setAttribute('opacity', Math.max(0, 1 - age / 0.33));
+    for (const [which, force] of [['front', plant.frontThrust], ['rear', plant.rearThrust]]) {
+      const length = Math.sqrt(Math.max(0, force / S.hover));
+      byId(which + 'Wash').setAttribute('transform', `scale(1 ${length})`);
+      if (mode === 'play') renderThrust(which, force);
+    }
+    showText('pitch', pitchText(plant.theta));
+    showText('rate', String(Math.round(degrees(plant.rate))).replace('-', '−'));
+    showText('time', `${plant.time.toFixed(2)} s`);
+    if (mode === 'play') {
+      showText('limitState', plant.saturating ? 'Clipping' : 'Per rotor');
+      byId('limitState').classList.toggle('limited', plant.saturating);
+    }
+    if (mode === 'understand') renderFeedback(seen);
+    if (inChallenge()) renderScore();
+    plot();
+  }
+
+  function syncFlight() {
+    const resting = flight === 'paused' || flight === 'hold';
+    const ended = flight === 'flip' || flight === 'complete';
+    const stable = analysis.margin > 0;
+    const pause = byId('pause');
+    pause.disabled = ended;
+    const verb = resting ? 'Resume' : 'Pause';
+    pause.title = `${verb} (P)`;
+    pause.setAttribute('aria-label', verb + ' simulation');
+    pause.innerHTML = icon(resting ? 'play' : 'pause');
+    let label = stable ? 'Stable' : 'Unstable';
+    let state = stable ? 'stable' : 'unstable';
+    if (flight === 'flip') {
+      label = 'Flipped';
+      state = 'unstable';
+    } else if (flight === 'paused') {
+      label = 'Paused';
+      state = 'paused';
+    } else if (flight === 'hold' && stable) {
+      label = 'Settled';
+    }
+    showText('flightStatus', label);
+    byId('statusTag').dataset.state = state;
+    let action = 'Push drone';
+    if (inChallenge()) action = score && !score.finished ? 'Restart trial' : 'Run trial';
+    else if (flight === 'flip') action = 'Push again';
+    showText('actionText', action);
+    const instruction = flight === 'flip' && !inChallenge()
+      ? 'The drone reached 180°. Change the delay and push again to restart from level.'
+      : modeOptions[mode].intro;
+    showText('prompt', instruction);
+    draw();
+  }
+
+  // The integrator advances in exact 1 ms ticks. Slow frames never increase the step.
+  function canAdvance() {
+    return flight === 'live' && !notes.open && !document.hidden;
+  }
+  function stopClock() {
+    if (frames) cancelAnimationFrame(frames);
+    frames = 0;
+  }
+  function startClock() {
+    if (!frames && canAdvance()) {
+      wall = performance.now();
+      frames = requestAnimationFrame(frame);
+    }
+  }
+  function frame(timestamp) {
+    frames = 0;
+    if (!canAdvance()) return;
+    const dt = Math.min(0.125, Math.max(0, (timestamp - wall) / 1000));
+    wall = Math.max(wall, timestamp);
+    remainder += dt;
+    const ticks = Math.floor(remainder / S.step);
+    remainder -= ticks * S.step;
+    for (let i = 0; i < ticks; i++) {
+      plant.advance();
+      if (plant.ticks % stride === 0) sample();
+      if (score) score.observe(plant);
+      if (plant.inverted) {
+        flight = 'flip';
+        break;
+      }
+      if (score?.finished) {
+        flight = 'complete';
+        break;
+      }
+      if (!score && analysis.margin > 0) {
+        const quiet = Math.abs(degrees(plant.theta)) < 0.05 && Math.abs(degrees(plant.rate)) < 0.5;
+        quietTicks = quiet ? quietTicks + 1 : 0;
+        if (plant.time - lastInput >= span && quietTicks * S.step >= S.delayMax) {
+          flight = 'hold'; // Freeze the trace and real state, not a forced return to zero.
+          break;
+        }
+      }
+    }
+    if (flight !== 'live') {
+      syncFlight();
+      return;
+    }
+    draw();
+    frames = requestAnimationFrame(frame);
+  }
+
+  function freshFlight() {
+    stopClock();
+    flight = 'ready';
+    score = null;
+    plant = inChallenge() ? new Plant({
+      kp: Number(byId('kp').value), kd: Number(byId('kd').value), delay: C.delay
+    }) : new Plant({ delay: Number(byId('delay').value) / 1000 });
+    quietTicks = 0;
+    lastInput = 0;
+    lastPush = -Infinity;
+    remainder = 0;
+    pushes = [];
+    actual.fill(0);
+    delayed.fill(0);
+    updateTheory();
+  }
+  function reset() {
+    freshFlight();
+    syncFlight();
+  }
+  function push() {
+    if (inChallenge() || flight === 'flip') freshFlight();
+    plant.push();
+    if (inChallenge()) score = new Score(plant);
+    lastInput = plant.time;
+    lastPush = plant.time;
+    quietTicks = 0;
+    pushes = pushes.filter(t => t > plant.time - span);
+    pushes.push(plant.time);
+    flight = 'live';
+    syncFlight();
+    startClock();
+  }
+  function togglePause() {
+    if (flight === 'complete' || flight === 'flip') return;
+    if (flight === 'paused' || flight === 'hold') {
+      if (flight === 'hold') lastInput = plant.time;
+      flight = pushes.length ? 'live' : 'ready';
+      startClock();
+    } else {
+      stopClock();
+      flight = 'paused';
+    }
+    syncFlight();
+  }
+  function changeMode(next) {
+    const newExperiment = inChallenge() !== (next === 'challenge');
+    mode = next;
+    const config = modeOptions[mode];
+    for (const tab of tabs) tab.setAttribute('aria-pressed', tab.dataset.mode === mode);
+    for (const option of Object.values(modeOptions)) byId(option.panel).hidden = option !== config;
+    byId('delayBlock').hidden = inChallenge();
+    byId('fixedGains').hidden = inChallenge();
+    byId('tuning').hidden = !inChallenge();
+    byId('understandMore').hidden = mode !== 'understand';
+    byId('mathMore').hidden = mode !== 'mathematics';
+    byId('challengeMore').hidden = !inChallenge();
+    const fixed = inChallenge() ? `<span class="locked" title="Fixed feedback delay">${icon('lock')} 150 ms</span>` : '';
+    byId('controlHeading').innerHTML = icon(config.symbol) + config.title + fixed;
+    byId('push').querySelector('use').setAttribute('href', inChallenge() ? '#i-play' : '#i-wind');
+    if (newExperiment || !plant) freshFlight();
+    syncFlight();
+  }
+
+  byId('delay').addEventListener('input', event => {
+    if (inChallenge()) return;
+    paintSlider(event.target);
+    plant.setDelay(Number(event.target.value) / 1000);
+    lastInput = plant.time;
+    quietTicks = 0;
+    updateTheory();
+    syncFlight();
+  });
+  for (const id of ['kp', 'kd']) {
+    byId(id).addEventListener('input', event => {
+      if (inChallenge()) {
+        paintSlider(event.target);
+        reset();
+      }
+    });
+  }
+  for (const tab of tabs) tab.addEventListener('click', () => changeMode(tab.dataset.mode));
+  // Pointer actions leave Space available for another push. Keyboard users retain button focus.
+  for (const button of [...tabs, byId('reset'), byId('pause')]) {
+    button.addEventListener('click', event => {
+      if (event.detail > 0) button.blur();
+    });
+  }
+  byId('push').addEventListener('click', push);
+  byId('pause').addEventListener('click', togglePause);
+  byId('reset').addEventListener('click', reset);
+  byId('scene').addEventListener('click', event => {
+    // The path is fixed when the click starts, so it survives the pause button swapping its icon.
+    if (!event.composedPath().some(e => e.matches?.('.transport, .flight-state'))) push();
+  });
+  document.addEventListener('keydown', event => {
+    if (notes.open || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.repeat) {
+      if (event.code === 'Space') event.preventDefault();
+      return;
+    }
+    if (event.code === 'Space' && !event.target.closest('button, a, summary')) {
+      event.preventDefault();
+      push();
+    } else if (event.key.toLowerCase() === 'p') togglePause();
+    else if (event.key.toLowerCase() === 'r') reset();
+  });
+  document.addEventListener('visibilitychange', () => document.hidden ? stopClock() : startClock());
+
+
+
+  // Native modal, keyboard escape and isolated, on-demand verification.
+  const sheets = document.querySelectorAll('[data-sheet]');
+  function changeSheet(name) {
+    for (const button of sheets) {
+      const active = button.dataset.sheet === name;
+      button.setAttribute('aria-pressed', active);
+      byId(button.dataset.sheet + 'Sheet').hidden = !active;
+    }
+    byId('sheetBody').scrollTop = 0;
+  }
+  for (const button of sheets) {
+    button.addEventListener('click', () => changeSheet(button.dataset.sheet));
+  }
+  function openNotes(sheet) {
+    stopClock();
+    changeSheet(sheet);
+    notes.showModal();
+  }
+  byId('openNotes').addEventListener('click', () => openNotes('model'));
+  byId('closeNotes').addEventListener('click', () => notes.close());
+  notes.addEventListener('close', startClock);
+  notes.addEventListener('click', event => {
+    if (event.target !== notes) return;
+    const bounds = notes.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) notes.close();
+  });
+  function runTests() {
+    if (byId('runTests').disabled) return;
+    byId('runTests').disabled = true;
+    const log = byId('testResults');
+    log.replaceChildren();
+    byId('testStatus').className = '';
+    showText('testStatus', 'Testing…');
+    setTimeout(() => {
+      try {
+        const { checks } = PhysicsTests.run();
+        const passed = checks.filter(item => item.ok).length;
+        showText('testStatus', `${passed} / ${checks.length} passed`);
+        setSign('testStatus', passed === checks.length);
+        for (const { title, detail, ok } of checks) {
+          const row = document.createElement('div');
+          row.className = 'test-line';
+          row.innerHTML = `<span class="${ok ? 'positive' : 'negative'}" role="img" aria-label="${ok ? 'Passed' : 'Failed'}">${icon(ok ? 'check' : 'close')}</span><div><strong></strong><p></p></div>`;
+          row.querySelector('strong').textContent = title;
+          row.querySelector('p').textContent = detail;
+          log.append(row);
+        }
+      } catch (error) {
+        showText('testStatus', 'Test error: ' + error.message);
+        setSign('testStatus', false);
+      } finally {
+        byId('runTests').disabled = false;
+      }
+    }, 30);
+  }
+  byId('runTests').addEventListener('click', runTests);
+  byId('proofTests').addEventListener('click', () => {
+    openNotes('tests');
+    runTests();
+  });
+
+  buildInstruments();
+  document.querySelectorAll('input[type="range"]').forEach(paintSlider);
+  changeMode('play');
+  fitChart();
+  new ResizeObserver(fitChart).observe(chart.parentElement);
+})();
+</script>
+</body>
+</html>

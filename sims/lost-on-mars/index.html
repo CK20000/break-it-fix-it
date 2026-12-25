@@ -1,0 +1,2809 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c0e14">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Drive a rover across Mars, compare three positions, and find out when a Kalman filter can be confident and wrong. An offline, open-source lab.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23ff8356'/%3E%3Cpath d='M1 23Q16 12 31 9M5 27Q13 21 28 18' stroke='%231c1420' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<title>Lost on Mars · Kalman filter lab</title>
+<!-- SPDX-License-Identifier: MIT-0. Full license and sources in the lab notes.
+     All drawings are original. Nothing is fetched to run the lab.
+     Script order: rover-model, rover-tests, landscape, plots, interface. -->
+<style>
+:root {
+  --space:#0b0d13;
+  --card:#151820;
+  --light:#1c202b;
+  --border:#2a2e3a;
+  --line:#2a2e39;
+  --text:#f4f5fa;
+  --secondary:#b5baca;
+  --muted:#939bad;
+  --accent:#ff8658;
+  --copper:#ff996d;
+  --red:#ff8b78;
+  --green:#77e5b4;
+  --blue:#82c9ff;
+  --gold:#ffcd78;
+  --round:17px;
+  --gap:clamp(16px,2.2vh,22px);
+  --side:clamp(24px,3.2vw,60px);
+  --pad:clamp(19px,1.68vw,27px);
+  --top:clamp(65px,8.3vh,82px);
+  --scene-h:clamp(326px,min(36vw,46.5vh),535px);
+  --bar-h:clamp(59px,7.7vh,76px);
+  --plots-h:clamp(199px,26.4vh,280px);
+  font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  color-scheme:dark;
+  background:var(--space);
+  color:var(--text);
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+* {box-sizing:border-box}
+body {margin:0;font-size:15px;line-height:1.45;background:radial-gradient(ellipse 65% 55% at 24% 24%,#221a2059,transparent)}
+button,input,select {font:inherit;color:inherit;accent-color:var(--accent)}
+button,select {cursor:pointer;touch-action:manipulation}
+button {padding:0;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;transition:color .14s,background-color .14s,border-color .14s;line-height:1.25}
+button:hover:not([disabled]),a:hover {color:white}
+button:active:not([disabled]) {transform:translateY(1px)}
+button:disabled,input:disabled {cursor:default;opacity:.4}
+a {color:var(--blue);text-decoration:none}
+a:hover {text-decoration:underline}
+:focus-visible {outline:2px solid #ffbc92;outline-offset:4px;border-radius:5px}
+h1,h2,h3,h4,p {margin:0}
+h1,h2,h3,h4 {line-height:1.2}
+[hidden] {display:none!important}
+.sr {position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;clip:rect(0,0,0,0);overflow:hidden;white-space:nowrap}
+.sprites {position:absolute;overflow:hidden;pointer-events:none}
+.icon {width:1.22em;height:1.22em;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;vertical-align:middle}
+.red {color:var(--red)}
+.gold {color:var(--gold)}
+.blue {color:var(--blue)}
+.green {color:var(--green)}
+.muted {color:var(--muted)}
+.wrap {max-width:1536px;width:calc(100% - 2 * var(--side));margin-inline:auto}
+.masthead {background:#0e1017;border-bottom:1px solid #252832}
+.header-in {display:flex;align-items:center;justify-content:space-between;height:var(--top);gap:20px}
+h1 {font-size:clamp(21px,1.84vw,29px);font-weight:720;white-space:nowrap;letter-spacing:-.047em;display:flex;align-items:center;gap:11px}
+.brand-mark {width:1.79em;height:1.79em;flex:none}
+.modes {height:100%;display:flex;gap:clamp(16px,2.3vw,38px);align-items:stretch}
+.modes button {position:relative;gap:8px;color:#a5abba;font-size:clamp(14px,1.08vw,17px);font-weight:570;padding:0 4px}
+.modes button[aria-pressed=true],.modes button[aria-pressed=true]:hover {color:var(--copper)}
+.modes button[aria-pressed=true]:after,#noteTabs button[aria-pressed=true]:after {content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--accent);border-radius:2px 2px 0 0}
+.modes button:first-child .icon {width:1.12em}
+.modes .icon {width:1.16em;height:1.16em}
+.btn {min-height:39px;display:inline-flex;align-items:center;border:1px solid transparent;border-radius:10px;padding:9px 15px;font-weight:600;font-size:14px;white-space:nowrap}
+.quiet,.speed select {background:#181b24;border:1px solid #323744;color:#d4d9e6}
+.quiet:hover:not([disabled]),.speed select:hover {background:#212531;border-color:#474f61}
+.btn.primary {color:#241511;font-weight:690;background:var(--accent)}
+.btn.primary:hover:not([disabled]) {color:#23130d;background:#ff9e72}
+.btn.header-help {font-size:14px;background:#171922;color:#dfe1eb;padding-inline:14px}
+.small-action {color:var(--secondary);gap:5px;font-size:13px;min-height:25px;white-space:nowrap}
+.small-action .icon {width:16px;height:16px}
+.workspace {display:grid;grid-template-columns:minmax(0,1fr) clamp(314px,26.1vw,396px);gap:var(--gap);margin-top:clamp(16px,2.5vh,26px)}
+.card {background:var(--card);border:1px solid var(--border);border-radius:var(--round);min-width:0;box-shadow:0 6px 22px #0000000f}
+.stage {min-width:0;display:flex;flex-direction:column;gap:var(--gap)}
+.viewer {overflow:hidden;isolation:isolate;position:relative}
+.viewer.big {position:fixed;z-index:5;inset:10px;border-radius:14px;background:#11141d;box-shadow:0 0 0 16px var(--space)}
+.viewer.big #scene {height:calc(100% - var(--bar-h))}
+body.expanded {overflow:hidden}
+#scene {height:var(--scene-h);width:100%;position:relative;isolation:isolate;overflow:hidden;background:#6f3a32;--size:95px;--tag-size:14px}
+canvas {display:block}
+#scene canvas,.time-plot canvas,.zoom-plot canvas {position:absolute;inset:0;height:100%;width:100%}
+#terrain {z-index:-2}
+#overlay {z-index:-1}
+.hud {display:flex;position:absolute;inset:clamp(13px,1.35vw,21px) clamp(15px,1.42vw,22px) auto;align-items:center;justify-content:space-between;pointer-events:none}
+.location,.glass {display:flex;align-items:center;gap:7px;white-space:nowrap;border:1px solid #ffffff26;background:#231b246e;color:#fff8ef;font-size:13px;letter-spacing:.005em;line-height:1;padding:0 12px;height:34px;border-radius:9px;font-weight:590;box-shadow:0 1px 2px #1d0d100a;text-shadow:0 1px 2px #260c1240}
+.location .icon {color:#ffd5ad;width:16px}
+.glass {background:#2019238c;pointer-events:auto}
+.glass:hover {background:#24202ad9}
+.glass.square {padding:0;aspect-ratio:1;width:34px}
+.view-buttons {display:flex;align-items:center;gap:8px}
+.unit {position:absolute;z-index:0;top:0;left:0;width:0;height:0;pointer-events:none;font-size:var(--tag-size)}
+.vehicle {position:absolute;bottom:-2px;left:calc(-.5 * var(--size));width:var(--size);height:calc(.75 * var(--size));filter:drop-shadow(0 2px 2px #240e1670)}
+.bodywork {overflow:visible;display:block;width:100%;height:100%}
+.spin {transform-box:fill-box;transform-origin:center;transform:rotate(var(--angle,0deg))}
+.wheel,.wheelKey {--tint:var(--gold)}
+.filter,.filterKey {--tint:var(--blue)}
+.truth,.trueKey {--tint:var(--green)}
+.wheel {--tyre:#35232a;--rim:#ffe39c;--groove:#ba6d31;--edge:#713519;--body:#ffcf6b;--foil:#ff993e;--panel:#744536}
+.filter {--tyre:#1e293f;--rim:#cdf0ff;--groove:#5c96c5;--edge:#203d6a;--body:#89cbff;--foil:#52a9ef;--panel:#2d5680}
+.truth {--tyre:#211d29;--rim:#f9ead8;--groove:#5c5962;--edge:#302631;--body:#faf3dd;--foil:#e7ab59;--panel:#343349}
+.tag {position:absolute;left:calc(var(--size) * .59 + 7px);bottom:calc(var(--size) * .22);display:flex;align-items:center;gap:.48em;padding:.46em .73em .52em .67em;white-space:nowrap;color:var(--tint);border-radius:8px;background:#151721ed;border:1px solid #ffffff24;line-height:1.1;font-weight:650;letter-spacing:-.01em;box-shadow:0 3px 7px #3a131738}
+.unit.left-tag .tag {left:auto;right:calc(var(--size) * .59 + 7px)}
+.tag span {color:#f8f8fc;font-weight:580;margin-left:.07em}
+.tag i,.metric i,.reading-list i,#keyMap i {display:inline-block;width:.58em;height:.58em;background:var(--tint);border-radius:50%;flex:none}
+.wheel .tag i,.wheelKey i {border-radius:1px!important;transform:rotate(45deg) scale(.89)}
+.filter .tag i,.filterKey i {border-radius:2px!important}
+#scene.map-mode .unit {display:none}
+#scene.map-mode {background:#171923}
+#scene.map-mode #terrain {visibility:hidden}
+#scene.map-mode .glass,#scene.map-mode .location {background:#10131ce8}
+#keyMap {position:absolute;bottom:12px;left:0;right:0;font-size:13px;color:var(--secondary);display:flex;align-items:center;justify-content:center;gap:18px}
+#keyMap span {display:flex;gap:7px;align-items:center}
+.transport {display:flex;height:var(--bar-h);align-items:center;gap:clamp(11px,1.33vw,23px);padding-inline:var(--pad);background:#181b24}
+.main-action {min-width:99px;font-size:15px;padding-inline:13px;min-height:clamp(38px,4.6vh,45px);gap:6px}
+.transport-tools {display:flex;gap:6px;align-items:center}
+.transport-tools button,.icon-button {width:32px;height:34px;flex:none;border-radius:8px;font-size:16px;color:#c4c9d5}
+.transport-tools button:hover:not([disabled]),.icon-button:hover {background:#ffffff10}
+.scrubber {position:relative;flex:1;min-width:35px;height:24px;display:flex;align-items:center;--knob:13px;--rail:4px}
+#alarmFlag {position:absolute;background:var(--green);height:11px;width:3px;border-radius:2px;top:calc(50% - 5.5px);pointer-events:none;transform:translateX(-50%);z-index:1}
+.counter {font-size:14px;color:var(--secondary);white-space:nowrap}
+.counter b {color:#fafaff;font-weight:600}
+.speed {position:relative;cursor:pointer;display:flex;align-items:center}
+.speed select {font-size:14px;font-weight:570;line-height:1.3;appearance:none;padding:7px 23px 7px 11px;border-radius:8px;width:66px;background:#20242f}
+.speed .icon {pointer-events:none;width:14px;height:14px;position:absolute;right:8px;color:var(--secondary)}
+input[type=range] {--val:50%;--fill:var(--accent);--base:#383e4e;width:100%;height:24px;border:0;padding:0;margin:0;cursor:pointer;background:transparent;appearance:none;display:block;outline-offset:2px}
+input[type=range]::-webkit-slider-runnable-track {height:var(--rail,5px);background:linear-gradient(to right,var(--fill) 0 var(--val),var(--base) var(--val) 100%);border-radius:8px}
+input[type=range]::-webkit-slider-thumb {appearance:none;background:var(--fill);width:var(--knob,15px);height:var(--knob,15px);margin-top:calc((var(--rail,5px) - var(--knob,15px)) / 2);border-radius:50%;box-shadow:0 1px 4px #0004;transition:box-shadow .15s}
+input[type=range]::-moz-range-track {height:var(--rail,5px);background:linear-gradient(to right,var(--fill) 0 var(--val),var(--base) var(--val) 100%);border-radius:8px}
+input[type=range]::-moz-range-thumb {border:0;background:var(--fill);width:var(--knob,15px);height:var(--knob,15px);border-radius:50%}
+input[type=range]:enabled:hover::-webkit-slider-thumb {box-shadow:0 0 0 5px #ffffff19}
+
+/* Playback analytics */
+.instruments {min-height:var(--plots-h);display:grid;grid-template-columns:1.76fr 1fr;flex:1;overflow:hidden}
+.history,.lens {min-width:0;padding:clamp(15px,2.15vh,23px) var(--pad) clamp(12px,1.62vh,20px);display:flex;flex-direction:column}
+.history {gap:8px}
+.lens {border-left:1px solid var(--line);padding-inline:clamp(14px,1.28vw,22px);gap:6px}
+.measurements,.lens-heading,.line,.panel-title,.eq-row {display:flex;align-items:center;justify-content:space-between;gap:9px}
+.measurements {align-items:flex-start;justify-content:flex-start;gap:clamp(19px,2.5vw,48px)}
+.metric>div {font-size:14px;display:flex;align-items:center;gap:8px;color:#cbd0de;line-height:1.2;white-space:nowrap;font-weight:510}
+.metric i {width:16px;height:3px;display:inline-block;border-radius:2px;background:var(--red)}
+.metric.blue i {background:repeating-linear-gradient(90deg,var(--blue) 0 6px,transparent 6px 9px)}
+.metric strong {display:block;white-space:nowrap;font-weight:630;line-height:1.1;font-size:clamp(23px,2vw,32px);margin-top:6px;letter-spacing:-.025em}
+.metric strong small {font-size:.65em;font-weight:570;letter-spacing:0}
+.chip {border-radius:999px;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;font-weight:600;font-size:12px;line-height:1.15;margin-left:auto;white-space:nowrap;min-height:25px;color:#b6bbca;background:#242936}
+.chip.bad {background:#ff765b18;color:#ff9e87;border:1px solid #f87b5a32}
+.chip.good {background:#54edb310;color:var(--green);border:1px solid #52d6a82b}
+.chip .icon {width:15px;height:15px;flex:none}
+.time-plot,.zoom-plot {flex:1;position:relative;min-height:86px}
+.time-plot {margin-left:-4px;cursor:crosshair;touch-action:pan-y}
+.zoom-plot {overflow:hidden;border-radius:8px}
+.lens h2 {font-weight:610;font-size:16px;letter-spacing:-.01em;white-space:nowrap}
+.lens-heading span,.lens-caption {font-size:12px;line-height:1.35;color:#a8b0c2;font-weight:460}
+.lens-heading span {margin-left:auto}
+.lens-caption {text-align:center;font-size:12.5px}
+#probe {position:absolute;z-index:2;top:0;pointer-events:none;background:#0c0f18ef;border:1px solid #3b4255;border-radius:8px;font-size:12px;padding:6px 10px;box-shadow:0 4px 12px #0004;line-height:1.6;font-weight:500}
+#probe span {display:block}
+/* Control deck */
+.deck {padding:var(--pad);display:flex;flex-direction:column;align-items:stretch}
+.panel {display:flex;flex:1;flex-direction:column;justify-content:space-between;gap:clamp(11px,1.9vh,21px);min-width:0}
+.panel-title h2,.notes-head h2 {font-size:clamp(18px,1.37vw,22px);font-weight:660;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+.panel-title .icon,.notes-head .icon {width:1.07em;height:1.07em}
+.panel-title h2 .icon {color:var(--copper)}
+.panel-title .small-action .icon {width:16px;height:16px}
+.fields {display:flex;flex-direction:column;gap:clamp(9px,1.54vh,17px);--theme:var(--copper)}
+.sensors,.assumed {border-top:1px solid var(--line);padding-top:clamp(14px,2.05vh,22px)}
+.filter-hint {color:#b3bbcd;font-size:13.5px;line-height:1.4;margin:-4px 0 1px}
+#match:disabled {opacity:1;color:#9ba7bc}
+#match:disabled .icon {color:#96c4e3}
+#match:not(:disabled) {color:var(--blue)}
+#measureBox.inactive .line {opacity:.6}
+.fields h3 {font-size:16px;font-weight:625;letter-spacing:-.014em}
+.line.group-line {margin-bottom:1px}
+.knob {display:flex;flex-direction:column;gap:clamp(1px,.42vh,6px);flex:none;min-width:0}
+.knob .line {min-height:23px;font-size:14px;justify-content:flex-start;gap:10px;color:#d3d8e4;font-weight:470}
+.knob label {cursor:pointer}
+.knob output {color:var(--theme);font-weight:630;margin-left:auto;white-space:nowrap;font-size:14px}
+.knob input[type=range] {--fill:var(--accent)}
+#slipBox .line {font-size:15px}
+#slipBox output {font-size:19px;font-weight:650;line-height:1.2;letter-spacing:-.025em}
+#slipBox {--knob:17px;--rail:6px;gap:3px}
+.range-endpoints {display:flex;justify-content:space-between;align-items:center;margin-top:-3px}
+.range-endpoints button {color:var(--muted);font-size:12px;font-weight:480;padding:1px 0}
+.assumed {--theme:var(--blue)}
+.assumed .knob input[type=range] {--fill:#76baff}
+.symbol {display:inline-flex;justify-content:center;align-items:center;min-width:28px;padding:2px 4px;background:#242b38;border-radius:5px;font-size:12px;color:#c2d4ed;line-height:1.1;font-weight:570;margin-left:2px}
+.switch {--width:40px;--height:23px;position:relative;display:inline-flex;flex:none;cursor:pointer;border-radius:30px;min-height:var(--height);width:var(--width);line-height:1;vertical-align:middle}
+.knob .switch {--width:34px;--height:19px}
+.switch input {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch input:focus-visible + span {outline:2px solid #ffbc92;outline-offset:4px}
+.switch>span {pointer-events:none;flex:1;background:#414758;border-radius:20px;transition:background .17s}
+.switch>span:after {content:"";position:absolute;left:3px;top:3px;display:block;width:calc(var(--height) - 6px);height:calc(var(--height) - 6px);border-radius:50%;background:#f5f6fa;box-shadow:0 1px 3px #13131a3b;transition:transform .17s}
+.switch input:checked + span {background:#fe8254}
+.switch input:checked + span:after {transform:translateX(calc(var(--width) - var(--height)))}
+.switch:hover span {box-shadow:0 0 0 3px #ffffff0b}
+.watch {border-radius:12px;border:1px solid #343948;background:#1c202b;padding:clamp(13px,1.7vh,18px);transition:border-color .15s,background .15s}
+.watch .line label:first-child {display:flex;align-items:center;gap:9px;font-size:16px;font-weight:620;cursor:pointer;letter-spacing:-.01em}
+.watch .icon {color:#cad1e1}
+.watch-message {line-height:1.48;margin-top:8px;color:#b5bccd;font-size:13.5px;min-height:2.96em}
+.watch-message b {font-weight:620}
+.watch.armed {background:#13282a;border-color:#29534d}
+.watch.armed .icon,.watch.armed b {color:var(--green)}
+.watch.armed .switch input:checked + span {background:#268862}
+.watch.pending {border-color:#69503d;background:#2a201f}
+.watch.pending .icon,.watch.pending b {color:var(--gold)}
+/* Guided lessons, live numbers, and the historical case */
+.small-num,.eyebrow {font-weight:650;color:var(--copper);font-size:12px;letter-spacing:.075em;text-transform:uppercase}
+.small-num {letter-spacing:.03em;font-size:13px;color:var(--muted)}
+.progress-dots {display:flex;gap:6px;align-items:center}
+.progress-dots i {height:4px;flex:1;background:#333846;border-radius:8px}
+.progress-dots i.seen {background:var(--accent)}
+.lesson article {display:flex;flex:1;flex-direction:column;justify-content:flex-start;gap:clamp(12px,1.9vh,20px);padding-block:6px}
+.lesson h3,.case-heading h3 {font-size:clamp(20px,1.65vw,26px);font-weight:660;letter-spacing:-.03em;line-height:1.18}
+.lesson h3 {margin-top:-6px}
+.panel p {font-size:14px;color:#c2c9d7;line-height:1.55}
+p em {font-style:normal;color:#f5f6fa;font-weight:590}
+.reading-list {display:grid;gap:15px}
+.reading-list>div {display:flex;gap:12px;color:#b4bbce;font-size:14px;line-height:1.5}
+.reading-list i {margin-top:7px}
+.reading-list b {display:block;font-size:15px;font-weight:620;color:var(--tint);margin-bottom:2px}
+.callout {padding:14px 16px;background:#1d2532;font-size:14px;border-left:3px solid var(--blue);border-radius:1px 9px 9px 1px;color:#d7e4f2;line-height:1.55}
+.panel-actions,.answers,.seg {display:flex;gap:8px}
+.fill {flex:1}
+.wide {width:100%}
+.pair-table,.measurement-list {border-radius:10px;padding:10px 14px;background:#1d212c;font-size:14px}
+.pair-table>div,.measurement-list>div {display:grid;grid-template-columns:1.18fr 1fr 1fr;align-items:center;gap:4px;padding:6px 0;color:#d5dbea}
+.measurement-list>div {display:flex;justify-content:space-between}
+.pair-table>div:first-child {font-size:12px;color:var(--muted);border-bottom:1px solid #343846}
+.pair-table b,.measurement-list b {font-weight:620;white-space:nowrap}
+.pair-table>div>:not(:first-child) {text-align:right}
+.question {font-weight:600}
+.answers {flex-direction:column}
+.answers button,.seg button {border-radius:9px;font-size:14px;border:1px solid #343b4c;padding:11px 12px;background:#202430;color:#d0d6e5;line-height:1.35;text-align:left;justify-content:flex-start;font-weight:520}
+.answers button:hover,.seg button:hover {border-color:#717787}
+.answers button.correct {border-color:#407567;color:var(--green);background:#172c2d}
+.answers button.wrong {border-color:#88493e;color:#ffa99a;background:#352224}
+.reply,.panel p.reply {font-size:13.5px;color:var(--secondary);line-height:1.53}
+.seg {border-radius:10px;background:#0e1119;padding:4px;gap:3px}
+.seg button {flex:1;justify-content:center;border:none;text-align:center;background:none;color:var(--muted);font-size:13.5px;white-space:nowrap;padding:8px 6px}
+.seg button[aria-pressed=true] {background:#272d3a;color:var(--text)}
+.math-panel {gap:clamp(12px,1.86vh,21px)}
+.math-panel .minor {font-size:13.5px;line-height:1.46;color:#adb6cc}
+.math-panel .operation {display:flex;flex-direction:column;gap:6px}
+.operation .eyebrow {margin-bottom:1px;font-size:11.5px}
+.eq-row {color:#c5ccdc;font-size:14px;line-height:1.45}
+.eq-row b {font-weight:580;white-space:nowrap;color:#ecf1fc;font-size:14px}
+.eq-row b.blue {color:var(--blue)}
+.eq-row var {font-family:"Cambria Math","Segoe UI",serif;font-style:normal;color:#e5e8f5;font-size:15px}
+.case-heading {display:flex;flex-direction:column;gap:9px}
+.case-heading strong {font-weight:640;color:var(--text)}
+.objectives {display:grid}
+.goal {border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;padding-block:clamp(12px,2vh,20px)}
+.goal:last-child {padding-bottom:1px}
+.goal-title {display:flex;align-items:center;gap:10px}
+label.goal-title {cursor:pointer}
+.goal-title span {display:inline-grid;place-items:center;height:25px;width:25px;flex:none;font-size:13px;font-weight:620;border:1px solid #3b4254;color:#cbd2e1;border-radius:50%;background:#1e222c}
+.goal-title span .icon {width:15px;height:15px}
+.goal-title b {font-weight:620;font-size:14.5px}
+.goal.done .goal-title span {background:#1d3830;border-color:#2a6750;color:var(--green)}
+.choices {flex-direction:row;margin-block:4px}
+.choices button {flex:1;justify-content:center;padding-inline:8px}
+.case-summary {background:#202531;border-radius:10px;font-size:14px;font-weight:540;color:#ccd5e6;padding:13px 15px;line-height:1.5}
+.case-summary.done {background:#192f2a;color:var(--green)}
+.panel p.footnote {font-size:12.5px;line-height:1.43;color:#a9adc0}
+.foot,.footer-nav,.hint {display:flex;align-items:center;gap:20px}
+.foot {min-height:clamp(44px,5.9vh,62px);justify-content:space-between;color:#9097aa;font-size:12.5px}
+.footer-link {font-weight:500;gap:7px;line-height:1.5;min-height:32px}
+.hint {gap:7px}
+kbd {font:inherit;font-size:11px;font-weight:570;line-height:1.5;padding:0 6px;border-radius:4px;border:1px solid #343848;background:#191c26;color:#b3bbcd}
+kbd:nth-of-type(2) {margin-left:9px}
+
+/* Offline notebook */
+#notes {width:min(750px,calc(100% - 28px));max-width:100%;max-height:92vh;max-height:92dvh;inset:0;margin:auto;position:fixed;background:#171a23;color:var(--text);border:1px solid #373d4d;border-radius:18px;padding:0;overflow:hidden;box-shadow:0 30px 90px #0007}
+#notes::backdrop {background:#04060ccc}
+.notes-wrap {display:flex;flex-direction:column;height:min(790px,89vh);height:min(790px,89dvh)}
+.notes-head,#noteTabs {display:flex;padding:18px 28px 7px;justify-content:space-between;align-items:center;gap:8px}
+.notes-head h2 {font-size:21px}
+.notes-head h2 .icon {color:var(--accent)}
+#noteTabs {padding-top:0;padding-bottom:0;gap:clamp(12px,3vw,34px);justify-content:flex-start;border-bottom:1px solid #303542}
+#noteTabs button {position:relative;min-height:45px;color:#bdc4d5;font-size:14px}
+#noteTabs button[aria-pressed=true] {color:var(--copper)}
+.notes-body {flex:1;min-height:0;overflow:auto;scrollbar-color:#414757 transparent;scrollbar-width:thin;overscroll-behavior:contain;padding:25px 28px 34px}
+.note {line-height:1.62;font-size:15px;color:#c6cede}
+.note h3 {color:var(--text);font-size:23px;letter-spacing:-.026em;margin:0 0 12px}
+.note h4 {color:#f0f3fa;font-size:16px;margin:24px 0 10px}
+.note p {margin-bottom:13px}
+.note strong,.note b {color:#ecf1fb;font-weight:620}
+.note a {font-size:14px}
+.note .icon {width:1.07em;height:1.07em;vertical-align:-.15em}
+.note ul {margin:4px 0 20px;padding-left:1.35em}
+.note li {margin-bottom:9px}
+.note li::marker {color:var(--accent)}
+.note .terms {font-size:13px}
+.note code {color:var(--blue);background:#0c1016;padding:1px 5px;border-radius:4px;font-size:14px}
+.formula {margin-block:9px;background:#10131b;color:#d8e8fc;border-radius:9px;padding:11px 15px;font-size:18px;text-align:center;overflow-x:auto;white-space:nowrap}
+math {font-family:"Cambria Math",math;font-size:1em;white-space:nowrap}
+.source {border-top:1px solid #2c3341;padding:16px 0;line-height:1.52}
+.source h4 {margin:1px 0 8px}
+.source p {margin-bottom:6px}
+.test-bar {display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:6px 0 9px}
+#testStatus {font-size:14px;font-weight:610}
+.test-progress {background:#2c3341;border-radius:6px;margin:9px 0;height:5px;overflow:hidden}
+.test-progress i {display:block;background:var(--blue);height:100%}
+#testRows>div {display:flex;align-items:flex-start;gap:13px;border-top:1px solid #303542;padding:13px 0}
+#testRows>div>span {font-size:11px;font-weight:700;letter-spacing:.03em;margin-top:2px;background:#202732;padding:3px 7px;border-radius:5px}
+#testRows p {font-size:14px;line-height:1.49;margin:0}
+#testRows b {display:block;margin-bottom:4px;font-size:15px}
+@media (max-height:800px) and (min-width:951px) {
+  :root {--pad:clamp(16px,2.33vh,19px)}
+  .deck {padding-inline:clamp(18px,1.6vw,23px)}
+  .panel {gap:11px}
+  .fields {gap:8px}
+  .filter-hint {font-size:13px;margin-top:-2px}
+  .knob {gap:1px}
+  .knob input[type=range] {height:21px}
+  .sensors,.assumed {padding-top:12px}
+  .group-line.line {margin:0}
+  .watch {padding:12px 14px}
+  .watch-message {font-size:13px;margin-top:6px}
+  .lesson article {gap:12px}
+  .math-panel .operation {gap:4px}
+  .panel p,.eq-row,.math-panel .minor {font-size:13px}
+  .goal {padding-block:12px}
+  .goal:last-child {padding-bottom:0}
+  .math-panel .btn {min-height:34px;padding-block:6px}
+  .case-summary {padding:10px 13px}
+}
+@media (max-height:745px) and (min-width:951px) {
+  :root {--top:60px;--bar-h:56px;--gap:14px;--scene-h:clamp(292px,45.5vh,338px);--plots-h:clamp(186px,27vh,199px)}
+  .workspace {margin-top:15px}
+  .foot {min-height:40px}
+  .sensors,.assumed {padding-top:10px}
+  .fields {gap:7px}
+  .panel {gap:10px}
+  .challenge {gap:9px}
+  .challenge .reply,.panel p.footnote {font-size:12.5px;line-height:1.45}
+  .challenge .goal {padding-block:9px}
+  .challenge .case-heading {gap:6px}
+  .deck {padding-block:15px}
+  .history {gap:4px}
+}
+@media (max-width:1160px) {
+  :root {--side:22px;--pad:18px;--gap:16px}
+  .modes {gap:17px}
+  .modes button {padding-inline:0;gap:6px}
+  .btn.header-help {font-size:13px}
+  .transport {gap:11px}
+  .main-action {min-width:90px}
+  .transport-tools {gap:2px}
+  .measurements {gap:20px}
+  .metric>div {font-size:13px}
+  .metric i {width:13px}
+  .metric strong {font-size:23px}
+  .lens h2 {font-size:15px}
+  .chip {font-size:11.5px;padding:5px 8px}
+  .chip .icon {width:13px}
+  .lens-caption {font-size:12px}
+  .knob .line {font-size:14px}
+  .watch-message {font-size:13px}
+}
+@media (max-width:1040px) and (min-width:951px) {
+  :root {--pad:16px;--side:18px;--gap:14px}
+  .workspace {grid-template-columns:minmax(0,1fr) 302px}
+  .modes {gap:15px}
+  .modes button {font-size:13px}
+  .header-in {gap:11px}
+  .lens-heading span {display:none}
+  .measurements {gap:14px}
+  .metric>div {gap:5px}
+  .chip .icon {display:none}
+  .counter,.small-action {font-size:12.5px}
+}
+@media (max-width:950px) {
+  :root {--side:20px;--scene-h:clamp(330px,44vw,416px);--top:65px;--bar-h:62px;--plots-h:222px;--gap:14px;--pad:19px}
+  .header-in {display:grid;grid-template-columns:1fr auto;grid-template-rows:61px 44px;height:auto;gap:0 16px}
+  h1 {font-size:22px}
+  .modes {grid-row:2;grid-column:1/-1;gap:clamp(22px,5vw,50px)}
+  .modes button {font-size:14.5px}
+  .header-help {justify-self:end;min-height:36px}
+  .workspace {grid-template-columns:1fr;margin-top:16px}
+  .workspace.guided .stage {display:contents}
+  .workspace.guided .deck {grid-row:2}
+  .workspace.guided .instruments {grid-row:3}
+  .play-panel {display:grid;grid-template-columns:1fr 1fr;gap:18px 26px}
+  .play-panel .panel-title {grid-column:1/-1}
+  .slip-field {grid-area:2 / 1 / 3 / 3}
+  .play-panel .watch {grid-column:1/-1}
+  .watch-message {min-height:auto}
+  .panel:not(.play-panel) {gap:16px}
+  .panel article {gap:12px}
+  .lesson .reading-list {gap:10px}
+  .math-panel .eq-row {justify-content:space-between}
+  .foot {padding-block:10px}
+  .hint {display:none}
+}
+@media (max-width:680px) {
+  :root {--side:13px;--pad:15px;--round:14px;--gap:12px;--scene-h:324px;--plots-h:210px}
+  .header-in {grid-template-rows:57px 42px}
+  h1 {font-size:21px;gap:7px}
+  .brand-mark {width:38px;height:38px}
+  .modes {width:100%;justify-content:space-between;gap:8px}
+  .modes button {font-size:13px;gap:5px}
+  .modes button .icon {width:14px;height:14px}
+  .btn.header-help {font-size:12px;padding:7px 10px;min-height:33px;gap:6px}
+  .workspace {margin-top:12px}
+  .hud {inset:12px 12px auto}
+  .location,.glass,.glass.square {font-size:11.5px;height:29px;padding-inline:9px;gap:5px}
+  .glass.square {width:29px;padding:0}
+  .location .icon {width:14px}
+  .view-buttons {gap:6px}
+  .transport {gap:8px}
+  .transport-tools button {width:28px}
+  .counter {font-size:12.5px}
+  .main-action {font-size:13px;min-width:82px;padding-inline:9px;min-height:36px}
+  .speed select {font-size:13px;width:59px;padding-inline:9px 20px}
+  .speed .icon {right:7px;width:12px}
+  .lens-heading span {display:none}
+  .lens {padding-inline:10px}
+  .lens h2 {font-size:14px}
+  .lens-caption {font-size:11.5px}
+  .history {padding-inline:13px}
+  .measurements {gap:12px;justify-content:space-between}
+  .metric>div {font-size:12px;gap:5px}
+  .metric strong {font-size:21px}
+  .chip {font-size:11px;padding:5px 7px}
+  .chip .icon {display:none}
+  .foot {gap:12px;font-size:12px;flex-wrap:wrap}
+  .footer-nav {gap:14px}
+  .notes-head,#noteTabs,.notes-body {padding-inline:17px}
+  .play-panel {column-gap:17px}
+  .fields h3 {font-size:15px}
+  .knob .line {gap:6px;font-size:13px}
+}
+@media (max-width:560px) {
+  :root {--bar-h:87px;--scene-h:clamp(284px,66vw,332px)}
+  h1 {font-size:20px}
+  .modes button {font-size:13px;gap:2px}
+  .modes .icon {display:none}
+  .transport {display:grid;grid-template-columns:auto auto 1fr auto;height:var(--bar-h);grid-template-rows:24px 36px;gap:6px 8px;padding-block:5px 12px}
+  .scrubber {grid-row:1;grid-column:1/-1;--knob:14px}
+  .counter {text-align:right;margin-right:5px}
+  .transport-tools {gap:4px}
+  .main-action {min-height:34px}
+  .instruments {display:flex;flex-direction:column}
+  .history {height:195px;flex:none;gap:6px;padding:15px 16px 11px}
+  .measurements {gap:clamp(13px,5vw,26px)}
+  .metric>div {font-size:12.5px;gap:7px}
+  .metric strong {font-size:22px}
+  .chip .icon {display:inline-block}
+  .lens {border-left:0;border-top:1px solid var(--line);position:relative;height:155px;flex:none;display:grid;grid-template-columns:minmax(99px,35%) 1fr;grid-template-rows:1fr 1fr;gap:7px;align-items:center;padding:11px 14px 11px 17px}
+  .lens-heading {grid-column:1;grid-row:1;align-self:end;display:block}
+  .lens-heading h2 {font-size:15px}
+  .lens-caption {grid-column:1;grid-row:2;text-align:left;align-self:start;font-size:12px}
+  .zoom-plot {grid-column:2;grid-row:1/3;height:100%;min-width:0}
+  .play-panel {display:flex;gap:16px}
+  .fields {gap:12px}
+  .knob .line {font-size:14px;gap:10px}
+  .watch-message {font-size:13.5px}
+  .btn {font-size:13px}
+  .foot {justify-content:center;gap:0 15px;padding-block:9px}
+  .footer-link {gap:5px}
+  #keyMap {gap:11px;font-size:11px}
+  #noteTabs {justify-content:space-between;gap:6px}
+  #noteTabs button {font-size:12px}
+  .notes-head h2 {font-size:18px}
+  .note {font-size:14px}
+  .note h3 {font-size:20px}
+  .formula {font-size:16px;padding-inline:9px}
+}
+@media (max-width:380px) {
+  :root {--side:9px;--pad:13px}
+  .modes button {font-size:12px}
+  h1 {font-size:18px}
+  .header-in {column-gap:7px}
+  .btn.header-help {padding-inline:8px;font-size:11px}
+  .counter {font-size:12px;margin:0}
+  .transport {column-gap:5px}
+  .transport-tools {gap:0}
+  .transport-tools button {width:25px}
+  .main-action {min-width:74px;font-size:12px;padding-inline:6px}
+  .measurements {gap:10px}
+  .chip .icon {display:none}
+  .chip {font-size:10px}
+  .metric strong {font-size:19px}
+  .metric>div {font-size:11.5px}
+  .notes-body,.notes-head,#noteTabs {padding-inline:12px}
+  #noteTabs button {font-size:11px}
+}
+@media (prefers-reduced-motion:reduce) {*,*::before,*::after {transition:none!important}}
+</style>
+</head>
+
+<body>
+<svg class="sprites" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.6a1 1 0 0 1 1.5-.86l12.1 7.4a1 1 0 0 1 0 1.72L7.5 20.25A1 1 0 0 1 6 19.4z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M5 5q0-1 1-1h3q1 0 1 1v14q0 1-1 1H6q-1 0-1-1zm9 0q0-1 1-1h3q1 0 1 1v14q0 1-1 1h-3q-1 0-1-1z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5.5 15 12 5 18.5z" fill="currentColor" stroke-width="1.35"/><path d="M18.5 5v14" stroke-width="2.4"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 4v5h5M4 9a8.4 8.4 0 1 1 .5 7"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C9.5 4 5.7 3.8 2 4.8v14c4.3-1 7.3-.8 10 1 2.7-1.8 5.7-2 10-1v-14C18.3 3.8 14.5 4 12 6Zm0 0v13"/></symbol>
+    <symbol id="i-light" viewBox="0 0 24 24"><path d="M8.8 16c0-3-3.6-3.7-3.6-8a6.8 6.8 0 0 1 13.6 0c0 4.3-3.6 5-3.6 8Zm.4 3h5.6M11 22h2"/></symbol>
+    <symbol id="i-math" viewBox="0 0 24 24"><path d="M18.7 6.6V4H5.4l7.2 8-7.2 8h13.3v-2.6" stroke-width="2.1"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v7L3.9 19a1.35 1.35 0 0 0 1.2 2h13.8a1.35 1.35 0 0 0 1.2-2L14 10V3M7 15h10"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-arrowLeft" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19.4 9.4C19.4 15 12 22 12 22S4.6 15 4.6 9.4a7.4 7.4 0 0 1 14.8 0Z"/><circle cx="12" cy="9.4" r="2.6"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M9 20v-5H4m16 0h-5v5"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2c2 2 5 3.2 8 3.6V12c0 4.2-3.8 8-8 10-4.2-2-8-5.8-8-10V5.6C7 5.2 10 4 12 2Z"/><path d="m8.7 12 2.1 2.1 4.6-4.7"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M2.3 8.3q0-2 2-2h3l2-2.8h5.4l2 2.8h3q2 0 2 2v10q0 2-2 2H4.3q-2 0-2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.05M16 8h.05M12 12h.05M8 16h.05M16 16h.05" stroke-width="2.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="2.3"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.5 4a1.74 1.74 0 0 1 3 0l8.6 14.3a1.74 1.74 0 0 1-1.5 2.65H3.4a1.74 1.74 0 0 1-1.5-2.65ZM12 9v4.6m0 3.4h.03"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="6.6"/><path d="M12 2v5M12 17v5M1 12h4m14 0h4m-11-.03h.01"/></symbol>
+    <symbol id="i-equal" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-9 9M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="m2 5 6.5-2.5 7 2.5L22 2.5v16L15.5 21l-7-2.5L2 21zm6.5-2.5v16m7-13.5v16"/></symbol>
+    <symbol id="i-terrain" viewBox="0 0 24 24"><path d="m2 19 7-13 4.3 7 2.6-5L22 19zM6.4 11h5.7"/><circle cx="16" cy="4" r="1.8"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M5 12h1m2-5 1 1m3-3v1m6 6h1m-8 4 5-7-2.8 8z"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 4v16h18M6 15l4-5 4 2 6-8"/></symbol>
+    <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+
+    <!-- Shared six-wheel rover profile; paint is inherited from each track. -->
+    <g id="tyre" stroke-linejoin="round">
+      <circle r="14.35" fill="var(--tyre)" stroke="var(--rim)" stroke-width="1.3"/>
+      <circle r="11.8" fill="none" stroke="var(--groove)" stroke-dasharray="2.6 2.7" stroke-width="2.5"/>
+      <circle r="8.5" fill="var(--rim)" stroke="var(--edge)" stroke-width="1.4"/>
+      <path d="M0-7v14M6.06-3.5-6.06 3.5M-6.06-3.5 6.06 3.5" stroke="var(--tyre)" stroke-width="2.3"/>
+      <circle r="3.4" fill="var(--groove)" stroke="var(--edge)" stroke-width="1.7"/>
+    </g>
+    <g id="casing" stroke="var(--edge)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Far suspension and foil-wrapped electronics box -->
+      <path d="M27 88 62 59h42l27 25M76 88l10-16" fill="none" stroke="var(--tyre)" stroke-width="6"/>
+      <path d="M34 55h86l-7 19-11 7H49l-9-8z" fill="var(--groove)"/>
+      <path d="M40 60h58l-3 14H45z" fill="var(--foil)"/>
+      <path d="M99 61h14l-4 10-13 4z" fill="var(--body)"/>
+      <path d="M49 72l5-12 10 13 8-13 10 13 4-13 6 11" fill="none" opacity=".6"/>
+      <rect x="111" y="57" width="16" height="10" rx="2" fill="var(--body)"/>
+      <path d="M121 60v4m-4-4v4m9 1 6 7-4 3" fill="none"/>
+      <!-- The two articulated arrays have a gridded, shaded top face. -->
+      <path d="M4 44 21 38h101l22 13-4 8-71 3-61-7z" fill="var(--groove)"/>
+      <path d="m4 44 20-7 47 3 3 12-20 3-47-5zM77 41l43-2 25 11-12 5-58 1z" fill="var(--panel)" stroke="var(--rim)"/>
+      <path d="m9 46 58 4m14-2 55 1M24 39l-8 10m19-10-7 11m18-10-6 11m17-10-4 11m12-11-1 10m20-9 4 12m9-12 6 12m4-12 11 11m0-11 13 10" stroke="var(--rim)" opacity=".85" stroke-width="1.1" fill="none"/>
+      <path d="m9 53 44 5 18 1 68-2" stroke="var(--rim)" fill="none"/>
+      <!-- Antennas, equipment on deck and steerable dish -->
+      <path d="M17 43 14 9m4 19 5 15M14 9v-3" fill="none" stroke="var(--rim)" stroke-width="2"/>
+      <path d="M15 42v-9h5l2 10M31 42l-2-9h9l4 10" fill="var(--body)"/>
+      <path d="M46 43 50 26h7l6 17Z" fill="var(--foil)"/>
+      <g transform="rotate(29 51 23)">
+        <path d="M33 21q16 20 36 0z" fill="var(--body)"/>
+        <ellipse cx="51" cy="21" rx="18.5" ry="4.1" fill="var(--rim)"/>
+        <path d="M36 20 51 10l14 10m-14-9v10" fill="none" stroke-width="1.3"/>
+        <circle cx="51" cy="10" r="2" fill="var(--body)"/>
+      </g>
+      <path d="M68 44v-9h10v9m-7-10V22m2 1h-4" fill="var(--body)"/>
+      <path d="m62 43 27-5 23 4-7 8H66z" fill="var(--groove)"/>
+      <path d="M82 45V32h12v14m23-3V33h4v11" fill="var(--foil)"/>
+      <!-- Panoramic camera head -->
+      <path d="M96 44h18l-4-8H98z" fill="var(--body)"/>
+      <path d="M101 38V14h7v24M101 25l-5-2v-6h6" fill="var(--body)"/>
+      <path d="M99 31h11m-11-4h11"/>
+      <path d="M97 6h21v12H97z" fill="var(--rim)"/>
+      <path d="M97 6 88 8v9l9 1z" fill="var(--groove)"/>
+      <path d="M96 5V2m21 3V2m-12 3V3m-10 17h16"/>
+      <rect x="115" y="8" width="8" height="8" rx="1" fill="var(--body)"/>
+      <circle cx="102" cy="12" r="3.7" fill="var(--tyre)"/>
+      <circle cx="112" cy="12" r="3.7" fill="var(--tyre)"/>
+      <path d="M101 11h.1m10 0h.1" stroke="white" stroke-width="2.3"/>
+      <!-- Near rocker-bogie linkages -->
+      <path d="M20 94 41 76 65 93M41 76l33-8 31 6 17 20" fill="none" stroke-width="7.5"/>
+      <path d="M20 94 41 76 65 93M41 76l33-8 31 6 17 20" fill="none" stroke="var(--rim)" stroke-width="3.7"/>
+      <circle cx="74" cy="68" r="5" fill="var(--body)"/>
+      <circle cx="41" cy="76" r="4.3" fill="var(--foil)"/>
+    </g>
+  </defs>
+</svg>
+<header class="masthead">
+  <div class="wrap header-in">
+    <h1><svg class="brand-mark" viewBox="0 0 52 52" aria-hidden="true">
+    <defs>
+      <linearGradient id="mars-fill" x1="0" y1="0" x2=".65" y2="1">
+        <stop stop-color="#ffbd78"/><stop offset=".52" stop-color="#ff8454"/><stop offset="1" stop-color="#e85237"/>
+      </linearGradient>
+      <clipPath id="planet-edge"><circle cx="26" cy="26" r="20.5"/></clipPath>
+    </defs>
+    <circle cx="26" cy="26" r="20.5" fill="url(#mars-fill)"/>
+    <g clip-path="url(#planet-edge)" transform="rotate(-23 26 26)" fill="none" stroke="#ac3936" stroke-width="3" stroke-linecap="round" opacity=".55">
+      <path d="M0 34h19q4 0 4 3t4 3h14m-6-5h13M4 18h11m6-5h9m10 9H29"/>
+      <path d="M8 23h14M28 31h7" stroke="#ffd08c"/>
+    </g>
+    <g transform="rotate(-27 26 26)" fill="none" stroke-linecap="round">
+      <path d="M7 21C-12 25 6 33 26 33s38-8 19-12" stroke="#0c0e14" stroke-width="5"/>
+      <path d="M7 21C-12 25 6 33 26 33s38-8 19-12" stroke="#ffc488" stroke-width="2"/>
+    </g>
+    <path d="M43.5 1 45 5l4 1.5L45 8l-1.5 4L42 8l-4-1.5L42 5Z" fill="#ffe0bb"/>
+  </svg><span>Lost on Mars</span></h1>
+    <nav class="modes" aria-label="Simulation modes">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-light"/></svg> Understand</button>
+      <button data-mode="math" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg> Challenge</button>
+    </nav>
+    <button class="btn quiet header-help" data-notes="model"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> Model &amp; tests</button>
+  </div>
+</header>
+<noscript>This offline lab needs JavaScript enabled in your browser.</noscript>
+<main class="wrap workspace">
+  <div class="stage">
+    <section class="card viewer" aria-label="Rover drive and playback" id="viewer">
+      <div id="scene">
+        <canvas id="terrain" aria-hidden="true"></canvas>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="unit wheel" id="wheelUnit" aria-hidden="true">
+          <div class="vehicle">
+            <svg viewBox="-2 -2 152 114" class="bodywork">
+              <g opacity=".75">
+                <use href="#tyre" transform="translate(36 85) scale(.89)"/>
+                <use href="#tyre" transform="translate(84 85) scale(.89)"/>
+                <use href="#tyre" transform="translate(135 85) scale(.89)"/>
+              </g>
+              <use href="#casing"/>
+              <g transform="translate(20 94)"><g class="spin"><use href="#tyre"/></g></g>
+              <g transform="translate(65 94)"><g class="spin"><use href="#tyre"/></g></g>
+              <g transform="translate(122 94)"><g class="spin"><use href="#tyre"/></g></g>
+            </svg>
+          </div>
+          <div class="tag"><i></i>Wheel <span id="wheelReadout"></span></div>
+        </div>
+        <div class="unit filter" id="filterUnit" aria-hidden="true">
+          <div class="vehicle">
+            <svg viewBox="-2 -2 152 114" class="bodywork">
+              <g opacity=".75">
+                <use href="#tyre" transform="translate(36 85) scale(.89)"/>
+                <use href="#tyre" transform="translate(84 85) scale(.89)"/>
+                <use href="#tyre" transform="translate(135 85) scale(.89)"/>
+              </g>
+              <use href="#casing"/>
+              <g transform="translate(20 94)"><g class="spin"><use href="#tyre"/></g></g>
+              <g transform="translate(65 94)"><g class="spin"><use href="#tyre"/></g></g>
+              <g transform="translate(122 94)"><g class="spin"><use href="#tyre"/></g></g>
+            </svg>
+          </div>
+          <div class="tag"><i></i>Filter <span id="filterReadout"></span></div>
+        </div>
+        <div class="unit truth" id="truthUnit" aria-hidden="true">
+          <div class="vehicle">
+            <svg viewBox="-2 -2 152 114" class="bodywork">
+              <g opacity=".75">
+                <use href="#tyre" transform="translate(36 85) scale(.89)"/>
+                <use href="#tyre" transform="translate(84 85) scale(.89)"/>
+                <use href="#tyre" transform="translate(135 85) scale(.89)"/>
+              </g>
+              <use href="#casing"/>
+              <g transform="translate(20 94)"><g class="spin"><use href="#tyre"/></g></g>
+              <g transform="translate(65 94)"><g class="spin"><use href="#tyre"/></g></g>
+              <g transform="translate(122 94)"><g class="spin"><use href="#tyre"/></g></g>
+            </svg>
+          </div>
+          <div class="tag"><i></i>True <span id="truthReadout"></span></div>
+        </div>
+        <div class="hud">
+          <div class="location"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> <span id="place">Meridiani Planum</span></div>
+          <div class="view-buttons">
+            <button class="glass" type="button" id="viewChange" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg> Map</button>
+            <button class="glass square" id="expand" title="Enlarge view" aria-label="Enlarge view"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></button>
+          </div>
+        </div>
+        <div id="keyMap" hidden>
+          <span class="trueKey"><i></i>True</span>
+          <span class="wheelKey"><i></i>Wheels</span>
+          <span class="filterKey"><i></i>Filter</span>
+          <span id="cameraKey">＋ Camera</span>
+        </div>
+        <div class="sr" id="coordinates"></div>
+      </div>
+      <div class="transport">
+        <button id="toggle" class="btn primary main-action"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+        <div class="transport-tools">
+          <button id="rewind" title="Return to the start (Home)" aria-label="Return to start"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+          <button id="forward" title="Advance one step (right arrow)" aria-label="Advance one step"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <div class="scrubber">
+          <div id="alarmFlag" title="First slip alarm" hidden></div>
+          <input id="timeline" type="range" min="0" max="20" value="12" step="1" aria-label="Drive step">
+        </div>
+        <div class="counter">Step <b id="cursor">12</b><span class="muted"> / <span id="stepCount">20</span></span></div>
+        <label class="speed" title="Playback speed, not rover speed">
+          <select id="rate" aria-label="Playback speed">
+            <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+          </select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </label>
+      </div>
+    </section>
+
+    <section class="card instruments" aria-label="Live filter diagnostics">
+      <div class="history">
+        <div class="measurements">
+          <div class="metric red" title="Distance from the filter estimate to the true position in the plane">
+            <div><i></i>True error</div><strong id="actualError">—</strong>
+          </div>
+          <div class="metric blue" title="The longer semi-axis of the filter’s 95% position ellipse">
+            <div><i></i>95% radius</div><strong id="radius">—</strong>
+          </div>
+          <div id="confidence" class="chip"></div>
+        </div>
+        <div class="time-plot">
+          <canvas id="plot" role="img" aria-label="Filter error and longest ellipse radius versus step"></canvas>
+          <div id="probe" hidden></div>
+        </div>
+      </div>
+      <div class="lens">
+        <div class="lens-heading"><h2>95% ellipse</h2><span>Top view</span></div>
+        <div class="zoom-plot">
+          <canvas id="ellipse" role="img" aria-label="Magnified filter uncertainty ellipse, centered on the filter estimate"></canvas>
+        </div>
+        <div class="lens-caption" id="whereTrue">Centered on the filter</div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="card deck" aria-label="Lab controls and lessons">
+    <section id="playPanel" class="panel play-panel" aria-label="Play controls">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Controls</h2>
+        <button class="small-action" id="defaults" title="Restore the original drive and all controls"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg> Reset</button>
+      </div>
+      <div class="fields slip-field">
+          <div class="knob" id="slipBox">
+            <div class="line">
+              <label for="slip">Wheel slip</label>
+              <output id="slipValue" for="slip">50%</output>
+            </div>
+            <input type="range" id="slip" min="0" max="100" step="1" value="50">
+            <div class="range-endpoints">
+              <button id="noSlip" title="Set slip to 0%">No slip</button>
+              <button id="stuck" title="Set slip to 100%">Stuck</button>
+            </div>
+          </div>
+      </div>
+      <div class="fields sensors">
+        <div class="line group-line">
+          <h3>Sensors</h3>
+          <button class="small-action" id="shuffle" title="Draw a fresh, reproducible set of sensor errors"><svg class="icon" aria-hidden="true"><use href="#i-dice"/></svg> New noise</button>
+        </div>
+          <div class="knob" id="wheelNoiseBox">
+            <div class="line">
+              <label for="wheelNoise" title="Forward standard deviation of the wheel increment">Wheel noise</label>
+              <output id="wheelNoiseValue" for="wheelNoise">1.8cm</output>
+            </div>
+            <input type="range" id="wheelNoise" min="0" max="6" step="0.1" value="1.8">
+          </div>
+          <div class="knob" id="camNoiseBox">
+            <div class="line">
+              <label for="camera" title="Toggle camera fixes">Camera</label> <label class="switch"><input type="checkbox" role="switch" id="camera" aria-label="Camera fixes"><span></span></label><label class="sr" for="camNoise">Camera noise in centimetres</label>
+              <output id="camNoiseValue" for="camNoise">10cm</output>
+            </div>
+            <input type="range" id="camNoise" title="Camera noise, standard deviation in each direction" min="0" max="50" step="1" value="10">
+          </div>
+      </div>
+      <div class="fields assumed">
+        <div class="line group-line">
+          <h3>Kalman filter</h3>
+          <button class="small-action" id="match" title="Copy the actual noise scales into the filter"><svg class="icon" aria-hidden="true"><use href="#i-equal"/></svg> Match sensors</button>
+        </div>
+        <div id="filterHint" class="filter-hint"></div>
+          <div class="knob" id="processBox">
+            <div class="line">
+              <label for="process" title="Assumed wheel error per step, forward standard deviation">Process noise <span class="symbol">√Q</span></label>
+              <output id="processValue" for="process">1.8cm</output>
+            </div>
+            <input type="range" id="process" min="0" max="6" step="0.1" value="1.8">
+          </div>
+          <div class="knob" id="measureBox">
+            <div class="line">
+              <label for="measure" title="Assumed camera error per axis, standard deviation">Measurement noise <span class="symbol">√R</span></label>
+              <output id="measureValue" for="measure">10cm</output>
+            </div>
+            <input type="range" id="measure" min="0" max="50" step="1" value="10">
+          </div>
+      </div>
+      <div id="slipCard" class="watch">
+        <div class="line">
+          <label for="monitor"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Slip check</label>
+          <label class="switch"><input type="checkbox" role="switch" id="monitor" aria-label="Enable slip check"><span></span></label>
+        </div>
+        <div id="slipMessage" class="watch-message" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section id="understandPanel" class="panel lesson" aria-label="Guided experiment" hidden>
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-light"/></svg> Understand</h2>
+        <span class="small-num" id="guideIndex">01 / 03</span>
+      </div>
+      <div class="progress-dots" id="guideProgress"><i></i><i></i><i></i></div>
+      <article id="lesson0">
+        <div class="eyebrow">01 &nbsp;·&nbsp; Firm ground</div>
+        <h3>One rover, three positions</h3>
+        <p>With good traction, the three positions nearly agree. Step forward or open the map to see the small differences.</p>
+        <div class="reading-list">
+          <div class="trueKey"><i></i><div><b>True position</b>The simulated rover. Only you can see this answer.</div></div>
+          <div class="wheelKey"><i></i><div><b>Wheel estimate</b>Add up how far the turning wheels say the rover went.</div></div>
+          <div class="filterKey"><i></i><div><b>Filter estimate</b>Start with the wheels. Pull toward each camera fix according to the assumed noise.</div></div>
+        </div>
+        <p class="callout">The blue ellipse should contain the true position in about 95 out of 100 comparable drives, <em>if the assumptions hold.</em></p>
+      </article>
+      <article id="lesson1" hidden>
+        <div class="eyebrow">02 &nbsp;·&nbsp; Loose sand</div>
+        <h3>Confident and wrong</h3>
+        <p>Now the rover loses half its travel. A wheel can spin without moving the rover. That pushes the reading too far forward <em>every step</em>.</p>
+        <div class="pair-table">
+          <div><span id="compareStep">Step</span><span>No slip</span><span>50% slip</span></div>
+          <div><span>True error</span><b id="dryError"></b><b class="red" id="sandError"></b></div>
+          <div><span>95% radius</span><b class="blue" id="dryRadius"></b><b class="blue" id="sandRadius"></b></div>
+        </div>
+        <div class="question">Why doesn't the ellipse grow with the error?</div>
+        <div class="answers" id="whyAnswers">
+          <button data-why="no">The camera can see the true position.</button>
+          <button data-why="yes">The filter models noise, not slip.</button>
+        </div>
+        <p id="whyReply" class="reply" aria-live="polite">Both drives use the same random draws and camera schedule.</p>
+      </article>
+      <article id="lesson2" hidden>
+        <div class="eyebrow">03 &nbsp;·&nbsp; Independent evidence</div>
+        <h3>Check the wheels</h3>
+        <p>Compare the distance reported by the wheels with the change in camera position. Neither sensor needs the true answer.</p>
+        <div class="measurement-list">
+          <div><span>Wheels</span><b class="gold" id="learnWheel"></b></div>
+          <div><span>Camera travel</span><b id="learnCamera"></b></div>
+          <div><span>Excess travel</span><b class="red" id="learnGap"></b></div>
+          <div><span>Alarm threshold</span><b id="learnLimit"></b></div>
+        </div>
+        <div class="watch" id="learnCard">
+          <div class="line"><label for="learnCheck"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Slip check</label><label class="switch"><input type="checkbox" role="switch" id="learnCheck" aria-label="Enable lesson slip check"><span></span></label></div>
+          <div id="learnMessage" class="watch-message" aria-live="polite"></div>
+        </div>
+        <p>On an alarm, stop using forward wheel data. A noisy camera can still be wrong, so the ellipse may get <em>larger</em> while the error gets smaller.</p>
+      </article>
+      <div class="panel-actions">
+        <button class="btn quiet" id="prevLesson" aria-label="Previous lesson"><svg class="icon" aria-hidden="true"><use href="#i-arrowLeft"/></svg></button>
+        <button class="btn primary fill" id="nextLesson">Try loose sand <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </div>
+    </section>
+
+    <section id="mathPanel" class="panel math-panel" aria-label="Live calculation" hidden>
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</h2>
+        <span class="small-num" id="mathStep"></span>
+      </div>
+      <div class="seg" aria-label="Calculation axis">
+        <button id="useX" aria-pressed="true">Forward · x</button>
+        <button id="useY" aria-pressed="false">Lateral · y</button>
+      </div>
+      <p class="minor" id="mathContext">Using the current drive. Step to see the calculation change.</p>
+      <div class="operation">
+        <div class="eyebrow">1 &nbsp; Predict</div>
+        <div class="eq-row"><span>Position &nbsp;<var>μ⁻ = μ + Δw</var></span><b id="muPred"></b></div>
+        <div class="eq-row"><span>Variance &nbsp;<var>P⁻ = P + Q</var></span><b id="vPred"></b></div>
+        <div id="mathNoise" class="minor"></div>
+      </div>
+      <div class="operation">
+        <div class="eyebrow" id="correctTitle">2 &nbsp; Correct</div>
+        <div class="eq-row"><span>Fix &nbsp;<var>z</var></span><b id="fixReading"></b></div>
+        <div class="eq-row"><span>Gain &nbsp;<var id="gainFormula">K = P⁻ / (P⁻ + R)</var></span><b id="gainReading"></b></div>
+        <div class="eq-row"><span><var>μ′ = μ⁻ + K(z − μ⁻)</var></span><b class="blue" id="muPost"></b></div>
+        <div class="eq-row"><span><var>P′ = (1 − K)²P⁻ + K²R</var></span><b class="blue" id="vPost"></b></div>
+        <div class="minor" id="mathUpdate"></div>
+      </div>
+      <div class="operation">
+        <div class="eyebrow">3 &nbsp; Test the ellipse</div>
+        <div class="eq-row"><span><var>eₓ² / Pₓ + eᵧ² / Pᵧ</var></span><b id="nees"></b></div>
+        <div class="minor" id="mathVerdict"></div>
+      </div>
+      <div class="operation">
+        <div class="eyebrow">4 &nbsp; Check wheel travel</div>
+        <div class="minor" id="mathCheck"></div>
+      </div>
+      <button class="btn quiet wide" data-notes="equations">All equations &amp; assumptions <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    </section>
+
+    <section id="challengePanel" class="panel challenge" aria-label="Opportunity challenge" hidden>
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg> Challenge</h2>
+        <button class="small-action" id="restartCase"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg> Restart</button>
+      </div>
+      <div class="case-heading">
+        <div class="eyebrow">Purgatory Dune &nbsp; / &nbsp; 2005</div>
+        <h3>Opportunity is stuck</h3>
+        <p>During the escape, Opportunity’s wheels turned through <strong>192 m</strong>. The rover moved only <strong>1 m</strong>.</p>
+      </div>
+      <div class="objectives">
+        <div class="goal" id="goal1">
+          <div class="goal-title"><span>1</span><b>What fraction was lost to slip?</b></div>
+          <div class="answers choices" id="slipChoices">
+            <button data-answer="travel">0.52%</button><button data-answer="half">50%</button><button data-answer="lost">99.48%</button>
+          </div>
+          <div class="reply" id="caseReply" aria-live="polite">Compare the lost travel to the wheel total.</div>
+        </div>
+        <div class="goal" id="goal2">
+          <div class="line"><label for="caseCamera" class="goal-title"><span>2</span><b>Connect the camera</b></label><label class="switch"><input type="checkbox" role="switch" id="caseCamera" aria-label="Connect the challenge camera"><span></span></label></div>
+          <div class="reply" id="caseCameraReply"></div>
+        </div>
+        <div class="goal" id="goal3">
+          <div class="line"><label for="caseCheck" class="goal-title"><span>3</span><b>Add a slip check</b></label><label class="switch"><input type="checkbox" role="switch" id="caseCheck" aria-label="Enable challenge slip check"><span></span></label></div>
+          <div class="reply" id="caseCheckReply"></div>
+        </div>
+      </div>
+      <div id="caseSummary" class="case-summary" aria-live="polite"></div>
+      <div class="line case-actions">
+        <button id="caseJump" class="small-action"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg> Go to end</button>
+        <button class="small-action" data-notes="sources">Case source <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </div>
+      <p class="footnote">The distances are historical. The uniform steps, filter and camera are a teaching model, not flight telemetry.</p>
+    </section>
+  </aside>
+</main>
+<footer class="wrap foot">
+  <button class="footer-link" data-notes="license"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg> Open source · MIT-0</button>
+  <span class="hint" id="shortcutHint"><kbd>Space</kbd> Play / pause <kbd>←</kbd><kbd>→</kbd> Step</span>
+  <div class="footer-nav">
+    <button class="footer-link" data-notes="sources"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> Sources</button>
+    <button class="footer-link" data-notes="tests"><svg class="icon" aria-hidden="true"><use href="#i-test"/></svg> Physics tests</button>
+  </div>
+</footer>
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="notes-wrap">
+    <div class="notes-head">
+      <h2 id="notesTitle"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> Model &amp; tests</h2>
+      <button id="closeNotes" class="icon-button" aria-label="Close model and tests"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <nav id="noteTabs" aria-label="Lab notes">
+      <button data-note="model">Model</button><button data-note="equations">Equations</button>
+      <button data-note="sources">Sources</button><button data-note="tests">Tests</button>
+      <button data-note="license">License</button>
+    </nav>
+    <div class="notes-body" tabindex="0">
+      <section id="note-model" class="note">
+        <h3>What the filter knows</h3>
+        <p>The rover assumes that turning its wheels moves it forward. A Kalman filter combines that prediction with noisy camera fixes. Its ellipse describes <em>random error under that model</em>. Slip adds a systematic error that the model never put in its covariance.</p>
+        <div class="callout"><b>Try it:</b> Set wheel slip to zero. Note the radius, then return to 50% without changing anything else. Turn on the slip check and compare the error with the new radius.</div>
+        <h4>How to read the displays</h4>
+        <ul>
+          <li><strong>Surface:</strong> one rover, three forward positions on a shared metre scale. Rows are separated for readability, not different lateral tracks. The icons, rocks and treads are illustrative, not to scale. The blue mark under the filter is its confidence contour at the distance scale.</li>
+          <li><strong>Map:</strong> plan view at equal horizontal and vertical scale. Marks show actual computed positions; they can overlap. Crosses are noisy camera positions. The separate ellipse view magnifies the filter’s neighborhood, with a scale bar. An arrow indicates a true position beyond the close-up.</li>
+          <li><strong>True error:</strong> straight-line distance from the estimate to the simulated position. The blue curve is the <em>longest</em> radius of the joint 95% ellipse, not RMS or a guaranteed bound. You can be outside through its narrow side even if the error is smaller than this radius. The badge tests both axes.</li>
+          <li>Play, scrub the time bar or click the chart to select a step. The rover icons glide between samples; numbers, plots and alarm decisions use completed steps. Speed changes playback only. Play starts partway through an example, paused.</li>
+        </ul>
+        <h4>Controlled comparisons</h4>
+        <p>Every change recomputes the <strong>whole drive</strong> at the current step with the same underlying random draws. A newly enabled check can therefore detect an earlier fault. <strong>New noise</strong> advances the reproducible stream; <strong>Reset</strong> restores the initial seed. Lessons and Challenge are separate experiments. Mathematics follows whichever drive you last viewed.</p>
+        <p>Sensor controls set actual standard deviations. The filter’s √Q and √R controls are <em>assumed</em> standard deviations, not variances. They are independent: press <strong>Match sensors</strong> to copy the settings. All forward scales are in centimetres on the controls, metres in the equations. The check uses the calibrated sensor scales, not the filter settings.</p>
+        <h4>Assumptions and limits</h4>
+        <ul>
+          <li>Known origin, straight flat traverse in two coordinates. Each step turns the wheels the same amount. Slip is constant and forward only. No turning dynamics, downhill sliding, lateral ground motion, sinkage, time integration or soil forces.</li>
+          <li>The wheel estimate is a noisy planar odometry vector. Lateral uncertainty stands in for heading error. All random errors are independent across sensors, axes and steps, zero-mean normal, with fixed scales. Real biases, outliers and correlations are omitted.</li>
+          <li>Camera on means one synthetic, map-referenced position fix at every step, plus an independent fix at the start for the slip check. The start fix does not disturb the known initial filter state. This assumes visible, registered landmarks. The real rovers also used relative visual odometry, which can drift or fail.</li>
+          <li>The filter has no slip state. The 95% calibration claim is for a matched, unguarded model with no slip and nonzero noise, across repeat drives at one step. It does not mean a particular trajectory must stay inside.</li>
+          <li>The slip test detects positive wheel excess. A camera bias or wrong calibration can also raise an alarm. Small or noisy slips may be missed. After a trigger the filter uses camera-only forward fixes until restart; the lateral update continues. The alarm does not change traction or stop the drive. Selection can affect conditional coverage.</li>
+          <li>The 2005 example spreads two published totals uniformly over steps, with exact wheel readings and nominal filter settings. The algorithm, fixes, alarm time and estimated path are not mission data.</li>
+        </ul>
+        <button class="btn quiet" data-notes="sources">Constants &amp; public sources <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </section>
+      <section id="note-equations" class="note" hidden>
+        <h3>One calculation per axis</h3>
+        <p>Coordinates are forward x and lateral y. Start at the known origin with zero variance. The two axes have no cross-covariance. The subscript k counts wheel steps, d is the rotation-equivalent step and s is the slip fraction.</p>
+        <h4>1 &nbsp; Ground and measurements</h4>
+        <p>Each turn increment is 0.60 m. Slip is the fraction of wheel travel lost. For positive wheel travel L and actual forward progress G:</p>
+        <div class="formula">\(s=1-\frac{G}{L}\)</div>
+        <div class="formula">\(p_k=(kd(1-s),0)\)</div>
+        <div class="formula">\(\Delta w_k=(d,0)+(\sigma_w u_k,\kappa\sigma_w v_k)\)</div>
+        <div class="formula">\(c_k=p_k+\sigma_c (a_k,b_k)\)</div>
+        <p>All four random terms are independent standard normals. W is the sum of the wheel increments. The camera reports absolute position, not speed. The true position is used to generate measurements and score the result only.</p>
+        <h4>2 &nbsp; Predict, then correct</h4>
+        <p>Use the selected coordinate’s wheel increment and camera coordinate z. The filter assumes wheel standard deviation q forward and κq laterally, and camera standard deviation r in each axis.</p>
+        <div class="formula">\(Q_x=q^2,\quad Q_y=(\kappa q)^2,\quad R=r^2\)</div>
+        <div class="formula">\(\mu^- = \mu+\Delta w,\quad P^-=P+Q\)</div>
+        <div class="formula">\(K=\frac{P^-}{P^-+R},\quad \mu'=\mu^-+K(z-\mu^-)\)</div>
+        <div class="formula">\(P'=(1-K)^2 P^-+K^2 R\)</div>
+        <p>Without a fix, keep the prediction. A zero measurement variance is interpreted as a perfect fix and takes priority, even when the prior variance is zero. In the ordinary update, the covariance depends on the assumed noise, not the size of the innovation. A fixed slip bias is therefore missing from the ellipse.</p>
+        <h4>3 &nbsp; Evaluate the estimate</h4>
+        <div class="formula">\(e=\mu'-p_k,\quad E=\sqrt{e_x^2+e_y^2}\)</div>
+        <div class="formula">\(T=\frac{e_x^2}{P_x'}+\frac{e_y^2}{P_y'}\le h,\quad h=-2\ln(1-0.95)\)</div>
+        <div class="formula">\(a=\sqrt{hP_x'},\quad b=\sqrt{hP_y'}\)</div>
+        <p>The inequality tests inclusion. With a correctly specified model, T follows a chi-square distribution with two degrees of freedom, so the contour value is about 5.991. The RMS distance predicted by the model is the square root of the sum of both variances. With zero variance an axis contributes zero only for exact agreement, otherwise infinity. A collapsed ellipse is a point or line.</p>
+        <h4>4 &nbsp; Detect wheel over-travel</h4>
+        <div class="formula">\(D_k=W_{x,k}-(c_{x,k}-c_{x,0})\)</div>
+        <div class="formula">\(S_k=\sqrt{k\sigma_w^2+2\sigma_c^2}\)</div>
+        <div class="formula">\(D_k>S_k\,\Phi^{-1}(1-\frac{\alpha}{N})\)</div>
+        <p>Under no slip the excess is centered at zero. The check includes k independent wheel errors and <em>two</em> camera errors. If all errors are zero, any strictly positive excess triggers. With the camera off there is no comparison.</p>
+        <p>Φ is the standard normal CDF. A 1% false-alarm budget is split over the N scheduled steps. This gives a one-sided threshold of about <b id="shortLimit"></b> standard deviations for 20 looks and <b id="longLimit"></b> for 320. The probability of any false alarm is at most 1% by the union bound, even though comparisons share data. It is not 1% at every step.</p>
+        <p>From the first alarm onward the forward wheel prediction is rejected. Use the current camera x with variance R (equivalent to forcing forward gain to one). This response does not use the actual slip or position.</p>
+        <button class="btn quiet" data-notes="tests">Test the predictions <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </section>
+
+      <section id="note-sources" class="note" hidden>
+        <h3>Constants &amp; public sources</h3>
+        <p>All information needed to run the lab is here. The optional publication links require a connection. The sources establish physical scales, not a fitted noise model for Opportunity.</p>
+        <div class="source">
+          <h4>Challenge · 192 m / 1 m / 2005</h4>
+          <p>The release reports 192 m worth of wheel rotations for about 1 m of progress. We take the rounded totals as exact constraints. The challenge is an equivalent constant slip, not the escape chronology. The year also supplies the initial random seed.</p>
+          <a href="https://www.jpl.nasa.gov/news/nasas-opportunity-rover-rolls-free-on-mars/" target="_blank" rel="noopener noreferrer">NASA / JPL · Opportunity Rover Rolls Free on Mars, 6 June 2005 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Purgatory Dune · Meridiani Planum</h4>
+          <p>The location and dune name come from the June 2005 account. The terrain artwork is illustrative, not a survey.</p>
+          <a href="https://news.cornell.edu/stories/2005/06/lucky-spirit-and-even-luckier-opportunity-continue-their-odyssey-drama-and-discovery" target="_blank" rel="noopener noreferrer">Cornell Chronicle · June 2005 mission account <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Step · 0.60 m; Play · 12 m</h4>
+          <p>The visual odometry maximum step between navigation images is 60 cm. A NavCam local map is 1,200 cm wide. We adopt one such width for the lab. These choices give 20 steps in Play and 320 in Challenge. Table 1 also lists six wheels of 25 cm diameter, the reference for the animated treads.</p>
+          <a href="https://robotics.jpl.nasa.gov/media/documents/tradeoffs_ijrr_07.pdf" target="_blank" rel="noopener noreferrer">JPL · Tradeoffs Between Directed and Autonomous Driving on the Mars Exploration Rovers, table 1 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Slip · 0–100%; example · 50%; odometry scale · 3%</h4>
+          <p>Slip is the lost fraction of commanded travel. The paper describes up to 50% slip in loose sand and roughly 3% odometry accuracy on the plains. We limit the model to no slip through complete loss of traction. As a teaching proxy we use 3% of one 60 cm step, or 1.8 cm, as the forward standard deviation. The paper does not report that per-step distribution.</p>
+          <a href="https://doi.org/10.1109/ICSMC.2005.1571411" target="_blank" rel="noopener noreferrer">JPL · Mars Exploration Rover Surface Operations: Driving Spirit at Gusev Crater, 2005 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Heading scale · 1.5° at three standard deviations</h4>
+          <p>This attitude-knowledge requirement is a scale for a small-angle illustration, not a measured independent heading error. We use 0.5° in radians per step as the default lateral fraction. The fixed ratio κ is that fraction divided by 0.03, about 0.291. Both actual and assumed lateral scales follow their respective forward settings. The paper’s 10% position error budget motivates the wheel slider ceiling of 6 cm per step.</p>
+          <a href="https://doi.org/10.1109/ICSMC.2005.1571116" target="_blank" rel="noopener noreferrer">JPL · Attitude and Position Estimation on the Mars Exploration Rovers, introduction <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Camera scale · 10 cm</h4>
+          <p>The cited Navcam stereo range error is 10 cm at 10 m, compared with about 50 cm for Hazcam. These motivate the default and upper slider scale. Treating 10 cm as one standard deviation of a two-axis landmark fix is an explicit classroom assumption, not a reported position covariance.</p>
+          <a href="https://doi.org/10.1029/2003JE002077" target="_blank" rel="noopener noreferrer">JPL · Mars Exploration Rover Engineering Cameras, §4.5, paragraph 76 and figure 21 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Camera model versus flight practice</h4>
+          <p>The mission tracked terrain features between stereo pairs to estimate relative motion. Independent absolute fixes here deliberately avoid accumulated camera drift.</p>
+          <a href="https://robotics.jpl.nasa.gov/media/documents/vo_ras.pdf" target="_blank" rel="noopener noreferrer">JPL · Visual Odometry on the Mars Exploration Rovers <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Estimator and covariance</h4>
+          <p>Identity transition and observation, additive wheel control, independent axes. Assumed scales start equal to the synthetic sensors. Zero initial variance follows from the known start. The challenge removes wheel measurement scatter to hold the totals fixed, while leaving nominal filter scales in place.</p>
+          <a href="https://www.kalmanfilter.net/multiSummary.html" target="_blank" rel="noopener noreferrer">Kalman filter · multivariate equation summary <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>95% contour · two coordinates</h4>
+          <p>The row for two degrees of freedom gives 5.991 at probability 0.95. The calculation uses the unrounded inverse CDF for two coordinates. The mean normalized squared error is 2.</p>
+          <a href="https://www.itl.nist.gov/div898/handbook/eda/section3/eda3674.htm" target="_blank" rel="noopener noreferrer">NIST · Critical values of the chi-square distribution <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Alarm budget · 1% per drive</h4>
+          <p>We choose a total one-sided risk of 0.01, divided by the number of possible looks. It is a design choice, not a flight safety rule. Repeated decisions need not be independent.</p>
+          <a href="https://www.itl.nist.gov/div898/handbook/prc/section4/prc473.htm" target="_blank" rel="noopener noreferrer">NIST · Simultaneous inference and the union bound <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Normal quantiles</h4>
+          <p>Thresholds come from numerical inversion of the normal CDF, not from the displayed trajectory. Measurement noise is treated as known to the detector.</p>
+          <a href="https://www.itl.nist.gov/div898/handbook/eda/section3/eda3671.htm" target="_blank" rel="noopener noreferrer">NIST · Standard normal cumulative distribution <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Reproducible draws</h4>
+          <p>Uniform generator: multiplier 48,271, increment 0, modulus 2,147,483,647. The tests use a separate stream starting at the standard seed 1. New noise takes the next unused segment of the lab stream.</p>
+          <a href="https://cplusplus.com/reference/random/minstd_rand/" target="_blank" rel="noopener noreferrer">Standard library reference · minstd_rand <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <div class="source">
+          <h4>Normal draws from uniform pairs</h4>
+          <p>Each pair uses the square root of minus twice the natural log of the first uniform draw as radius, and a full turn times the second draw as angle.</p>
+          <a href="https://doi.org/10.1214/aoms/1177706645" target="_blank" rel="noopener noreferrer">A Note on the Generation of Random Normal Deviates, 1958 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </div>
+        <h4>What is not a physical constant?</h4>
+        <p>The risk budget, sample sizes, test tolerances, initial preview step, example presets, rounding, display scales, slider increments and playback speeds are lab choices. Zero noise is the ideal boundary. The controls vary the assumptions; no physical or statistical value is inferred from the drawing.</p>
+      </section>
+      <section id="note-tests" class="note" hidden>
+        <h3>Physics tests</h3>
+        <p>Run the built-in checks on this device. They use the same model as the simulation, a fixed independent random stream and the default settings, not your slider values. Your drive stays unchanged.</p>
+        <div class="test-bar">
+          <button id="runTests" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Run tests</button>
+          <span id="testStatus" role="status">Ready to run</span>
+        </div>
+        <div class="test-progress" hidden><i id="testBar"></i></div>
+        <div id="testRows"></div>
+        <h4>How to read the tests</h4>
+        <p>For no slip, take the final position of 10,000 independent synthetic drives, first with the camera, then without. The check is off. Compare actual RMS with the square root of the predicted total variance. Check both axial mean-square errors, mean normalized squared error and ellipse coverage against their targets, allowing four sampling standard errors.</p>
+        <p>For the slip monitor, a false alarm is <em>any</em> trigger during a no-slip drive. A detection is any trigger during a drive with persistent slip. A secondary per-look rate counts all scheduled comparisons, including those after the first alarm. These looks are correlated.</p>
+        <p>Test settings: 10,000 drives per 20-step condition; 1,000 drives at the 320-step historical ratio with the synthetic camera on. The false-alarm check requires some observed alarms and allows four sampling standard errors beyond the 1% design bound. Detection targets are at least 50% of drives at 5% slip and 99% at 50% and the historical ratio. These are regression criteria, not field guarantees.</p>
+      </section>
+      <section id="note-license" class="note" hidden>
+        <h3>Free and open source</h3>
+        <p>The entire simulation, illustrations, model and tests are included in this page. You may save it, inspect the source, change it and redistribute it. There is no account, telemetry, storage, internet connection or installation required.</p>
+        <p>The source has separate scripts for the physical model, tests, drawing and interface. In the browser console <code>RoverTests.run()</code> returns all test results. The model has no display or timing dependencies.</p>
+        <h4>MIT No Attribution License · MIT-0</h4>
+        <p>Copyright © 2026 Lost on Mars contributors</p>
+        <p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+        <p class="terms">THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+        <a href="https://opensource.org/license/mit-0" target="_blank" rel="noopener noreferrer">Open Source Initiative · MIT-0 <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<!-- 1 / Physics & estimation. SI units; no browser, rendering or timing API. -->
+<script id="rover-model">
+'use strict';
+const RoverModel = (() => {
+  // The source ledger in the HTML distinguishes physical scales from lab choices.
+  const advance = 0.60;
+  const localMap = 12;
+  const event = Object.freeze({ wheel: 192, ground: 1, year: 2005 });
+  const steps = Math.round(localMap / advance);
+  const longSteps = Math.round(event.wheel / advance);
+  const eventSlip = 1 - event.ground / event.wheel;
+  const odometryScale = 0.03;
+  const headingScale = (1.5 / 3) * Math.PI / 180;
+  const lateral = headingScale / odometryScale;
+  const wheelSigma = odometryScale * advance;
+  const cameraSigma = 0.10;
+  const confidence = 0.95;
+  const contour = -2 * Math.log(1 - confidence); // Exact quantile for two axes.
+  const familyRisk = 0.01;
+  const defaults = Object.freeze({
+    scenario: 'lab', slip: 0.5, wheelSigma, cameraSigma,
+    q: wheelSigma, r: cameraSigma,
+    camera: true, check: false, seed: event.year
+  });
+  const history = Object.freeze({
+    ...defaults, scenario: '2005', slip: eventSlip,
+    wheelSigma: 0, camera: false
+  });
+
+  // Reproducible uniform generator, parameters of std::minstd_rand. The product
+  // is exactly representable by a double. Each pair uses two open-interval draws.
+  function stream(seed) {
+    const modulus = 2147483647;
+    let state = seed;
+    function uniform() {
+      state = (state * 48271) % modulus;
+      return state / modulus;
+    }
+    function pair() {
+      const radius = Math.sqrt(-2 * Math.log(uniform()));
+      const phase = 2 * Math.PI * uniform();
+      return [radius * Math.cos(phase), radius * Math.sin(phase)];
+    }
+    return { pair, nextSeed: () => state };
+  }
+
+  // Standard normal CDF for small positive arguments. The convergent series
+  // for the integral has positive terms, avoiding subtraction near the origin.
+  function cdf(x) {
+    let term = x;
+    let total = x;
+    for (let divisor = 3; ; divisor += 2) {
+      term *= x * x / divisor;
+      if (total + term === total) break;
+      total += term;
+    }
+    return 0.5 + total * Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+  }
+  function criticalValue(count) {
+    const target = 1 - familyRisk / count;
+    let low = 0;
+    let high = 1;
+    while (cdf(high) < target) high *= 2;
+    while (true) {
+      const mid = (low + high) / 2;
+      if (mid === low || mid === high) return high;
+      if (cdf(mid) < target) low = mid;
+      else high = mid;
+    }
+  }
+  const cutoffs = new Map([
+    [steps, criticalValue(steps)], [longSteps, criticalValue(longSteps)]
+  ]);
+
+  // Propagate one of two independent coordinates. The measurement equation is
+  // identity. A null fix means prediction only. A flagged forward input is
+  // discarded, not corrected using a slip percentage or a true position.
+  function update(mean, variance, increment, fix, Q, R, discard = false) {
+    const prediction = mean + increment;
+    const prior = variance + Q;
+    if (fix === null) {
+      return { mean: prediction, variance: prior, prediction, prior, gain: 0 };
+    }
+    if (discard || R === 0) {
+      return { mean: fix, variance: R, prediction, prior, gain: 1 };
+    }
+    const gain = prior / (prior + R);
+    return {
+      mean: prediction + gain * (fix - prediction),
+      variance: prior * R / (prior + R),
+      prediction, prior, gain
+    };
+  }
+
+  // Cumulative, one-sided check. Only measured forward positions and calibrated
+  // sensor standard deviations enter here. The first fix has noise of its own.
+  function compare(wheel, fix, initialFix, k, sw, sc, cutoff) {
+    const cameraTravel = fix - initialFix;
+    const residual = wheel - cameraTravel;
+    const sigma = Math.sqrt(k * sw * sw + 2 * sc * sc);
+    const z = sigma > 0 ? residual / sigma
+      : residual === 0 ? 0 : Math.sign(residual) * Infinity;
+    return {
+      wheel, cameraTravel, residual, sigma,
+      z,
+      limit: cutoff * sigma, over: residual > cutoff * sigma
+    };
+  }
+
+  // Simulation only: sample a planar dead-reckoning increment and a separate
+  // map-referenced landmark fix. Always consume the same draws, even if the
+  // camera is disconnected; changing the filter cannot change the world.
+  function observe(k, settings, random, integratedNoise) {
+    const { scenario, slip, wheelSigma: sw, cameraSigma: sc } = settings;
+    const rotation = k * advance;
+    const ground = scenario === '2005'
+      ? event.ground * (k / longSteps)
+      : rotation * (1 - slip);
+    const [along, across] = random.pair();
+    const [cx, cy] = random.pair();
+    integratedNoise[0] += sw * along;
+    integratedNoise[1] += sw * lateral * across;
+    return {
+      ground,
+      wheelX: rotation + integratedNoise[0],
+      wheelY: integratedNoise[1],
+      cameraX: settings.camera ? ground + sc * cx : null,
+      cameraY: settings.camera ? sc * cy : null
+    };
+  }
+
+  function normalizedSquare(error, variance) {
+    if (variance > 0) return error * error / variance;
+    return error === 0 ? 0 : Infinity;
+  }
+  // Evaluation is downstream of estimation. Truth never enters update or compare.
+  function evaluate(ground, x, y) {
+    const dx = x.mean - ground;
+    const dy = y.mean;
+    const nees = normalizedSquare(dx, x.variance) + normalizedSquare(dy, y.variance);
+    return {
+      dx, dy, nees, inside: nees <= contour,
+      error: Math.hypot(dx, dy),
+      a: Math.sqrt(contour * x.variance),
+      b: Math.sqrt(contour * y.variance),
+      predictedRms: Math.sqrt(x.variance + y.variance)
+    };
+  }
+
+  function drive(settings = defaults, random = stream(settings.seed)) {
+    const count = settings.scenario === '2005' ? longSteps : steps;
+    const cutoff = cutoffs.get(count);
+    const { q, r, wheelSigma: sw, cameraSigma: sc } = settings;
+    const Qx = q * q;
+    const Qy = (q * lateral) ** 2;
+    const R = r * r;
+    const integratedNoise = [0, 0];
+    const initial = random.pair();
+    const origin = settings.camera ? sc * initial[0] : null;
+    const known = { mean: 0, variance: 0, gain: 0, prediction: 0, prior: 0 };
+    const frames = [{
+      k: 0, ground: 0, wheelX: 0, wheelY: 0,
+      cameraX: origin, cameraY: settings.camera ? sc * initial[1] : null,
+      x: known, y: known, check: null, alarm: 0, ...evaluate(0, known, known)
+    }];
+    let alarm = 0;
+    for (let k = 1; k <= count; k++) {
+      const prev = frames[k - 1];
+      const sample = observe(k, settings, random, integratedNoise);
+      const { wheelX, wheelY, cameraX, cameraY } = sample;
+      const check = settings.camera && settings.check
+        ? compare(wheelX, cameraX, origin, k, sw, sc, cutoff)
+        : null;
+      if (!alarm && check && check.over) alarm = k;
+      const x = update(prev.x.mean, prev.x.variance,
+        wheelX - prev.wheelX, cameraX, Qx, R, alarm > 0);
+      const y = update(prev.y.mean, prev.y.variance,
+        wheelY - prev.wheelY, cameraY, Qy, R);
+      frames.push({ k, ...sample, x, y, check, alarm, ...evaluate(sample.ground, x, y) });
+    }
+    return { frames, count, cutoff, origin, nextSeed: random.nextSeed() };
+  }
+
+  return Object.freeze({
+    advance, event, steps, longSteps, eventSlip, lateral, contour, confidence,
+    familyRisk, defaults, history, stream, criticalValue, update, compare, drive
+  });
+})();
+</script>
+
+<!-- 2 / Reproducible physics tests. No DOM or display dependency.
+     Run RoverTests.run() in a developer console, or use Model & tests. -->
+<script id="rover-tests">
+const RoverTests = (() => {
+  const M = RoverModel;
+  const standard = M.defaults;
+  const trials = 10000;
+  const longTrials = 1000;
+  const last = run => run.frames[run.count];
+  const near = (a, b) => Math.abs(a - b) < 1e-10;
+  const pct = value => (value * 100).toFixed(2) + '%';
+  const cm = value => (value * 100).toFixed(3) + ' cm';
+  const number = n => n.toLocaleString('en-US');
+  const result = (name, pass, detail, stats = {}) => ({ name, pass, detail, stats });
+
+  function unitTests() {
+    const tests = [];
+    const motion = M.drive({ ...standard, slip: 0.5, wheelSigma: 0, cameraSigma: 0 });
+    const stuck = M.drive({ ...standard, slip: 1, wheelSigma: 0 });
+    const base = M.drive({ ...standard, slip: 0 });
+    const sand = M.drive(standard);
+    const guard = M.drive({ ...standard, check: true });
+    const blind = M.drive({ ...standard, camera: false, check: true });
+    const perfect = M.drive({
+      ...standard, slip: 0, cameraSigma: 0, wheelSigma: 0, q: 0, r: 0, check: true
+    });
+    const event = M.drive(M.history);
+    const protectedEvent = M.drive({ ...M.history, camera: true, check: true });
+    const one = M.update(0, 0, 0.6, 0.34, 0.0004, 0.01);
+    tests.push(result('Straight drive and full slip',
+      motion.frames.every(f => near(f.ground, f.k * 0.3) && near(f.wheelX, f.k * 0.6)) &&
+      stuck.frames.every(f => f.ground === 0 && near(f.wheelX, f.k * 0.6)),
+      'With a noiseless encoder, 12 m of turns gives 6 m at half slip and 0 m at full slip.'));
+    tests.push(result('Single correction',
+      near(one.mean, 0.59) && near(one.gain, 1 / 26) && near(one.variance, 1 / 2600),
+      'Hand calculation: a 0.60 m prediction and 0.34 m fix give 0.59 m with gain 1/26.'));
+    tests.push(result('Camera disconnected',
+      blind.frames.every(f => f.check === null && !f.alarm &&
+        near(f.x.mean, f.wheelX) && near(f.y.mean, f.wheelY) &&
+        near(f.x.variance, f.k * standard.q ** 2) &&
+        near(f.y.variance, f.k * (standard.q * M.lateral) ** 2)),
+      'The filter follows the wheels. Variances add each step. No camera, no alarm.'));
+    tests.push(result('Zero-variance limit',
+      perfect.frames.every(f => f.error === 0 && f.nees === 0 && !f.alarm && f.a === 0) &&
+      M.compare(1, 0, 0, 1, 0, 0, 3).over,
+      'Exact matching readings give a point and no alarm; any positive excess trips a noiseless check.'));
+    const ref = last(base);
+    const fault = last(sand);
+    tests.push(result('Bias is invisible to the covariance',
+      sand.frames.every((f, i) => f.a === base.frames[i].a && f.b === base.frames[i].b) &&
+      !fault.inside && fault.error > fault.a && fault.error > ref.error,
+      `Identical radii at every step with 0% and 50% slip. At 50%, final error ${cm(fault.error)}; longest radius ${cm(fault.a)}.`));
+    const first = last(guard).alarm;
+    tests.push(result('Sensor-only trigger and fallback',
+      first > 0 && guard.frames.every((f, i) => {
+        const unprotected = sand.frames[i];
+        return f.wheelX === unprotected.wheelX && f.cameraX === unprotected.cameraX &&
+          f.ground === unprotected.ground && f.y.mean === unprotected.y.mean &&
+          (i < first ? f.x.mean === unprotected.x.mean :
+            f.x.mean === f.cameraX && f.x.variance === standard.r ** 2);
+      }),
+      `The alarm latches at step ${first}. No change to the world, observations or lateral estimate.`));
+    const highQ = M.drive({ ...standard, q: 2 * standard.q, check: true });
+    const highR = M.drive({ ...standard, r: 2 * standard.r, check: true });
+    const a = M.update(1, 0, 0.6, 0.6, 0.01, 0.04);
+    const b = M.update(1, 0, 0.6, 0.6, 0.04, 0.01);
+    tests.push(result('Noise tuning is not sensor data',
+      a.gain < b.gain && near(a.gain, 0.2) && near(b.gain, 0.8) &&
+      highQ.frames.every((f, i) => f.wheelX === highR.frames[i].wheelX &&
+        f.cameraX === highR.frames[i].cameraX && f.alarm === highR.frames[i].alarm) &&
+      highQ.frames[1].y.gain > highR.frames[1].y.gain,
+      'Changing assumed process or measurement noise changes gains, not the recorded samples or alarm.'));
+    tests.push(result('Confidence and alarm thresholds',
+      near(M.contour, 5.991464547107982) && near(M.criticalValue(20), 3.2905267314919255) &&
+      M.criticalValue(320) > M.criticalValue(20) &&
+      !M.compare(5, 4, 0, 1, 1, 0, 1).over && M.compare(6, 4, 0, 1, 1, 0, 1).over &&
+      !M.compare(0, 6, 0, 1, 1, 0, 1).over,
+      'Two-axis 95% contour, 20-look tail quantile, strictly positive excess and a stricter 320-look limit.'));
+    const historic = last(event);
+    const rescued = last(protectedEvent);
+    tests.push(result('2005 distance constraint',
+      event.count === 320 && historic.wheelX === 192 && historic.ground === 1 &&
+      near(historic.error, 191) && rescued.alarm > 0 && rescued.alarm < event.count &&
+      rescued.error < historic.error && rescued.wheelX === 192 && rescued.ground === 1,
+      `192 m of wheel travel, 1 m of progress, 191 m blind error. With camera and check: alert at step ${rescued.alarm}.`));
+    return tests;
+  }
+
+  // Each statistic uses ONE terminal observation (or one first alarm) per
+  // independent simulated drive, not correlated steps treated as new trials.
+  function* calibration(camera, random) {
+    const settings = { ...standard, slip: 0, camera };
+    let covered = 0;
+    let squareX = 0;
+    let squareY = 0;
+    let nees = 0;
+    let f;
+    for (let i = 1; i <= trials; i++) {
+      f = last(M.drive(settings, random));
+      covered += Number(f.inside);
+      squareX += f.dx * f.dx;
+      squareY += f.dy * f.dy;
+      nees += f.nees;
+      if (i % 250 === 0) yield i;
+    }
+    const coverage = covered / trials;
+    const rms = Math.sqrt((squareX + squareY) / trials);
+    const rx = squareX / (trials * f.x.variance);
+    const ry = squareY / (trials * f.y.variance);
+    const meanNEES = nees / trials;
+    const coverageBand = 4 * Math.sqrt(M.confidence * (1 - M.confidence) / trials);
+    const ratioBand = 4 * Math.sqrt(2 / trials);
+    const ok = Math.abs(coverage - M.confidence) < coverageBand &&
+      Math.abs(rx - 1) < ratioBand && Math.abs(ry - 1) < ratioBand &&
+      Math.abs(meanNEES - 2) < 4 * Math.sqrt(4 / trials);
+    return result('No slip · camera ' + (camera ? 'on' : 'off'), ok,
+      `${pct(coverage)} inside the 95% ellipse at step ${f.k}. RMS ${cm(rms)} vs ${cm(f.predictedRms)} predicted. Mean normalized squared error ${meanNEES.toFixed(3)} (target 2). ${number(trials)} drives.`,
+      { trials, covered, coverage, rms, predicted: f.predictedRms, rx, ry, meanNEES });
+  }
+
+  function* alarms(name, settings, count, random, required) {
+    let detected = 0;
+    let triggerSum = 0;
+    let crossed = 0;
+    let run;
+    for (let i = 1; i <= count; i++) {
+      run = M.drive(settings, random);
+      const first = last(run).alarm;
+      if (first) {
+        detected++;
+        triggerSum += first;
+      }
+      for (const f of run.frames) {
+        if (f.check && f.check.over) crossed++;
+      }
+      if (i % (settings.scenario === '2005' ? 25 : 250) === 0) yield i;
+    }
+    const rate = detected / count;
+    const looks = run.count * count;
+    const perLook = crossed / looks;
+    const mean = detected ? triggerSum / detected : 0;
+    const line = `${number(detected)} / ${number(count)} drives (${pct(rate)}). `;
+    const stats = { count, detected, rate, mean, crossed, looks, perLook };
+    if (settings.slip === 0) {
+      const risk = M.familyRisk;
+      const expected = risk / run.count;
+      const driveBand = 4 * Math.sqrt(risk * (1 - risk) / count);
+      // Repeated looks share data: use independent drives, not looks, for the test.
+      return result(name, rate <= risk + driveBand && detected > 0,
+        line + `${crossed} / ${number(looks)} scheduled looks crossed (${(perLook * 100).toFixed(3)}%; nominal ${(expected * 100).toFixed(3)}%).`, stats);
+    }
+    return result(name, rate >= required,
+      line + `Mean first alarm at step ${mean.toFixed(2)} among detections.`, stats);
+  }
+
+  function* suite() {
+    const rows = unitTests();
+    const random = M.stream(1);
+    const monitored = { ...standard, check: true };
+    const tasks = [
+      calibration(true, random), calibration(false, random),
+      alarms('False alarms · 0% slip', { ...monitored, slip: 0 }, trials, random, 0),
+      alarms('Detection · 5% slip', { ...monitored, slip: 0.05 }, trials, random, 0.5),
+      alarms('Detection · 50% slip', monitored, trials, random, 0.99),
+      alarms('Detection · Opportunity ratio', { ...M.history, camera: true, check: true },
+        longTrials, random, 0.99)
+    ];
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i];
+      const count = i === tasks.length - 1 ? longTrials : trials;
+      let status = task.next();
+      while (!status.done) {
+        yield (i + status.value / count) / tasks.length;
+        status = task.next();
+      }
+      rows.push(status.value);
+    }
+    return rows;
+  }
+  function run() {
+    const generator = suite();
+    let status = generator.next();
+    while (!status.done) status = generator.next();
+    return status.value;
+  }
+  return Object.freeze({ run, suite });
+})();
+</script>
+
+<!-- 3 / Static terrain illustration. Separate from the instruments and model.
+     Painted once per resize, not on each frame. -->
+<script id="landscape">
+const Landscape = (() => {
+  function paint(ctx, width, height) {
+    ctx.save();
+    ctx.scale(width / 1200, height / 540);
+    const stretch = (1200 / 540) * height / width;
+    let patternSeed = 7291;
+    function random() {
+      patternSeed = patternSeed * 48271 % 2147483647;
+      return patternSeed / 2147483647;
+    }
+    function path(data, paint) {
+      ctx.fillStyle = paint;
+      ctx.fill(new Path2D(data));
+    }
+    function stroke(data, paint, thickness) {
+      ctx.strokeStyle = paint;
+      ctx.lineWidth = thickness;
+      ctx.stroke(new Path2D(data));
+    }
+    function oval(x, y, a, b, paint) {
+      ctx.fillStyle = paint;
+      ctx.beginPath();
+      ctx.ellipse(x, y, a, b, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    function grad(top, bottom, stops) {
+      const g = ctx.createLinearGradient(0, top, 0, bottom);
+      for (const [t, fill] of stops) g.addColorStop(t, fill);
+      return g;
+    }
+    function glow(x, y, r, stops) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(stretch, 1);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      for (const [t, fill] of stops) g.addColorStop(t, fill);
+      ctx.fillStyle = g;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.restore();
+    }
+    function star(x, y, r, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(stretch * r, r);
+      path('M0 -1 .1 -.1 .8 0 .1 .1 0 1 -.1 .1 -.8 0 -.1 -.1Z', color);
+      ctx.restore();
+    }
+    function ridge(points, base, color, roughness) {
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], base);
+      for (let i = 0; i < points.length - 1; i++) {
+        const [x, y] = points[i];
+        const [u, v] = points[i + 1];
+        ctx.lineTo(x, y);
+        const count = Math.max(1, Math.round(Math.hypot(u - x, v - y) / 3));
+        for (let j = 1; j < count; j++) {
+          const t = j / count;
+          const jitter = (random() - 0.5) * roughness;
+          ctx.lineTo(x + t * (u - x), y + t * (v - y) + jitter);
+        }
+      }
+      ctx.lineTo(...points[points.length - 1]);
+      ctx.lineTo(1200, base);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    // Sunset through suspended dust. The sun is circular at any aspect ratio.
+    ctx.fillStyle = grad(0, 219, [
+      [0,'#43273e'],[.23,'#8b3e4b'],[.52,'#df6851'],[.79,'#ffaf72'],[1,'#ffcf85']
+    ]);
+    ctx.fillRect(0, 0, 1200, 223);
+    const sunX = width < 550 ? 306 : 260;
+    const sunY = 128;
+    const sunR = Math.min(53, 92 / stretch);
+    glow(sunX, sunY, 425, [[0,'#ffd382ee'],[.5,'#fe87544f'],[1,'#ff754000']]);
+    glow(sunX, sunY, sunR * 2.4, [[0,'#fff6afe3'],[.44,'#ffda7fac'],[1,'#ffb35600']]);
+    for (let i = 0; i < 175; i++) {
+      const x = random() * 1200;
+      const y = random() ** 1.5 * 105;
+      const r = .25 + random() ** 3 * 1.1;
+      ctx.globalAlpha = (.2 + random() * .65) * (1 - y / 108);
+      oval(x, y, r * stretch, r, '#fff2cf');
+    }
+    ctx.globalAlpha = 1;
+    star(463, 45, 4.5, '#ffe3bfdb');
+    star(814, 23, 3, '#ffe3bfbb');
+    star(658, 74, 2.5, '#fff4deaa');
+    oval(sunX, sunY, sunR * stretch, sunR, grad(sunY - sunR, sunY + sunR,
+      [[0,'#fffce7'],[.58,'#ffefb7'],[1,'#ffbb70']]));
+    // The fine horizontal streaks stay behind the silhouettes.
+    for (let i = 0; i < 67; i++) {
+      const x = random() * 1440 - 120;
+      const y = 38 + random() * 132;
+      const w = 20 + 300 * random() ** 3;
+      const t = .25 + random() * 1.6;
+      path(`M${x} ${y}q${w * .3} ${-t * 2} ${w} ${-t}l${-w * .66} ${t * 1.8}z`,
+        i % 4 ? '#ffd6a51c' : '#9b324016');
+    }
+    path('M0 117Q134 107 241 119L194 119 280 123 0 121Z M306 102 493 96 857 101 560 103 628 105Z', '#ffe5b52d');
+    path('M669 62Q751 54 1008 57L940 61 1133 62 837 65 883 62Z', '#fba78826');
+    path('M0 142Q100 131 402 143L305 142 337 145 0 146Z', '#ffb36662');
+
+    // Three scales of hills, followed by the broken scarp on the right.
+    ridge([[0,115],[80,101],[122,129],[164,135],[201,161],[265,159],[298,155],
+      [344,134],[367,137],[406,116],[425,119],[464,111],[492,118],[502,114],
+      [536,132],[567,143],[604,127],[638,119],[685,132],[709,124],[743,134],
+      [792,108],[827,102],[903,68],[984,76],[1035,125],[1074,133],[1187,101],[1200,99]],
+      210, grad(88,201,[[0,'#a54b4c'],[.75,'#eb7951'],[1,'#ffb566']]),5);
+    ridge([[0,88],[27,99],[55,108],[93,143],[124,146],[168,166],[214,167],[275,181],
+      [335,166],[370,145],[406,138],[440,149],[480,147],[513,154],[536,144],
+      [554,143],[570,133],[592,127],[610,108],[631,100],[658,110],[683,135],
+      [726,150],[782,149],[808,137],[842,137],[990,105],[1155,159],[1200,130]],
+      221, grad(105,222,[[0,'#984148'],[.75,'#d25c42'],[1,'#fb995c']]),4.2);
+    path('M545 154 572 136 594 128 611 110 631 101 619 119 609 123 606 130 591 140Z M625 130 650 114 647 133 670 146 657 141Z', '#f7996861');
+    path('M0 94 28 114 35 129 49 131 55 140 75 150 84 167 0 174Z M351 166 372 146 406 140 386 150 379 162 399 159 370 172Z', '#bb494645');
+    glow(sunX, sunY + 30, 290, [[0,'#ffca72ad'],[.47,'#ffb75e58'],[1,'#ff9b5000']]);
+    ridge([[0,77],[29,88],[50,111],[77,122],[94,126],[117,154],[144,158],[162,169],
+      [194,175],[223,186],[280,191],[334,188],[411,178],[424,173],[471,175],[487,167],
+      [536,176],[584,173],[623,159],[642,152],[685,155],[724,164],[755,144],[782,142],
+      [800,136],[818,107],[840,102],[846,93],[875,90],[883,82],[939,79],[963,84],[971,93],
+      [989,100],[1000,106],[1015,135],[1039,142],[1048,154],[1081,155],[1108,149],[1149,133],[1200,106]],
+      226, grad(76,214,[[0,'#692e3d'],[.42,'#85353b'],[.75,'#b34637'],[1,'#e47848']]),3.1);
+    // Sunlit ledges and shadow planes in the sedimentary faces.
+    path('M712 179 756 144 785 142 799 135 819 107 839 103 846 94 875 90 883 83 932 80 914 87 866 99 863 111 840 117 830 144 778 167Z', '#e46b45');
+    path('M875 90 906 87 873 96 868 123 858 129 852 139 829 144 843 116 860 111 865 99Z', '#b74435');
+    path('M800 152 808 136 811 126 825 110 854 106 840 112 832 130 825 132 814 148Z M742 177 780 148 797 145Z', '#ac3d36');
+    path('M871 133 880 126 882 109 905 104 901 115 896 132 875 139 861 149Z M932 103 937 95 963 92 974 108 981 127 971 130 964 111 954 107 950 121 924 139Z', '#55263999');
+    path('M891 154 908 119 917 116 913 140 938 136 956 145 997 147 1015 158 939 153 965 156Z M591 177 650 155 690 157 709 166 682 169 617 165Z', '#e0704b80');
+    path('M0 91 27 100 37 122 57 130 81 157 116 162 126 173 149 179 0 190Z', '#5c283a8c');
+    path('M0 76 31 90 48 111 78 122 96 129 116 153 135 159 99 155 86 141 66 140 33 114Z', '#ea734389');
+    for (let i = 0; i < 50; i++) {
+      const x = 792 + random() * 182;
+      const y = 92 + random() * 67 + Math.max(0, 852 - x) * .9;
+      const len = Math.min(1009 - x, 4 + random() ** 2 * 72);
+      stroke(`M${x} ${y}l${len} ${len * -.046}`, i % 2 ? '#ffbd8537' : '#4c152d4a', .6 + random() * 1.2);
+    }
+    path('M0 169 45 177 97 173 160 186 188 196 261 202 394 192 478 192 548 183 702 187 866 149 881 150 933 167 1025 163 1105 193 1200 185V237H0Z', '#a738311f');
+    ctx.fillStyle = grad(139,222,[[0,'#f2955e00'],[.78,'#ffad7082'],[1,'#ffb6758f']]);
+    ctx.fillRect(0,135,1200,90);
+    ridge([[0,147],[30,153],[45,167],[98,174],[159,196],[222,212],[326,221],
+      [427,211],[567,198],[644,195],[681,199],[780,186],[845,189],[902,179],[949,185],
+      [1007,181],[1059,156],[1072,150],[1087,132],[1120,127],[1142,115],[1165,112],[1200,83]],
+      242,grad(114,230,[[0,'#572536'],[.5,'#843339'],[1,'#cf5e38']]),3.5);
+    path('M977 197 1058 157 1074 151 1088 132 1112 130 1125 128 1097 138 1092 156 1071 174Z M1110 159 1145 116 1168 112 1199 85 1199 104 1183 113 1176 127 1150 127Z','#ea653a99');
+
+    // Wind-scoured basin. Broad contours are continuous shapes; smaller ripples
+    // and rock faces use a local deterministic texture, never the sensor stream.
+    path('M0 188Q194 219 293 210C405 214 556 194 732 207Q822 210 1031 190L1200 181V540H0Z',
+      grad(199,538,[[0,'#f3844e'],[.18,'#e97340'],[.54,'#c95632'],[.83,'#a53b2d'],[1,'#652532']]));
+    path('M0 202Q233 223 524 207T924 213Q699 213 614 227L340 239 79 233Z','#ffab604c');
+    path('M0 186Q112 193 231 240Q429 232 641 213Q287 255 0 271Z','#ffbb6877');
+    path('M0 182Q111 188 240 239Q137 213 0 246Z','#a43d30c9');
+    path('M0 211Q96 203 206 231Q84 214 0 255Z','#70203277');
+    path('M727 230Q887 214 1115 183L1200 176V214Q1080 198 727 230Z','#ffae6090');
+    path('M816 239C979 229 1118 170 1200 172V250Q1080 206 816 239Z','#b44031');
+    path('M1001 225Q1136 198 1200 185V238Q1120 203 1001 225Z','#7c243089');
+    path('M-10 293C195 243 384 306 637 244Q510 292 248 281C106 275 18 302 0 311Z','#ffac5d66');
+    path('M0 305Q145 247 447 286Q289 269 115 313L0 344Z','#9d322d83');
+    path('M785 361Q902 313 1079 275Q1197 245 1220 266L1200 308Q1110 296 785 361Z','#ff984f99');
+    path('M717 389C890 332 1063 263 1200 259V370Q1124 297 960 335Q821 357 717 389Z','#9c332c99');
+    path('M943 351Q1107 281 1200 294V330Q1141 302 943 351Z','#78252b80');
+    path('M0 353Q115 319 343 345T703 346Q666 360 452 359T123 384L0 413Z','#f87c3980');
+    path('M0 361C202 303 264 424 679 351C427 420 202 354 0 436Z','#962d2980');
+    path('M0 480Q302 388 508 434Q764 463 1200 369V540H0Z','#ff7a3533');
+    path('M0 482Q302 392 538 445Q822 509 1200 384V540H0Z','#88292e86');
+    glow(sunX,210,300,[[0,'#ffb44d43'],[1,'#ff883300']]);
+    for (let layer = 0; layer < 50; layer++) {
+      const x = random() * 1490 - 250;
+      const y = 217 + 275 * random() ** 1.5;
+      const range = 52 + random() * 300;
+      const drift = (random() - .53) * range * .22;
+      const bend = (random() - .5) * 24;
+      const scale = .35 + (y - 215) / 200;
+      const pitch = (1.5 + random() * 6) * scale;
+      for (let j = 0; j < 4 + random() * 5; j++) {
+        const y0 = y + j * pitch;
+        const x0 = x + (random() - .5) * 28 + j * 6;
+        const l = range * (.75 + .22 * random());
+        const d = bend + drift / 2 + .6 * j;
+        path(`M${x0} ${y0}q${l / 2} ${d} ${l} ${drift}q${-l / 2} ${d - drift + .8 * pitch} ${-l} ${-drift}Z`,
+          layer % 2 ? '#6b212a26' : '#ffc56d27');
+      }
+    }
+    for (let i = 0; i < 4400; i++) {
+      const x = random() * 1200;
+      const y = 208 + 319 * random();
+      const scale = (y - 159) / 230;
+      const l = scale * (.65 + random() ** 4 * 6.5);
+      oval(x, y, l, scale * (.23 + .63 * random()), i % 3 ? '#74202347' : '#ffc5725e');
+    }
+
+    function stone(x, y, size, opacity, bright) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(size, size * (.38 + random() * .48));
+      ctx.globalAlpha = opacity;
+      path('M-.52 -.05 .15 -.35 1.75 .25 .24 .16Z', '#54172590');
+      const lip = random() * .5 - .33;
+      const front = .31 + random() * .14;
+      const top = -.62 - random() * .29;
+      path(`M-.54 0 -.46 -.48 ${lip} ${top} .33 ${top + .11} .56 -.24 ${front} .06 -.21 .1Z`, bright ? '#8d302b' : '#502033');
+      path(`M-.54 0 -.46 -.48 ${lip} ${top} .33 ${top + .11} .05 -.45 -.31 -.35Z`, bright ? '#ef8042' : '#ad4530');
+      path(`M-.54 0 -.46 -.48 ${lip} ${top} -.22 -.39 -.41 -.27Z`, bright ? '#ffd080' : '#f67841');
+      path('M-.22 .08 .05 -.45 .28 -.58 .16 -.26 .32 -.02Z', bright ? '#761f2d' : '#30162a');
+      path('M.37 -.59 .56 -.24 .42 .06 .29 -.07Z', '#c456394d');
+      ctx.restore();
+    }
+    for (let i = 0; i < 470; i++) {
+      const x = random() * 1200;
+      const y = 205 + random() ** 2 * 278;
+      const size = (y - 152) / 130 * (1.5 + random() ** 4 * 8);
+      stone(x, y, Math.min(size, 2 + (y - 193) / 20), .4 + random() * .45, i % 3);
+    }
+    for (const [x, y, size] of [[159,231,20],[112,242,11],[543,236,13],[1014,247,28],
+      [1051,252,13],[1186,252,33],[89,291,26],[133,285,14],[355,300,18],[1061,328,45],
+      [1089,327,21],[1024,339,16],[1152,353,18],[58,363,66],[24,365,84],[100,371,28],
+      [166,392,17],[641,408,11],[795,401,21],[928,427,36],[956,430,14],[1197,432,96],
+      [1149,437,51],[1101,454,19],[56,468,69],[114,472,25],[786,492,36],[801,490,14],
+      [368,481,21],[1194,527,148],[1123,530,94],[17,544,214]]) {
+      stone(x, y, size, .93, size < 35);
+    }
+    // A fine, static two-tone grain avoids large smooth colour bands.
+    const grain = document.createElement('canvas');
+    grain.width = 151;
+    grain.height = 139;
+    const tile = grain.getContext('2d');
+    const pixels = tile.createImageData(grain.width, grain.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const value = random() < .5 ? 0 : 255;
+      pixels.data[i] = value;
+      pixels.data[i + 1] = value;
+      pixels.data[i + 2] = value;
+      pixels.data[i + 3] = Math.floor(random() * 19);
+    }
+    tile.putImageData(pixels, 0, 0);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = ctx.createPattern(grain, 'repeat');
+    ctx.fillRect(0, 0, 1200, 540);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = grad(404,540,[[0,'#200b1e00'],[.6,'#190b2052'],[1,'#100d19db']]);
+    ctx.fillRect(0,404,1200,136);
+    ctx.restore();
+  }
+  return { paint };
+})();
+</script>
+
+<!-- 4 / Display projections. All plotted distances are read from the model. -->
+<script id="plots">
+const Instruments = (() => {
+  const el = id => document.getElementById(id);
+  const C = { truth: '#78edba', filter: '#80c9ff', wheel: '#ffce76',
+    error: '#ff8b77', grid: '#303643', label: '#a5aec0', light: '#e8ecf5' };
+  const font = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+  const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+  const tidy = (n, places = 2) => Number(n.toFixed(places)).toString();
+  const metres = n => (Math.abs(n) < .005 ? 0 : n).toFixed(2) + ' m';
+  const target = el('scene');
+  const markers = ['wheel', 'filter', 'truth'].map(key => ({
+    key, node: el(key + 'Unit'), tag: el(key + 'Unit').querySelector('.tag'),
+    readout: el(key + 'Readout')
+  }));
+  let view, plot, lens, route, scaleInfo, data, axis;
+  let map = false;
+  let hotStep = null;
+  let lastTagKey = '';
+
+  function prepare(id, maxRatio = 2) {
+    const canvas = el(id);
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const ratio = Math.min(maxRatio, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(w * ratio));
+    canvas.height = Math.max(1, Math.round(h * ratio));
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(canvas.width / Math.max(1, w), 0, 0, canvas.height / Math.max(1, h), 0, 0);
+    return { ctx, w, h };
+  }
+  function line(ctx, x, y, u, v, colour, weight = 1, dash = []) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(u, v);
+    ctx.lineWidth = weight;
+    ctx.strokeStyle = colour;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function word(ctx, text, x, y, color, size = 12, align = 'center', weight = 490) {
+    ctx.font = `${weight} ${size}px ${font}`;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+  }
+  function dot(ctx, x, y, r, fill, stroke, weight = 1) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.lineWidth = weight;
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+    }
+  }
+  function contour(ctx, x, y, a, b, scale, detail) {
+    const rx = a * scale;
+    const ry = b * scale;
+    if (rx === 0 || ry === 0) {
+      line(ctx, x - rx, y - ry, x + rx, y + ry, C.filter, 1.8);
+      return;
+    }
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
+    ctx.fillStyle = detail ? '#70baff2a' : '#62afff50';
+    ctx.fill();
+    ctx.lineWidth = detail ? 2 : 1.5;
+    ctx.strokeStyle = C.filter;
+    ctx.stroke();
+  }
+  function resize() {
+    view = prepare('overlay', 1.6);
+    const bg = prepare('terrain', 1.5);
+    if (bg.w > 0 && bg.h > 0) Landscape.paint(bg.ctx, bg.w, bg.h);
+    plot = prepare('plot');
+    lens = prepare('ellipse');
+    lastTagKey = '';
+    if (data) setRun(data);
+  }
+  function setRun(run) {
+    data = run;
+    if (!view) return;
+    const { w, h } = view;
+    const span = data.count * RoverModel.advance;
+    const size = Math.min(h * .245, w * .148, 190);
+    const label = clamp(w / 67, 11.5, 16);
+    const padding = size * .59 + Math.max(6, w * .012);
+    target.style.setProperty('--size', size + 'px');
+    target.style.setProperty('--tag-size', label + 'px');
+    const rows = [h * .481, h * .669, h * .857];
+    const low = Math.min(0, ...run.frames.map(f => f.x.mean - f.a));
+    const high = Math.max(span, ...run.frames.map(f => Math.max(f.wheelX, f.x.mean + f.a)));
+    const scale = (w - 2 * padding) / (high - low);
+    const divisions = w < 525 ? 4 : 6;
+    const sx = value => padding + (value - low) * scale;
+    scaleInfo = { span, size, scale, sx, rows, divisions };
+    lastTagKey = '';
+    const peak = Math.max(.01, ...run.frames.map(f => Math.max(f.error, f.a)));
+    const decade = 10 ** Math.floor(Math.log10(peak));
+    const nice = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 9, 10, 12];
+    const ceiling = nice.find(t => t * decade > peak * 1.04) * decade;
+    const left = ceiling >= 100 ? 45 : ceiling < 1 ? 44 : 36;
+    const top = 10;
+    const right = plot.w - 15;
+    const foot = plot.h - 24;
+    const x = k => left + k / run.count * (right - left);
+    const y = value => foot - value / ceiling * (foot - top);
+    axis = { left, top, right, foot, x, y, ceiling };
+    clearProbe();
+  }
+  function setMap(on) {
+    map = on;
+    target.classList.toggle('map-mode', map);
+    el('keyMap').hidden = !map;
+    lastTagKey = '';
+  }
+  function surfaceAxes() {
+    const { w, h, ctx } = view;
+    const { sx, divisions, span } = scaleInfo;
+    const y = h - clamp(h * .064, 20, 33);
+    const count = divisions * 4;
+    line(ctx, sx(0), y, sx(span), y, '#ffe0c78c', 1);
+    for (let i = 0; i <= count; i++) {
+      const x = sx(span * i / count);
+      const major = i % 4 === 0;
+      if (major) {
+        line(ctx, x, y - 12, x, h * .405, '#fff0dd32', 1, [2, 5]);
+        const label = tidy(span * i / count) + (i === count || i === 0 ? ' m' : '');
+        word(ctx, label, x, y + (h < 340 ? 11 : 14), '#ffe6d6', w < 550 ? 11 : 12.5, 'center', 540);
+      }
+      line(ctx, x, y, x, y - (major ? 8 : 4), major ? '#fff0ded9' : '#fff0de82');
+    }
+  }
+  function trail(marker, px, y, f, phase) {
+    const { ctx, w } = view;
+    const { sx, scale, size } = scaleInfo;
+    const { key, node, tagWidth } = marker;
+    const zero = sx(0);
+    const d = size / 100;
+    const trackEnd = Math.max(zero, px - .34 * size);
+    ctx.save();
+    if (trackEnd > zero) {
+      if (key === 'truth') {
+        line(ctx, zero, y - 1.3 * d, trackEnd, y - 1.3 * d, '#6123336e', 9 * d);
+        for (let track = 0; track <= 1; track++) {
+          const ty = y + (-4.4 + 6 * track) * d;
+          line(ctx, zero, ty + d, trackEnd, ty + d, '#f9aa6588', 3.2 * d, [3 * d, 2 * d]);
+          line(ctx, zero, ty, trackEnd, ty, '#4b1626bf', 3.5 * d, [3 * d, 2 * d]);
+        }
+      } else {
+        line(ctx, zero, y, trackEnd, y, '#44233169', 4 * d + 1);
+        line(ctx, zero, y, trackEnd, y, C[key], Math.max(1.5, 2 * d), [8 * d, 6 * d]);
+      }
+    }
+    ctx.fillStyle = '#46102385';
+    ctx.beginPath();
+    ctx.ellipse(px + size * .085, y - d, size * .58, size * .065, 0, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = '#260c20a6';
+    ctx.beginPath();
+    ctx.ellipse(px, y - d, size * .45, size * .038, 0, 0, 2 * Math.PI);
+    ctx.fill();
+    const pinY = y + d * 3;
+    if (key === 'filter') contour(ctx, px, pinY, f.a, f.b, scale, false);
+    dot(ctx, px, pinY, Math.max(2.3, d * 2.7), C[key], '#282034', 1.3);
+    ctx.restore();
+    const gap = size * .59 + 7;
+    const room = gap + tagWidth + 8;
+    const flip = (key === 'truth' && px > room) ||
+      (w - px < room && px >= w / 2);
+    node.classList.toggle('left-tag', flip);
+    node.style.transform = `translate(${px}px,${y}px)`;
+    node.style.setProperty('--angle', phase + 'rad');
+  }
+  function move(position) {
+    const { ctx, w, h } = view;
+    const k = Math.min(data.count, Math.floor(position));
+    const f = data.frames[k];
+    const next = data.frames[Math.min(k + 1, data.count)];
+    const mix = (start, end) => start + (end - start) * (position - k);
+    ctx.clearRect(0, 0, w, h);
+    if (map) {
+      topDown(f);
+      return;
+    }
+    const key = `${k}/${data.count}`;
+    if (key !== lastTagKey) {
+      const values = [f.wheelX, f.x.mean, f.ground];
+      markers.forEach((marker, i) => { marker.readout.textContent = metres(values[i]); });
+      markers.forEach(marker => { marker.tagWidth = marker.tag.offsetWidth; });
+      lastTagKey = key;
+    }
+    surfaceAxes();
+    const { sx, rows } = scaleInfo;
+    const phase = 2 * position * RoverModel.advance / .25;
+    trail(markers[0], sx(mix(f.wheelX, next.wheelX)), rows[0], f, phase);
+    trail(markers[1], sx(mix(f.x.mean, next.x.mean)), rows[1], f, phase);
+    trail(markers[2], sx(mix(f.ground, next.ground)), rows[2], f, phase);
+  }
+  function topMarker(ctx, x, y, kind, r) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(r / 10, r / 10);
+    ctx.fillStyle = '#171d28';
+    ctx.strokeStyle = C[kind];
+    ctx.lineWidth = 1.45;
+    ctx.fillRect(-9, -6, 18, 12);
+    ctx.strokeRect(-9, -6, 18, 12);
+    for (const s of [-1, 1]) {
+      for (const k of [-1, 0, 1]) {
+        ctx.fillStyle = C[kind];
+        ctx.fillRect(k * 7 - 2.6, s * 8 - 1.4, 5.2, 2.8);
+      }
+    }
+    line(ctx, 6, -4, 10, 0, C[kind], 1.3);
+    line(ctx, 10, 0, 6, 4, C[kind], 1.3);
+    dot(ctx, 0, 0, 2.2, C[kind]);
+    ctx.restore();
+  }
+  function topDown(f) {
+    const { w, h, ctx } = view;
+    const { span, divisions } = scaleInfo;
+    if (w < 150 || h < 165) {
+      word(ctx, 'Expand the view to see the map.', w / 2, h / 2, C.light, 12);
+      return;
+    }
+    const margin = w < 600 ? 35 : 54;
+    const top = 66;
+    const bottom = h - 57;
+    const center = (top + bottom) / 2;
+    const extents = data.frames.map(p => Math.max(Math.abs(p.y.mean) + p.b,
+      Math.abs(p.wheelY), Math.abs(p.cameraY || 0)));
+    const maxY = Math.max(.1, ...extents);
+    const start = Math.min(0, ...data.frames.map(p => Math.min(p.x.mean - p.a, p.cameraX || 0)));
+    const end = Math.max(span, ...data.frames.map(p => Math.max(p.x.mean + p.a, p.wheelX, p.cameraX || 0)));
+    const scale = Math.min((w - 2 * margin) / (end - start), (bottom - top - 12) / (2 * maxY));
+    const sx = value => w / 2 + (value - (start + end) / 2) * scale;
+    const sy = value => center - value * scale;
+    ctx.fillStyle = '#111824';
+    ctx.fillRect(0, 0, w, h);
+    const gap = span / (divisions * 2);
+    const delta = gap * scale;
+    for (let i = 0; i <= divisions * 2; i++) {
+      const x = sx(i * gap);
+      line(ctx, x, top - 5, x, bottom, '#293549', 1);
+      if (i % 2 === 0) word(ctx, tidy(i * gap) + ' m', x, bottom + 13, C.label, 11.5);
+    }
+    for (let i = 1; i * delta <= (bottom - top) / 2; i++) {
+      for (const sign of [-1, 1]) {
+        const y = center + i * sign * delta;
+        line(ctx, sx(0), y, sx(span), y, '#293549', 1);
+        word(ctx, tidy(-i * sign * gap), sx(0) - 10, y, C.label, 11, 'right');
+      }
+    }
+    line(ctx, sx(0), center, sx(span), center, '#6a7b92', 1, [3, 3]);
+    word(ctx, 'y', sx(0) - 10, top - 4, '#c4cddf', 12, 'right');
+    word(ctx, 'x', sx(span) + 15, center, '#c4cddf', 12, 'left');
+    const route = data.frames.slice(0, f.k + 1);
+    function track(getX, getY, key, dash) {
+      ctx.beginPath();
+      for (const sample of route) ctx.lineTo(sx(getX(sample)), sy(getY(sample)));
+      ctx.strokeStyle = C[key];
+      ctx.lineWidth = 1.85;
+      ctx.setLineDash(dash);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    el('cameraKey').hidden = f.cameraX === null;
+    for (const frame of route) {
+      if (frame.cameraX === null) break;
+      const x = sx(frame.cameraX);
+      const y = sy(frame.cameraY);
+      line(ctx, x - 3, y, x + 3, y, '#fffeff79');
+      line(ctx, x, y - 3, x, y + 3, '#fffeff79');
+    }
+    track(v => v.wheelX, v => v.wheelY, 'wheel', [6, 4]);
+    track(v => v.x.mean, v => v.y.mean, 'filter', [3, 4]);
+    track(v => v.ground, () => 0, 'truth', []);
+    contour(ctx, sx(f.x.mean), sy(f.y.mean), f.a, f.b, scale, true);
+    const markers = [[f.wheelX, f.wheelY, 'wheel', 'Wheel'],
+      [f.x.mean, f.y.mean, 'filter', 'Filter'], [f.ground, 0, 'truth', 'True']];
+    markers.forEach(([x,y,key], i) => topMarker(ctx, sx(x), sy(y), key, [12,10,8][i]));
+    markers.forEach(([x,y,key,label], i) => {
+      const xx = sx(x);
+      const yy = sy(y);
+      const tx = clamp(xx, 52, w - 52);
+      const ty = [center - 64, center + 47, center - 33][i];
+      line(ctx, xx, yy, tx, ty, C[key] + 'a6', 1, [3, 3]);
+      ctx.fillStyle = '#111824eb';
+      ctx.fillRect(tx - 50, ty - 10, 100, 20);
+      word(ctx, label + ' ' + metres(x), tx, ty, C[key], w > 540 ? 12.5 : 11, 'center', 600);
+    });
+  }
+
+  function historyChart(f) {
+    const { ctx, w, h } = plot;
+    const { x, y, left, right, top, foot, ceiling } = axis;
+    ctx.clearRect(0, 0, w, h);
+    const fontSize = w < 420 ? 10.5 : 11.5;
+    const mantissa = Number((ceiling / 10 ** Math.floor(Math.log10(ceiling))).toFixed(3));
+    const ySteps = [1.2, 1.5, 3, 6, 7.5, 9].includes(mantissa) ? 3 : 2;
+    const yPlaces = ceiling < .1 ? 4 : ceiling < 1 ? 3 : 2;
+    for (let i = ySteps; i >= 0; i--) {
+      const value = ceiling * i / ySteps;
+      const py = y(value);
+      line(ctx, left, py, right, py, i ? C.grid : '#454b5c', 1, i ? [3, 4] : []);
+      word(ctx, tidy(value, yPlaces) + ' m', left - 7, py, C.label, fontSize, 'right');
+    }
+    for (let i = 0; i <= 4; i++) {
+      const k = data.count * i / 4;
+      const px = x(k);
+      if (i > 0 && i < 4) line(ctx, px, top, px, foot - 2, '#252b38');
+      word(ctx, k === 0 ? 'Step 0' : k, px, foot + 15, C.label, fontSize);
+    }
+    if (f.alarm) {
+      line(ctx, x(f.alarm), top, x(f.alarm), foot, C.truth + 'ad', 1, [3,3]);
+      dot(ctx, x(f.alarm), top, 2.6, C.truth);
+    }
+    if (f.k > 0) line(ctx, x(f.k), top, x(f.k), foot, '#dce4ff59', 1, [2, 3]);
+    function trace(key, fill, stroke, dash) {
+      const curve = new Path2D();
+      for (let i = 0; i <= f.k; i++) {
+        curve.lineTo(x(i), y(data.frames[i][key]));
+      }
+      const area = new Path2D(curve);
+      area.lineTo(x(f.k), foot);
+      area.lineTo(left, foot);
+      area.closePath();
+      const shade = ctx.createLinearGradient(0, top, 0, foot);
+      shade.addColorStop(0, fill + '40');
+      shade.addColorStop(1, fill + '03');
+      ctx.fillStyle = shade;
+      ctx.fill(area);
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = dash.length ? 2 : 2.5;
+      ctx.setLineDash(dash);
+      ctx.stroke(curve);
+      ctx.setLineDash([]);
+      dot(ctx, x(f.k), y(f[key]), 4.2, stroke, '#161924', 1.5);
+    }
+    trace('error', C.error, C.error, []);
+    trace('a', C.filter, C.filter, [6, 4]);
+    if (hotStep !== null && hotStep <= f.k) {
+      const at = data.frames[hotStep];
+      const px = x(hotStep);
+      line(ctx, px, top, px, foot, '#b8c2d49e');
+      dot(ctx, px, y(at.error), 3.9, C.error, '#151823', 1.2);
+      dot(ctx, px, y(at.a), 3.9, C.filter, '#151823', 1.2);
+    }
+    el('plot').setAttribute('aria-label', `Step ${f.k}: true error ${metres(f.error)}, longest 95% radius ${metres(f.a)}. Horizontal axis: steps.`);
+  }
+  function ellipseView(f) {
+    const { ctx, w, h } = lens;
+    ctx.clearRect(0, 0, w, h);
+    if (!w || !h) return;
+    // Square grid, identical horizontal and vertical scale. Use a steady zoom
+    // for the nominal run and zoom OUT only if the contour needs more room.
+    const scale = Math.max(1, Math.min((w - 54) / (2 * Math.max(.19, f.a)),
+      (h - 35) / (2 * Math.max(.09, f.b))));
+    const cx = w / 2;
+    const cy = h / 2;
+    const bar = [.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10,20,50]
+      .filter(distance => distance * scale < Math.min(61, w * .29)).pop() || .001;
+    const spacing = bar * scale > 34 ? bar * scale / 2 : bar * scale;
+    const limitX = Math.floor(cx / spacing);
+    const limitY = Math.floor(cy / spacing);
+    ctx.fillStyle = '#10141e';
+    ctx.fillRect(0,0,w,h);
+    for (let i = -limitX; i <= limitX; i++) {
+      line(ctx,cx + i * spacing,0,cx + i * spacing,h,i === 0 ? '#465066' : '#222b3b');
+    }
+    for (let i = -limitY; i <= limitY; i++) {
+      line(ctx,0,cy + i * spacing,w,cy + i * spacing,i === 0 ? '#465066' : '#222b3b');
+    }
+    contour(ctx, cx, cy, f.a, f.b, scale, true);
+    const ux = -f.dx * scale;
+    const uy = f.dy * scale;
+    const spanX = cx - 15;
+    const spanY = cy - 15;
+    const fraction = Math.max(1, Math.abs(ux) / spanX, Math.abs(uy) / spanY);
+    const xTrue = cx + ux / fraction;
+    const yTrue = cy + uy / fraction;
+    line(ctx, cx, cy, xTrue, yTrue, C.truth + 'a0', 1.35, [3, 4]);
+    dot(ctx, cx, cy, 5, C.filter, '#10151e', 2);
+    line(ctx, cx - 9, cy, cx + 9, cy, '#b9e2ff');
+    line(ctx, cx, cy - 9, cx, cy + 9, '#b9e2ff');
+    if (fraction > 1) {
+      ctx.save();
+      ctx.translate(xTrue, yTrue);
+      ctx.rotate(Math.atan2(uy, ux));
+      ctx.fillStyle = C.truth;
+      ctx.fill(new Path2D('M7 0 -5 -5.2 -2 0 -5 5.2Z'));
+      ctx.restore();
+    } else {
+      dot(ctx,xTrue,yTrue,4.7,C.truth,'#10141e',1.65);
+    }
+    const labelX = clamp(xTrue, 21, w - 25);
+    const labelY = yTrue < 27 ? yTrue + 14 : yTrue - 14;
+    const overlaps = Math.hypot(ux, uy) < 10;
+    word(ctx, overlaps ? 'True + filter' : 'True', labelX, labelY, C.truth, 11, 'center', 620);
+    const len = bar * scale;
+    const end = w - 11;
+    const start = end - len;
+    const sy = h - 9;
+    line(ctx, start, sy, end, sy, '#aebbd1',1.2);
+    line(ctx, start, sy - 4, start, sy + 1, '#aebbd1',1.2);
+    line(ctx, end, sy - 4, end, sy + 1, '#aebbd1',1.2);
+    word(ctx, bar < 1 ? tidy(bar * 100, 1) + ' cm' : tidy(bar) + ' m',
+      (start + end) / 2, sy - 12, '#afbbd0', 10.5);
+    const caption = el('whereTrue');
+    if (!f.k) caption.textContent = 'Known start';
+    else if (fraction > 1) caption.textContent = 'True position off scale';
+    else if (overlaps) caption.textContent = 'Positions overlap at this scale';
+    else caption.textContent = 'Blue cross: filter position';
+    el('ellipse').setAttribute('aria-label', `95% ellipse. Forward radius ${metres(f.a)}, lateral radius ${metres(f.b)}. Truth ${f.inside ? 'inside' : 'outside'}.`);
+  }
+  function charts(f) {
+    historyChart(f);
+    ellipseView(f);
+    el('coordinates').textContent = `Forward positions: true ${metres(f.ground)}, wheel ${metres(f.wheelX)}, filter ${metres(f.x.mean)}. Lateral positions: true 0 m, wheel ${metres(f.wheelY)}, filter ${metres(f.y.mean)}.`;
+  }
+  function hit(event) {
+    const bounds = el('plot').getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left - axis.left) / (axis.right - axis.left);
+    return clamp(Math.round(data.count * fraction), 0, data.count);
+  }
+  function hover(event, f) {
+    const step = hit(event);
+    const box = el('probe');
+    if (hotStep === step) return;
+    hotStep = step;
+    historyChart(f);
+    const at = data.frames[step];
+    box.innerHTML = step > f.k ? `Go to step ${step}` : `Step ${step}` +
+      `<span class="red">Error ${metres(at.error)}</span>` +
+      `<span class="blue">Radius ${metres(at.a)}</span>`;
+    box.hidden = false;
+    const px = axis.x(step);
+    const left = px > plot.w * .58 ? px - box.offsetWidth - 10 : px + 10;
+    box.style.left = clamp(left, 0, plot.w - box.offsetWidth) + 'px';
+  }
+  function clearProbe() {
+    el('probe').hidden = true;
+    hotStep = null;
+  }
+  return { resize, setRun, setMap, move, charts, hit, hover, clearProbe };
+})();
+</script>
+
+<!-- 5 / Interface. Changes re-evaluate a drive from its original seed. -->
+<script id="interface">
+(() => {
+  const $ = id => document.getElementById(id);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const M = RoverModel;
+  const display = Instruments;
+  const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+  const metres = value => (Math.abs(value) < .0005 ? 0 : value).toFixed(Math.abs(value) < .05 ? 3 : 2) + ' m';
+  const exact = value => (Math.abs(value) < .00005 ? 0 : value).toFixed(4) + ' m';
+  const variance = value => value === 0 ? '0 m²' :
+    (value < .00001 ? value.toExponential(2) : value.toFixed(6)) + ' m²';
+  const num = (value, digits = 2) => Number(value.toFixed(digits)).toString();
+  const inputData = [
+    ['slip', 'slip'], ['wheelNoise', 'wheelSigma'], ['camNoise', 'cameraSigma'],
+    ['process', 'q'], ['measure', 'r']
+  ];
+  const preview = 14;
+  const experiments = {
+    play: { config: { ...M.defaults }, k: preview },
+    understand: { config: { ...M.defaults, slip: 0 }, k: preview },
+    challenge: { config: { ...M.history }, k: M.longSteps }
+  };
+  let mode = 'play';
+  let source = mode;
+  let current = experiments[source];
+  let run;
+  let lesson = 0;
+  let answer = '';
+  let axis = 'x';
+  let playing = false;
+  let tickTime = 0;
+  let continuousStep = 0;
+  let raf = null;
+  let map = false;
+  let expanded = false;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const sample = () => run.frames[current.k];
+  const baseLesson = M.drive({ ...M.defaults, slip: 0 });
+  const slipLesson = M.drive(M.defaults);
+  const checkedLesson = M.drive({ ...M.defaults, check: true });
+  const stepLimit = M.criticalValue(M.steps);
+  const caseLimit = M.criticalValue(M.longSteps);
+  $('shortLimit').textContent = stepLimit.toFixed(3);
+  $('longLimit').textContent = caseLimit.toFixed(3);
+  function setBar(input) {
+    const ratio = (Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min));
+    input.style.setProperty('--val', `${100 * ratio}%`);
+  }
+  function updateKnobs() {
+    const config = experiments.play.config;
+    for (const [id, field] of inputData) {
+      const input = $(id);
+      const number = num(100 * config[field], 2);
+      input.value = number;
+      const value = number + (id === 'slip' ? '%' : ' cm');
+      const off = !config.camera && (field === 'cameraSigma' || field === 'r');
+      input.disabled = off;
+      input.setAttribute('aria-valuetext', value);
+      $(id + 'Value').textContent = field === 'cameraSigma'
+        ? (off ? 'Off' : value + ' noise') : value;
+      $(id + 'Box').classList.toggle('inactive', off);
+      setBar(input);
+    }
+    $('camera').checked = config.camera;
+    $('monitor').checked = config.check;
+    const matched = Math.abs(config.r - config.cameraSigma) < 1e-12 &&
+      Math.abs(config.q - config.wheelSigma) < 1e-12;
+    $('match').disabled = matched;
+    $('match').innerHTML = matched ? icon('check') + ' Noise matched' : icon('equal') + ' Match sensors';
+    $('match').title = $('match').disabled ? 'The filter settings already match the sensors' : 'Copy the actual sensor noise into the filter';
+  }
+  function explainModel() {
+    const cfg = current.config;
+    let message;
+    if (sample().alarm) {
+      message = 'After an alert, the camera alone sets the forward estimate and its uncertainty.';
+    } else if (!cfg.camera) {
+      message = 'With no camera, the filter follows the wheels. Their uncertainty adds up at each step.';
+    } else if (cfg.slip > 0) {
+      message = 'The ellipse accounts for random noise. It misses the bias from spinning wheels.';
+    } else if (!$('match').disabled) {
+      message = 'The filter assumes these noise levels. They differ from the sensors above.';
+    } else {
+      message = 'The noise settings match. Try new noise to see how the error varies from drive to drive.';
+    }
+    if ($('filterHint').textContent !== message) $('filterHint').textContent = message;
+  }
+  function detectorText(card, message) {
+    const f = sample();
+    const config = current.config;
+    $(card).classList.toggle('armed', config.camera && config.check);
+    $(card).classList.toggle('pending', !config.camera && config.check);
+    let text;
+    if (!config.camera) {
+      text = '<b>Camera off.</b> The filter follows the wheels. Connect the camera to check for slip.';
+    } else if (!config.check) {
+      text = 'Compare wheel travel with the camera. On an alarm, use the camera for forward position.';
+    } else if (f.alarm) {
+      const alarm = run.frames[f.alarm].check;
+      text = `<b>Slip alert · Step ${f.alarm}.</b> Wheels: ${metres(alarm.wheel)}. Camera: ${metres(alarm.cameraTravel)}. Using camera for forward position.`;
+    } else if (f.check) {
+      text = `<b>Monitoring.</b> Excess ${metres(f.check.residual)}. Alert above ${metres(f.check.limit)} at this step.`;
+    } else {
+      text = '<b>Ready.</b> Advance a step to compare wheel travel with the camera.';
+    }
+    if ($(message).innerHTML !== text) $(message).innerHTML = text;
+  }
+  function metric(value) {
+    if (value === 0) return '0.00 <small>m</small>';
+    if (value < .0005) return '&lt;0.001 <small>m</small>';
+    return value.toFixed(value < .05 ? 3 : 2) + ' <small>m</small>';
+  }
+  function instruments() {
+    const f = sample();
+    $('cursor').textContent = f.k;
+    $('stepCount').textContent = run.count;
+    const range = $('timeline');
+    range.max = run.count;
+    range.value = f.k;
+    range.setAttribute('aria-valuetext', `Step ${f.k} of ${run.count}`);
+    setBar(range);
+    $('forward').disabled = f.k === run.count;
+    $('rewind').disabled = f.k === 0 && !playing;
+    $('alarmFlag').hidden = !f.alarm;
+    if (f.alarm) {
+      $('alarmFlag').style.left = `calc(6.5px + (100% - 13px) * ${f.alarm / run.count})`;
+      $('alarmFlag').title = `First alarm: step ${f.alarm}`;
+    }
+    $('actualError').innerHTML = metric(f.error);
+    $('radius').innerHTML = metric(f.a);
+    const badge = $('confidence');
+    const status = f.k === 0 ? 'Known start' : f.inside ? 'Inside ellipse' : 'Outside ellipse';
+    badge.className = 'chip' + (f.k === 0 ? '' : f.inside ? ' good' : ' bad');
+    badge.innerHTML = (f.k === 0 ? '' : icon(f.inside ? 'check' : 'warn')) + status;
+    badge.title = f.k === 0 ? 'All three positions start at the same known point' :
+      `True position ${f.inside ? 'inside' : 'outside'} the joint 95% ellipse. Normalized squared error: ${num(f.nees, 3)}.`;
+    display.charts(f);
+    if (mode === 'play') {
+      explainModel();
+      detectorText('slipCard', 'slipMessage');
+    }
+    if (mode === 'understand') updateLesson();
+    if (mode === 'math') updateMath();
+    if (mode === 'challenge') updateCase();
+  }
+  function recompute() {
+    run = M.drive(current.config);
+    current.k = Math.min(current.k, run.count);
+    if (mode === 'play') updateKnobs();
+    display.setRun(run);
+    display.move(current.k);
+    instruments();
+    playLabel();
+  }
+  function playLabel() {
+    const atEnd = current.k >= run.count;
+    const label = playing ? 'Pause' : atEnd ? 'Replay' : 'Play';
+    $('toggle').innerHTML = icon(playing ? 'pause' : 'play') + ' ' + label;
+    $('toggle').title = label + ' (space bar)';
+    $('toggle').setAttribute('aria-label', label);
+  }
+  function pause() {
+    if (!playing) return;
+    playing = false;
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = null;
+    display.move(current.k);
+    $('rewind').disabled = current.k === 0;
+    playLabel();
+  }
+  function go(step) {
+    pause();
+    current.k = clamp(Math.round(step), 0, run.count);
+    display.clearProbe();
+    display.move(current.k);
+    instruments();
+    playLabel();
+  }
+  function tick(now) {
+    if (!playing) return;
+    if (now - tickTime < 1000 / 32) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
+    const elapsed = Math.min(200, now - tickTime);
+    tickTime = now;
+    const duration = 16000 / Number($('rate').value);
+    continuousStep = Math.min(run.count, continuousStep + run.count * elapsed / duration);
+    const k = Math.floor(continuousStep);
+    const advance = k !== current.k;
+    if (advance) {
+      current.k = k;
+      instruments();
+    }
+    if (advance || (!reducedMotion.matches && !map)) {
+      display.move(reducedMotion.matches ? k : continuousStep);
+    }
+    if (k === run.count) {
+      pause();
+      return;
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  function togglePlay() {
+    if (playing) {
+      pause();
+      return;
+    }
+    if (current.k >= run.count) go(0);
+    display.clearProbe();
+    continuousStep = current.k;
+    tickTime = performance.now();
+    playing = true;
+    $('rewind').disabled = false;
+    playLabel();
+    raf = requestAnimationFrame(tick);
+  }
+  function switchMode(next) {
+    if (mode === next) return;
+    pause();
+    mode = next;
+    document.querySelector('.workspace').classList.toggle('guided', mode !== 'play');
+    if (mode !== 'math') {
+      source = mode;
+      current = experiments[mode];
+    }
+    all('[data-mode]').forEach(button => {
+      const selected = button.dataset.mode === mode;
+      button.setAttribute('aria-pressed', selected);
+      $(button.dataset.mode + 'Panel').hidden = !selected;
+    });
+    $('place').textContent = source === 'challenge' ? 'Purgatory Dune · 2005' : 'Meridiani Planum';
+    if (mode === 'understand') setupLesson();
+    recompute();
+    if (window.innerWidth <= 950 && window.scrollY > 0) window.scrollTo(0, 0);
+  }
+  all('[data-mode]').forEach(button => button.addEventListener('click', () => switchMode(button.dataset.mode)));
+  function changeConfig(patch) {
+    pause();
+    Object.assign(current.config, patch);
+    recompute();
+  }
+  for (const [id, field] of inputData) {
+    $(id).addEventListener('input', () => changeConfig({ [field]: Number($(id).value) / 100 }));
+  }
+  $('defaults').onclick = () => {
+    pause();
+    current.config = { ...M.defaults };
+    current.k = preview;
+    $('rate').value = '1';
+    recompute();
+  };
+  $('match').onclick = () => changeConfig({ q: current.config.wheelSigma, r: current.config.cameraSigma });
+  $('shuffle').onclick = () => changeConfig({ seed: run.nextSeed });
+  $('noSlip').onclick = () => changeConfig({ slip: 0 });
+  $('stuck').onclick = () => changeConfig({ slip: 1 });
+  $('camera').onchange = () => changeConfig({ camera: $('camera').checked });
+  $('monitor').onchange = () => changeConfig({ check: $('monitor').checked });
+  $('timeline').oninput = () => go(Number($('timeline').value));
+  $('toggle').onclick = togglePlay;
+  $('rewind').onclick = () => go(0);
+  $('forward').onclick = () => go(current.k + 1);
+  $('plot').onpointermove = event => {
+    if (event.pointerType !== 'touch' && !playing) display.hover(event, sample());
+  };
+  $('plot').onpointerleave = () => {
+    display.clearProbe();
+    display.charts(sample());
+  };
+  $('plot').onclick = event => go(display.hit(event));
+  $('viewChange').onclick = () => {
+    map = !map;
+    $('viewChange').innerHTML = map ? icon('terrain') + ' Surface' : icon('map') + ' Map';
+    $('viewChange').setAttribute('aria-pressed', map);
+    display.setMap(map);
+    display.move(current.k);
+  };
+  function expand() {
+    expanded = !expanded;
+    document.body.classList.toggle('expanded', expanded);
+    $('viewer').classList.toggle('big', expanded);
+    $('expand').innerHTML = icon(expanded ? 'collapse' : 'expand');
+    $('expand').title = expanded ? 'Exit enlarged view (Escape)' : 'Enlarge view';
+    $('expand').setAttribute('aria-label', $('expand').title);
+    for (const selector of ['.masthead', '.deck', '.instruments', '.foot']) {
+      document.querySelector(selector).inert = expanded;
+    }
+    requestAnimationFrame(resize);
+  }
+  $('expand').onclick = expand;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  document.addEventListener('keydown', event => {
+    if ($('notes').open || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && expanded) {
+      expand();
+      return;
+    }
+    if (event.target.closest('input,select,textarea,a')) return;
+    if (event.code === 'Space' && !event.target.closest('button')) {
+      event.preventDefault();
+      if (!event.repeat) togglePlay();
+    } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const step = { ArrowLeft: current.k - 1, ArrowRight: current.k + 1, Home: 0, End: run.count };
+      go(step[event.key]);
+    }
+  });
+
+  function setupLesson() {
+    for (let i = 0; i < 3; i++) $('lesson' + i).hidden = lesson !== i;
+    $('guideIndex').textContent = `0${lesson + 1} / 03`;
+    all('#guideProgress i').forEach((node, i) => node.classList.toggle('seen', i <= lesson));
+    $('prevLesson').disabled = lesson === 0;
+    const next = ['Try loose sand', 'Add a check', 'Try the challenge'];
+    $('nextLesson').innerHTML = next[lesson] + ' ' + icon('arrow');
+    $('learnCheck').checked = current.config.check;
+  }
+  function setLesson(index) {
+    pause();
+    if (index === 3) {
+      switchMode('challenge');
+      return;
+    }
+    lesson = index;
+    current.config = { ...M.defaults, slip: lesson ? M.defaults.slip : 0, check: false };
+    if (current.k === 0) current.k = preview;
+    setupLesson();
+    recompute();
+    if (window.innerWidth <= 950) window.scrollTo(0, 0);
+  }
+  function updateLesson() {
+    if (lesson === 1) {
+      const dry = baseLesson.frames[current.k];
+      const sand = slipLesson.frames[current.k];
+      $('compareStep').textContent = `Step ${current.k}`;
+      $('dryError').textContent = metres(dry.error);
+      $('sandError').textContent = metres(sand.error);
+      $('dryRadius').textContent = metres(dry.a);
+      $('sandRadius').textContent = metres(sand.a);
+    } else if (lesson === 2) {
+      const check = checkedLesson.frames[current.k].check;
+      $('learnWheel').textContent = check ? metres(check.wheel) : '0 m';
+      $('learnCamera').textContent = check ? metres(check.cameraTravel) : '0 m';
+      $('learnGap').textContent = check ? metres(check.residual) : '—';
+      $('learnLimit').textContent = check ? metres(check.limit) : '—';
+      detectorText('learnCard', 'learnMessage');
+    }
+  }
+  $('prevLesson').onclick = () => setLesson(lesson - 1);
+  $('nextLesson').onclick = () => setLesson(lesson + 1);
+  $('learnCheck').onchange = () => changeConfig({ check: $('learnCheck').checked });
+  all('[data-why]').forEach(button => {
+    button.onclick = () => {
+      all('[data-why]').forEach(item => item.className = '');
+      const correct = button.dataset.why === 'yes';
+      button.className = correct ? 'correct' : 'wrong';
+      $('whyReply').textContent = correct
+        ? 'Right. The covariance uses the assumed noise, not the disagreement between sensors.'
+        : 'The camera gives a noisy fix, not the truth. Look at what stays the same in both columns.';
+    };
+  });
+
+  function updateMath() {
+    const f = sample();
+    const cfg = current.config;
+    const coord = f[axis];
+    const xAxis = axis === 'x';
+    const camera = xAxis ? f.cameraX : f.cameraY;
+    const fallback = xAxis && !!f.alarm;
+    const Q = (cfg.q * (xAxis ? 1 : M.lateral)) ** 2;
+    const name = { play: 'Play', challenge: 'Challenge', understand: 'Understand' }[source];
+    $('mathStep').textContent = 'Step ' + f.k;
+    $('mathContext').textContent = `${name} · ${num(cfg.slip * 100)}% slip. The two axes update independently.`;
+    $('muPred').textContent = f.k ? exact(coord.prediction) : '—';
+    $('vPred').textContent = f.k ? variance(coord.prior) : '—';
+    $('mathNoise').textContent = `Q: ${variance(Q)}  ·  R: ${variance(cfg.r ** 2)}`;
+    $('fixReading').textContent = camera === null ? 'Off' : exact(camera);
+    $('gainFormula').textContent = !cfg.camera ? 'K (no fix)' : fallback ? 'K (override)' :
+      !cfg.r ? 'K (exact fix)' : 'K = P⁻ / (P⁻ + R)';
+    $('gainReading').textContent = f.k ? coord.gain.toFixed(4) : '—';
+    $('muPost').textContent = exact(coord.mean);
+    $('vPost').textContent = variance(coord.variance);
+    $('correctTitle').textContent = fallback ? '2  Override' : '2  Correct';
+    $('mathUpdate').textContent = !f.k ? 'The origin is known exactly. No correction yet.'
+      : !cfg.camera ? 'No camera fix. Keep the prediction.'
+      : fallback ? 'Slip alert: reject the forward prediction, force gain to 1 and use the camera variance.'
+      : cfg.r === 0 ? 'The filter treats the camera as exact.'
+      : `The camera gets ${num(coord.gain * 100, 1)}% of the weight.`;
+    $('nees').textContent = Number.isFinite(f.nees) ? num(f.nees, 3) : '∞';
+    $('mathVerdict').textContent = f.k === 0 ? 'All positions coincide at the known start.' :
+      `Inside if at most ${M.contour.toFixed(3)}. Model RMS: ${exact(f.predictedRms)}.`;
+    $('mathCheck').textContent = !cfg.camera ? 'No comparison without camera fixes.'
+      : !cfg.check ? `Check off. Trip above ${run.cutoff.toFixed(3)} standard deviations of wheel excess.`
+      : !f.check ? 'A camera fix at the origin anchors the check.'
+      : `Excess ${exact(f.check.residual)}; limit ${exact(f.check.limit)}.` +
+        (f.alarm ? ` Latched at step ${f.alarm}.` : ' No alert.');
+  }
+  for (const key of ['X', 'Y']) {
+    $('use' + key).onclick = () => {
+      axis = key.toLowerCase();
+      $('useX').setAttribute('aria-pressed', axis === 'x');
+      $('useY').setAttribute('aria-pressed', axis === 'y');
+      updateMath();
+    };
+  }
+  function goal(index, done) {
+    const element = $('goal' + index);
+    if (element.classList.contains('done') === done) return;
+    element.classList.toggle('done', done);
+    element.querySelector('.goal-title span').innerHTML = done ? icon('check') : String(index);
+  }
+  function updateCase() {
+    const f = sample();
+    const cfg = current.config;
+    const correct = answer === 'lost';
+    const completed = correct && cfg.camera && !!f.alarm;
+    $('caseCamera').checked = cfg.camera;
+    $('caseCheck').checked = cfg.check;
+    goal(1, correct);
+    goal(2, cfg.camera);
+    goal(3, !!f.alarm);
+    const replies = {
+      '': 'Compare the lost travel to the wheel total.',
+      travel: 'That is the fraction of wheel travel that became motion. What fraction was lost?',
+      half: 'Half slip would have carried the rover 96 m. It managed only 1 m.',
+      lost: 'Correct. It lost 191 of 192 metres to slip. Only 0.52% became progress.'
+    };
+    $('caseReply').textContent = replies[answer];
+    $('caseCameraReply').textContent = cfg.camera
+      ? 'The camera gives a noisy fix after each step.'
+      : 'Without it the filter only sees turning wheels.';
+    $('caseCheckReply').textContent = !cfg.check ? 'Use camera travel to test the wheel reading.'
+      : !cfg.camera ? 'Waiting for a camera. There is no independent comparison yet.'
+      : !f.alarm ? 'No alarm yet. Advance the drive to test for slip.'
+      : `Alert at step ${f.alarm}, after ${metres(run.frames[f.alarm].wheelX)} of turns. Forward wheel data rejected.`;
+    $('caseSummary').classList.toggle('done', completed);
+    const errorText = `Final position error: ${metres(f.error)}.`;
+    const here = current.k === run.count ? 'final' : `step ${current.k}`;
+    $('caseSummary').textContent = completed ? `Solved · ${here} error: ${metres(f.error)}.` :
+      f.alarm && !correct ? 'Slip detected. Identify the lost fraction to finish.' :
+      current.k < run.count ? `Step ${current.k}: ${metres(f.ground)} of actual progress.` : errorText;
+    $('caseJump').innerHTML = icon('next') + (current.k < run.count ? ' Go to end' : f.alarm ? ' First alarm' : ' Replay drive');
+  }
+  function markAnswer() {
+    all('[data-answer]').forEach(item => {
+      const selected = item.dataset.answer === answer;
+      item.setAttribute('aria-pressed', selected);
+      item.className = selected ? answer === 'lost' ? 'correct' : 'wrong' : '';
+    });
+  }
+  all('[data-answer]').forEach(button => {
+    button.onclick = () => {
+      answer = button.dataset.answer;
+      markAnswer();
+      updateCase();
+    };
+  });
+  $('caseCamera').onchange = () => changeConfig({ camera: $('caseCamera').checked });
+  $('caseCheck').onchange = () => changeConfig({ check: $('caseCheck').checked });
+  $('restartCase').onclick = () => {
+    pause();
+    current.config = { ...M.history };
+    current.k = M.longSteps;
+    answer = '';
+    markAnswer();
+    recompute();
+  };
+  $('caseJump').onclick = () => {
+    if (current.k < run.count) go(run.count);
+    else if (sample().alarm) go(sample().alarm);
+    else togglePlay();
+  };
+
+  // Tiny, offline typesetter limited to the notation used in the notebook.
+  // The original TeX is retained in each annotation for source readers.
+  function typeset(node) {
+    const raw = node.textContent.trim().slice(2,-2);
+    const tokens = raw.match(/\\[a-zA-Z]+|\\,|\d+(?:\.\d+)?|[^\s]/g);
+    let pos = 0;
+    function atom() {
+      const t = tokens[pos++];
+      if (t === '{') return row();
+      if (t === '\\frac') return `<mfrac>${atom()}${atom()}</mfrac>`;
+      if (t === '\\sqrt') return `<msqrt>${atom()}</msqrt>`;
+      if (t === '\\quad') return '<mspace width="1.1em"/>';
+      if (t === '\\,') return '<mspace width="0.2em"/>';
+      if (t === '\\ln') return '<mi>ln</mi>';
+      if (/^\d/.test(t)) return `<mn>${t}</mn>`;
+      const greek = { '\\mu':'μ', '\\Delta':'Δ', '\\sigma':'σ', '\\kappa':'κ', '\\alpha':'α', '\\Phi':'Φ' };
+      if (greek[t]) return `<mi>${greek[t]}</mi>`;
+      if (/^[A-Za-z]$/.test(t)) return `<mi>${t}</mi>`;
+      const ops = { '-':'−', '\\le':'≤', "'":'′', '>':'&gt;' };
+      return `<mo>${ops[t] || t}</mo>`;
+    }
+    function row() {
+      let output = '';
+      while (pos < tokens.length && tokens[pos] !== '}') {
+        const base = atom();
+        let sub = '';
+        let sup = '';
+        while (['^','_',"'"].includes(tokens[pos])) {
+          const tag = tokens[pos++];
+          if (tag === '_') sub = atom();
+          else sup = tag === "'" ? '<mo>′</mo>' : atom();
+        }
+        if (sub && sup) output += `<msubsup>${base}${sub}${sup}</msubsup>`;
+        else if (sub) output += `<msub>${base}${sub}</msub>`;
+        else if (sup) output += `<msup>${base}${sup}</msup>`;
+        else output += base;
+      }
+      if (tokens[pos] === '}') pos++;
+      return `<mrow>${output}</mrow>`;
+    }
+    node.innerHTML = `<math display="block"><semantics>${row()}<annotation encoding="application/x-tex"></annotation></semantics></math>`;
+    node.querySelector('annotation').textContent = raw;
+  }
+  all('.formula').forEach(typeset);
+  const dialog = $('notes');
+  function openNotes(section) {
+    pause();
+    for (const button of all('[data-note]')) {
+      const selected = button.dataset.note === section;
+      button.setAttribute('aria-pressed', selected);
+      $('note-' + button.dataset.note).hidden = !selected;
+    }
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector('.notes-body').scrollTop = 0;
+    dialog.querySelector(`[data-note="${section}"]`).focus({ preventScroll: true });
+  }
+  all('[data-notes]').forEach(button => button.onclick = () => openNotes(button.dataset.notes));
+  all('[data-note]').forEach(button => button.onclick = () => openNotes(button.dataset.note));
+  $('closeNotes').onclick = () => dialog.close();
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+  function showTests(rows) {
+    const passed = rows.filter(row => row.pass).length;
+    $('testStatus').textContent = `${passed} / ${rows.length} checks passed`;
+    $('testStatus').className = passed === rows.length ? 'green' : 'red';
+    for (const row of rows) {
+      const block = document.createElement('div');
+      const status = document.createElement('span');
+      status.className = row.pass ? 'green' : 'red';
+      status.textContent = row.pass ? 'PASS' : 'FAIL';
+      const details = document.createElement('p');
+      const title = document.createElement('b');
+      title.textContent = row.name;
+      details.append(title, row.detail);
+      block.append(status, details);
+      $('testRows').append(block);
+    }
+  }
+  $('runTests').onclick = () => {
+    const button = $('runTests');
+    const progress = $('testBar').parentNode;
+    button.disabled = true;
+    $('testStatus').className = '';
+    $('testStatus').textContent = 'Starting…';
+    $('testRows').replaceChildren();
+    $('testBar').style.width = '0%';
+    progress.hidden = false;
+    const checks = RoverTests.suite();
+    function chunk() {
+      try {
+        const deadline = performance.now() + 14;
+        let state;
+        do {
+          state = checks.next();
+        } while (!state.done && performance.now() < deadline);
+        if (!state.done) {
+          const pct = Math.floor(100 * state.value) + '%';
+          $('testBar').style.width = pct;
+          $('testStatus').textContent = 'Testing… ' + pct;
+          setTimeout(chunk, 8);
+          return;
+        }
+        showTests(state.value);
+      } catch (error) {
+        $('testStatus').className = 'red';
+        $('testStatus').textContent = 'Test interrupted: ' + error.message;
+      }
+      button.disabled = false;
+      progress.hidden = true;
+    }
+    setTimeout(chunk, 16);
+  };
+  function resize() {
+    display.resize();
+    if (run) {
+      display.move(current.k);
+      display.charts(sample());
+    }
+  }
+  resize();
+  recompute();
+  let resizeHandle = 0;
+  function scheduleResize() {
+    cancelAnimationFrame(resizeHandle);
+    resizeHandle = requestAnimationFrame(resize);
+  }
+  const observer = new ResizeObserver(scheduleResize);
+  for (const id of ['scene', 'plot', 'ellipse']) observer.observe($(id));
+  window.addEventListener('resize', scheduleResize);
+})();
+</script>
+</body>
+</html>

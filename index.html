@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Break It, Fix It: play with real machines</title>
+<meta name="description" content="Free simulations to play in your browser. Get a rover lost on Mars, flip a drone, and lose control of a satellite. Then fix them.">
+<meta name="theme-color" content="#11152b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ff7a3c'/%3E%3Cpath d='M12 8.5v15l12-7.500z' fill='%2311152b' stroke='%2311152b' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script>
+  // Set light or dark before the page draws, so it never flashes the wrong one.
+  try { document.documentElement.dataset.theme = localStorage.getItem('break-it-theme') === 'light' ? 'light' : 'dark'; }
+  catch (e) { document.documentElement.dataset.theme = 'dark'; }
+</script>
+</head>
+<body>
+
+<header>
+  <div class="title">
+    <h1>Break It, Fix It</h1>
+    <div class="switch" role="group" aria-label="Light or dark">
+      <button type="button" data-set="light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6"/><path d="M12 1.800v2.700M12 19.500v2.700M1.8 12h2.700M19.5 12h2.700M4.8 4.800l1.9 1.900M17.3 17.300l1.9 1.900M4.8 19.200l1.9-1.900M17.3 6.700l1.9-1.9"/></svg>Light</button>
+      <button type="button" data-set="dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.500A9 9 0 0 1 9.5 3.500a9 9 0 1 0 11 11z"/></svg>Dark</button>
+    </div>
+  </div>
+  <p>These machines work perfectly, until you play with them. Pick one and see what goes wrong.</p>
+</header>
+
+<main class="cards">
+  <!-- One <a class="card"> is one simulation. README.md explains how to add another. -->
+
+  <a class="card mars" href="sims/lost-on-mars/index.html">
+    <div class="picture">
+      <img class="world" src="images/mars.webp" alt="" width="1120" height="920">
+      <div class="machine rover">
+        <img src="images/rover.webp" alt="A Mars rover" width="912" height="684">
+        <img class="wheel" src="images/rover-wheel.webp" alt="" style="left:14.47%">
+        <img class="wheel" src="images/rover-wheel.webp" alt="" style="left:44.08%">
+        <img class="wheel" src="images/rover-wheel.webp" alt="" style="left:81.58%">
+      </div>
+    </div>
+    <h2>Lost on Mars</h2>
+    <p>The wheels are spinning. The rover thinks it is moving. Is it?</p>
+    <span class="play">Drive the rover</span>
+  </a>
+
+  <a class="card valley" data-follows-theme href="sims/delayed-controller/index.html">
+    <div class="picture">
+      <img class="world day" src="images/valley.webp" alt="" width="1120" height="920">
+      <img class="world dusk" src="images/valley-dusk.webp" alt="" width="1120" height="920">
+      <div class="machine drone"><img src="images/drone.webp" alt="An orange drone with four rotors" width="1000" height="320"></div>
+    </div>
+    <h2>The Delayed Controller</h2>
+    <p>Slow down the drone’s reactions, then give it a push. Can you make it flip?</p>
+    <span class="play">Push the drone</span>
+  </a>
+
+  <a class="card orbit" href="sims/uncontrollable-satellite/index.html">
+    <div class="picture">
+      <img class="world" src="images/orbit.webp" alt="" width="1120" height="920">
+      <div class="machine satellite"><img src="images/satellite.webp" alt="A satellite with three spinning wheels and two solar panels" width="1100" height="543"></div>
+    </div>
+    <h2>The Uncontrollable Satellite</h2>
+    <p>It turns in space without touching anything. How long can you keep it pointing the right way?</p>
+    <span class="play">Steer the satellite</span>
+  </a>
+</main>
+
+<footer>
+  <p>Free and open source. No account needed. <a id="source" hidden>See the code on GitHub</a></p>
+</footer>
+
+<script>
+// Light or dark: change this page, remember the choice, and pass it to the simulations that have both.
+(() => {
+  const root = document.documentElement, buttons = document.querySelectorAll('.switch button');
+  function show(theme) {
+    root.dataset.theme = theme;
+    document.querySelector('meta[name=theme-color]').content = theme === 'light' ? '#e4ecff' : '#11152b';
+    for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.set === theme);
+    for (const a of document.querySelectorAll('[data-follows-theme]')) a.href = a.getAttribute('href').split('#')[0] + '#theme=' + theme;
+  }
+  for (const b of buttons) b.addEventListener('click', () => {
+    show(b.dataset.set);
+    try { localStorage.setItem('break-it-theme', b.dataset.set); } catch (e) { /* the choice lasts for this visit */ }
+  });
+  show(root.dataset.theme);
+  // Coming back from a simulation: pick up a change made there.
+  addEventListener('pageshow', () => {
+    try { const t = localStorage.getItem('break-it-theme'); if (t === 'light' || t === 'dark') show(t); } catch (e) { /* nothing saved */ }
+  });
+})();
+
+// On GitHub Pages the address says which repo this is, so the link needs no setup.
+(() => {
+  const user = location.hostname.match(/^([\w-]+)\.github\.io$/), repo = location.pathname.split('/')[1];
+  if (!user) return;
+  const a = document.getElementById('source');
+  a.href = `https://github.com/${user[1]}/${repo && !repo.includes('.') ? repo : user[1] + '.github.io'}`;
+  a.hidden = false;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+@font-face { font-family: "Rubik"; src: url("fonts/rubik-latin-wght-normal.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
+
+* { box-sizing: border-box; margin: 0; }
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; --page: #11152b; --text: #fff; --quiet: #c9cff0; --rail: #252b52; }
+html[data-theme="light"] { color-scheme: light; --page: #e4ecff; --text: #171c40; --quiet: #434b78; --rail: #c9d6fa; }
+body { background: var(--page); color: var(--text); font: 400 18px/1.5 "Rubik", "Trebuchet MS", sans-serif; overflow-x: clip; min-height: 100vh; }
+header, .cards, footer { width: min(1260px, 100% - 64px); margin-inline: auto; }
+
+header { padding: 34px 0 44px; }
+h1 { font-size: clamp(46px, 6.4vw, 88px); font-weight: 900; line-height: .95; letter-spacing: -.035em; }
+header p { margin-top: 12px; font-size: 20px; color: var(--quiet); }
+
+.title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 24px; }
+.switch { display: flex; padding: 5px; border-radius: 99px; background: var(--rail); }
+.switch button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px 0 14px; border: 0; border-radius: 99px; background: none; color: var(--quiet); font: inherit; font-size: 17px; font-weight: 600; line-height: 1; cursor: pointer; }
+.switch svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.switch button:hover { color: var(--text); }
+.switch [aria-pressed="true"], .switch [aria-pressed="true"]:hover { background: #ffb63d; color: #171c40; }
+.switch button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 56px 34px; }
+
+/* Each card is its own world: the picture runs down into the card's color. */
+.card {
+  --land: #2b1320; --button: #ffb63d; --words: #ffd9c4;
+  position: relative; display: flex; flex-direction: column; align-items: flex-start;
+  padding: 0 24px 26px; border-radius: 28px; background: var(--land); color: #fff; text-decoration: none;
+}
+.valley { --land: #06283a; --button: #ff7f42; --words: #c4e8ee; }
+html[data-theme="dark"] .valley { --land: #11173c; --words: #dcd3f5; }
+html[data-theme="dark"] .day, html[data-theme="light"] .dusk { display: none; }
+.orbit  { --land: #0a1a48; --button: #5cf0cf; --words: #ccd6ff; }
+
+.picture { position: relative; align-self: stretch; margin: 0 -24px; aspect-ratio: 1 / .74; }
+.world { position: absolute; inset: -.5px; width: calc(100% + 1px); height: calc(100% + 1px); object-fit: cover; border-radius: 28px 28px 0 0; -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
+
+/* The machine is bigger than its picture, so it sticks out of the frame. */
+.machine { position: absolute; filter: drop-shadow(0 16px 14px #0007); }
+.machine img { display: block; width: 100%; height: auto; }
+.rover { width: 77%; left: 11.5%; bottom: 0; }
+.machine .wheel { position: absolute; top: 84.21%; width: 21.05%; translate: -50% -50%; }
+.drone { width: 107%; left: -3.5%; top: 24%; }
+.satellite { width: 112%; left: -6%; top: 8%; }
+
+h2 { font-size: 29px; font-weight: 800; line-height: 1.12; letter-spacing: -.02em; margin-top: 12px; }
+.card p { margin: 10px 0 22px; color: var(--words); }
+.play {
+  margin-top: auto; display: inline-flex; align-items: center; gap: 11px; padding: 13px 24px 13px 20px; border-radius: 99px;
+  background: var(--button); color: #14172b; font-weight: 700; font-size: 19px; line-height: 1.2;
+}
+.play::before { content: ""; border: solid transparent; border-width: 9px 0 9px 15px; border-left-color: currentColor; }
+
+footer { padding: 58px 0 40px; color: var(--quiet); font-size: 16px; }
+footer a { color: inherit; }
+.card:focus-visible, footer a:focus-visible { outline: 4px solid var(--text); outline-offset: 5px; }
+
+/* Pointing at a card makes its machine go wrong, the same way it does in the simulation. */
+@media (prefers-reduced-motion: no-preference) {
+  .play { transition: scale .2s; }
+  .card:is(:hover, :focus-visible) .play { scale: 1.07; }
+  .machine { animation: float 4s ease-in-out infinite; }
+  .rover { animation: none; }
+
+  /* Wheels spin, but the rover only shakes. */
+  .card:is(:hover, :focus-visible) .wheel { animation: turn .55s linear infinite; }
+  .card:is(:hover, :focus-visible) .rover { animation: shake .22s linear infinite; }
+  /* Every swing is bigger than the last, until it flips. */
+  .card:is(:hover, :focus-visible) .drone { animation: flip 3.6s ease-in-out infinite; }
+  /* It starts to turn slowly and cannot stop. */
+  .card:is(:hover, :focus-visible) .satellite { animation: tumble 4s cubic-bezier(.5, 0, .9, .6), turn 1.5s 4s linear infinite; }
+}
+@keyframes float { 50% { translate: 0 -9px; } }
+@keyframes turn { to { rotate: 360deg; } }
+@keyframes shake { 25% { translate: 1.5px -2px; rotate: .5deg; } 75% { translate: -1.5px 1px; rotate: -.5deg; } }
+@keyframes flip {
+  0% { rotate: 0deg; } 10% { rotate: 7deg; } 22% { rotate: -14deg; } 35% { rotate: 25deg; }
+  49% { rotate: -42deg; } 78% { rotate: 180deg; } 88% { rotate: 180deg; } 100% { rotate: 360deg; }
+}
+@keyframes tumble { to { rotate: 360deg; } }
+
+@media (max-width: 760px) {
+  header, .cards, footer { width: calc(100% - 40px); }
+  header { padding: 32px 0 40px; }
+  .drone { width: 106%; left: -3%; }
+  .satellite { width: 108%; left: -4%; }
+}
