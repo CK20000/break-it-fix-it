@@ -1,0 +1,2338 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0. Full terms in Model & tests → Sources.
+     Source and original card artwork: MIT-0. No personal data or external dependencies.
+     Search for signal-engine, signal-tests and signal-display for the three JS layers. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Turn a radio telescope's tuning dial. Discover tones hidden in noise, explore the DFT, and build a signal from rotating arms. An offline signal laboratory.">
+<title>The Invisible Signal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23163544'/%3E%3Cpath d='M8 12L28 29Q7 34 8 12ZM10 34H24L16 27Z' fill='%23ff894e'/%3E%3Ccircle cx='24' cy='15' r='3.2' fill='%238affeb'/%3E%3Cpath d='M22 8Q32 7 32 18' stroke='%238affeb' fill='none' stroke-width='2'/%3E%3C/svg%3E">
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --teal: #047f83;
+  --ink-teal: #096369;
+  --orange: #ff783d;
+  --rust: #bd440e;
+  --danger: #b83329;
+  --green: #13754f;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(382px, min(52vh, 38vw), 536px);
+  --data-height: clamp(214px, min(29vh, 23vw), 292px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background: #f4f6f6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 3px solid #05799b;
+  outline-offset: 4px;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+[hidden] { display: none !important; }
+::selection { background: #b6ece6; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+sub { font-size: .73em; vertical-align: -.23em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: #fff; border-bottom: 1px solid var(--faint); }
+.top-inner { min-height: var(--top-height); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(19px, 1.62vw, 24px); font-weight: 750; letter-spacing: -.043em; line-height: 1.1; white-space: nowrap; }
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: #f0f4f5; }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  letter-spacing: -.015em;
+  font-weight: 590;
+  color: #435b68;
+  min-height: 40px;
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  border-radius: 10px;
+}
+.mode-nav button:hover, .notes-launch:hover, #closeNotes:hover { background: #e5edef; color: #0a4656; }
+.mode-nav [aria-pressed="true"] { color: #fff; background: #163945; box-shadow: 0 2px 4px #11293720; }
+.mode-nav [aria-pressed="true"]:hover { background: #224d5a; color: #fff; }
+.mode-nav button:first-child .icon { width: 1.13em; fill: currentColor; stroke-width: 1.25; }
+.notes-launch { font-size: 14px; font-weight: 610; color: #304d5a; border: 1px solid #d4dfe3; border-radius: 11px; padding: 0 15px; min-height: 41px; }
+.notes-launch .icon { width: 19px; height: 19px; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene { border-radius: var(--radius); min-width: 0; box-shadow: 0 2px 5px #1a354307, 0 1px 1px #1a354305; }
+.panel { background: #fff; border: 1px solid #dfe6e8; padding: var(--pad); }
+h2 { display: flex; align-items: center; gap: .54em; font-weight: 710; font-size: clamp(18px, 1.39vw, 21px); line-height: 1.3; letter-spacing: -.032em; }
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+p { color: var(--muted); line-height: 1.55; font-size: 15px; }
+.panel-title, .field-line, .bar-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scene {
+  grid-area: scene;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #a4d8ed;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.scene-bar { position: absolute; top: 21px; right: 21px; left: 21px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+.station, .transport button { background: #fffefaed; box-shadow: 0 2px 5px #0b314512; }
+.station {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.15;
+  border-radius: 999px;
+  padding: 10px 15px 10px 14px;
+  color: #185540;
+  pointer-events: auto;
+}
+.light { width: 9px; height: 9px; border-radius: 50%; background: #15a775; box-shadow: 0 0 0 3px #18ad7818; }
+.station[data-state="paused"] { color: #284c60; }
+.station[data-state="paused"] .light { background: #557889; box-shadow: none; }
+.transport { display: flex; gap: 9px; pointer-events: auto; }
+.transport button { width: 39px; height: 39px; border-radius: 11px; }
+.transport button:hover:enabled { background: #fff; box-shadow: 0 2px 10px #163b4c22; }
+.transport .icon { width: 20px; height: 20px; stroke-width: 2.3; }
+.telemetry { position: absolute; left: var(--pad); right: var(--pad); bottom: 5%; display: flex; align-items: center; color: #fff; text-shadow: 0 1px 4px #041f2b6b; pointer-events: none; }
+.reading { display: grid; gap: 3px; line-height: 1.14; min-width: 6.15em; }
+.reading + .reading { padding-left: 25px; margin-left: 6px; border-left: 1px solid #e2f7fd65; }
+.reading > span { font-size: 13px; font-weight: 520; color: #e0eff3; }
+.reading strong { font-size: clamp(22px, 1.85vw, 28px); letter-spacing: -.035em; font-weight: 670; }
+.reading small { font-size: .78em; font-weight: 560; margin-left: 2px; }
+.clock { display: flex; gap: 7px; align-items: center; margin-left: auto; align-self: flex-end; padding-bottom: 3px; color: #eef9fc; font-weight: 570; font-size: 15px; }
+/* Main controls */
+.controls { grid-area: controls; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.intro p { margin-top: 11px; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.52; }
+#controlHeading { font-size: clamp(21px, 1.67vw, 25px); }
+#controlHeading .icon { width: 1.06em; height: 1.06em; }
+.field-line label { font-size: 16px; font-weight: 630; letter-spacing: -.014em; }
+.field-line output { font-weight: 700; font-size: clamp(30px, 2.45vw, 37px); color: var(--rust); line-height: 1.16; letter-spacing: -.05em; white-space: nowrap; }
+.field-line output small { font-size: .58em; font-weight: 600; letter-spacing: -.016em; }
+.slider { --thumb: 23px; margin-top: 0; }
+input[type="range"] {
+  display: block;
+  --fill: 0%;
+  --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #dfe7e9 var(--fill) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 36px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  accent-color: var(--orange);
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(4px - var(--thumb) / 2);
+  background: #ff7436;
+  border: 3px solid white;
+  box-shadow: 0 1px 5px #25364240, 0 0 0 1px #1934450d;
+  border-radius: 50%;
+}
+input[type="range"]::-moz-range-thumb { width: calc(var(--thumb) - 6px); height: calc(var(--thumb) - 6px); background: #ff7436; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px #25364240; }
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+.ticks { display: flex; justify-content: space-between; margin-inline: 0; font-size: 13px; color: var(--muted); }
+.ticks span { width: var(--thumb); text-align: center; }
+.ticks span::before { content: ""; display: block; width: 1px; height: 5px; background: #bacbd0; margin: 0 auto 4px; }
+.cta {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: clamp(52px, 6.55vh, 60px);
+  border-radius: 13px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  font-weight: 720;
+  color: #291909;
+  background: var(--orange);
+  box-shadow: inset 0 -2px 0 #ac39092e, 0 3px 6px #cf541015;
+}
+.cta:hover { background: #ff8a51; box-shadow: inset 0 -2px 0 #ac39092e, 0 4px 9px #d8682724; }
+.cta:active { background: #fa692a; box-shadow: inset 0 1px 2px #ac39094a; }
+.action-label { display: inline-flex; gap: 10px; align-items: center; }
+.cta .icon { width: 24px; height: 24px; stroke-width: 2.15; }
+/* Measurement panels */
+.plot { grid-area: plot; display: flex; flex-direction: column; gap: 18px; padding-bottom: 21px; }
+.chart-wrap { position: relative; flex: 1; min-height: 96px; }
+.chart-wrap canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.legend, .legend span { display: flex; align-items: center; }
+.legend { gap: 22px; font-size: 13px; color: #465d6b; font-weight: 530; }
+.legend span { gap: 7px; }
+.actual, .seen { display: inline-block; width: 23px; height: 3px; border-radius: 3px; }
+.actual { background: var(--teal); }
+.seen { background: repeating-linear-gradient(to right, #f3722e 0 6px, transparent 6px 9px); }
+.insights { grid-area: insights; display: flex; }
+.note { color: var(--muted); font-size: 13px; font-weight: 500; }
+.bar-label { font-size: 14px; font-weight: 570; }
+.bar-label > span { color: #5a7180; font-size: 13px; font-weight: 450; }
+.bar-label b { color: var(--ink); font-size: 15px; font-weight: 670; }
+.meter { height: 11px; margin-top: 9px; background: #e5ecee; border-radius: 4px; overflow: hidden; position: relative; }
+.meter::after { content:""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), #ffffffdf calc(5% - 2px) 5%); }
+.meter i { display: block; height: 100%; background: #07868a; transform-origin: left center; transform: scaleX(.52); }
+.meter i.max { background: #ec672c; }
+.insights p { font-size: 14px; line-height: 1.45; }
+.positive { color: var(--green); }
+.negative { color: var(--danger); }
+.verdict { font-size: 13px; background: #eaf1f3; border-radius: 24px; padding: 5px 12px; color: #3b5b66; font-weight: 600; }
+.verdict.positive { color: var(--green); background: #e2f6ee; }
+.verdict.negative { color: var(--danger); background: #ffede9; }
+/* Mode explanations */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pad); margin-top: 23px; }
+.columns > article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+h3 { font-size: 17px; letter-spacing: -.024em; font-weight: 660; line-height: 1.4; }
+article p { margin-top: 8px; }
+.explain h3 { display: flex; align-items: center; gap: 9px; }
+.explain h3 span { flex: 0 0 25px; text-align: center; line-height: 25px; background: #e3f4f3; border-radius: 50%; color: var(--ink-teal); font-size: 14px; }
+/* Model notebook */
+body:has(dialog[open]) { overflow: hidden; }
+dialog { width: min(740px, calc(100% - 32px)); max-width: none; height: min(800px, 89vh); max-height: none; color: var(--ink); border: 0; border-radius: 20px; box-shadow: 0 24px 85px #0018244d; padding: 0; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #09263587; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 27px 10px; }
+.dialog-head h2 { font-size: 23px; }
+#closeNotes { background: #f1f5f6; width: 36px; height: 36px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 26px; padding-inline: 28px; border-bottom: 1px solid var(--faint); }
+.sheet-nav button { min-height: 44px; font-size: 14px; color: #5e737e; border-bottom: 3px solid transparent; }
+.sheet-nav [aria-pressed="true"] { border-color: var(--teal); color: var(--ink-teal); }
+.sheet-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 36px; scrollbar-gutter: stable; }
+.sheet-body:focus-visible { outline: 2px solid #188887; outline-offset: -2px; }
+.sheet-body h3 { margin: 24px 0 10px; font-size: 18px; }
+.sheet-body h3:first-child { margin-top: 0; }
+.sheet-body p, .sheet-body li { font-size: 14.5px; margin-top: 10px; color: #405762; line-height: 1.58; }
+.sheet-body ul, .sheet-body ol { padding-left: 20px; margin-top: 8px; }
+.sheet-body .license { font-size: 12px; color: var(--muted); }
+.sheet-body .quiet { background: #fff3e9; color: #833712; padding: 14px; border-radius: 9px; }
+.formula-list { display: grid; gap: 16px; justify-items: center; overflow-x: auto; padding: 16px; margin: 14px 0; background: #f1f6f7; border-radius: 9px; font-size: 18px; }
+.source-table { margin-top: 18px; overflow-x: auto; }
+table { width: 100%; border-spacing: 0; text-align: left; font-size: 13.5px; }
+td, th { padding: 9px; border-bottom: 1px solid var(--faint); }
+th { font-weight: 630; background: #eef4f4; }
+.test-actions { display: flex; align-items: center; gap: 18px; margin: 18px 0 22px; font-size: 15px; flex-wrap: wrap; }
+.run-tests { border-radius: 10px; background: var(--ink-teal); color: #fff; min-height: 45px; padding: 0 18px; }
+.run-tests:hover { background: #124653; }
+.test-line { display: flex; align-items: start; gap: 9px; padding: 11px 0; border-top: 1px solid var(--faint); font-size: 14.5px; }
+.test-line strong { font-weight: 640; }
+.test-line .icon { margin-top: 2px; stroke-width: 2.6; }
+.test-line p { margin: 3px 0 0; font-size: 13.5px; }
+/* Light or dark switch */
+.tools { display: flex; gap: 8px; }
+.theme-switch { width: 41px; min-height: 41px; border: 1px solid #d4dfe3; border-radius: 11px; color: #304d5a; }
+.theme-switch:hover { background: #e5edef; }
+.theme-switch .icon { width: 20px; height: 20px; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+.night { display: none; }
+@media (max-width: 860px) { .theme-switch { width: 36px; min-height: 36px; } }
+
+/* Chart colors, read by the drawing code */
+:root {
+  --cloud: #fffff8;
+  --chart-text: #536c78; --chart-zero: #b7c8ce; --chart-line: #e1e9ec; --chart-faint: #f0f4f5;
+  --chart-actual: #047f83; --chart-delayed: #e76a2f; --chart-dot: #fff;
+}
+
+/* Dark: the same page at dusk */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f0f5; --muted: #a5b5c2; --faint: #2b3a49;
+  --teal: #3fc9c3; --ink-teal: #74dcd5; --orange: #ff7f47; --rust: #ffa273; --danger: #ff9385; --green: #63dba7;
+  --cloud: #9a7fb5;
+  --chart-text: #a5b5c2; --chart-zero: #5a6e80; --chart-line: #2d3d4c; --chart-faint: #223040;
+  --chart-actual: #3fc9c3; --chart-delayed: #ff8d57; --chart-dot: #18222f;
+  background: #0f1722;
+}
+[data-theme="dark"] ::selection { background: #17605f; }
+[data-theme="dark"] :is(button, input, a, summary):focus-visible { outline-color: #6fd3f2; }
+[data-theme="dark"] :is(.top, .panel, dialog) { background: #18222f; }
+[data-theme="dark"] .panel { border-color: #263442; }
+[data-theme="dark"] .mode-nav { background: #0f1722; }
+[data-theme="dark"] .mode-nav button { color: #b3c3cf; }
+[data-theme="dark"] :is(.notes-launch, .theme-switch) { color: #cfdbe3; border-color: #364859; }
+[data-theme="dark"] :is(.mode-nav button, .notes-launch, .theme-switch):hover { background: #26364a; color: #fff; }
+[data-theme="dark"] #closeNotes:hover { background: #34475c; color: #fff; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"] { background: #d9f3f0; color: #0d2c33; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"]:hover { background: #fff; color: #0d2c33; }
+[data-theme="dark"] #controlHeading .locked, [data-theme="dark"] #closeNotes { background: #243243; color: #cfdbe3; }
+[data-theme="dark"] input[type="range"] { --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #33455a var(--fill) 100%); }
+[data-theme="dark"] input[type="range"]::-webkit-slider-thumb { border-color: #fff3ea; }
+[data-theme="dark"] .ticks span::before { background: #506374; }
+[data-theme="dark"] .meter { background: #2a3a4a; }
+[data-theme="dark"] .meter::after { background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), #18222f calc(5% - 2px) 5%); }
+[data-theme="dark"] .meter i { background: #35b9b4; }
+[data-theme="dark"] .meter i.max { background: #ff7f47; }
+[data-theme="dark"] .verdict { background: #263647; color: #cfdbe3; }
+[data-theme="dark"] .verdict.positive { background: #173c33; color: var(--green); }
+[data-theme="dark"] .verdict.negative { background: #46262a; color: var(--danger); }
+[data-theme="dark"] .explain h3 span { background: #1d4448; }
+[data-theme="dark"] .sheet-nav button { color: #a5b5c2; }
+[data-theme="dark"] .sheet-nav [aria-pressed="true"] { color: var(--ink-teal); }
+[data-theme="dark"] :is(.sheet-body p, .sheet-body li) { color: #bdcad4; }
+[data-theme="dark"] .sheet-body .quiet { background: #3d2a20; color: #ffc9a8; }
+[data-theme="dark"] :is(.formula-list, th) { background: #212e3d; }
+[data-theme="dark"] .run-tests { background: #74dcd5; color: #0d2c33; }
+[data-theme="dark"] .run-tests:hover { background: #a3ece7; }
+[data-theme="dark"] .station, [data-theme="dark"] .transport button { background: #141c33e6; color: #e9f0f5; }
+[data-theme="dark"] .transport button:hover:enabled { background: #2a3558; }
+[data-theme="dark"] .station { color: #8be8c0; }
+[data-theme="dark"] .station[data-state="paused"] { color: #cfdbe3; }
+
+
+/* Station and oscilloscope */
+:root {
+  --pale: #f0f5f6; --edge: #cfdde1; --page: #fff; --violet: #775aba;
+  --hot: #d25014; --tide: #007e84; --yes: #e5f6ef; --under: #fff1e8;
+}
+[data-theme="dark"] {
+  --pale: #212f40; --edge: #3a4e61; --page: #18222f; --violet: #bca3ff;
+  --hot: #ff9567; --tide: #53dbd2; --yes: #173c33; --under: #412d28;
+}
+.sr-only { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; white-space: nowrap; }
+.scene { background: #234266; cursor: default; }
+.scene > svg { display: block; pointer-events: none; position: absolute; }
+.sky { width: 100%; height: 100%; inset: 0; }
+.planet { width: 15%; left: 38.2%; top: 15%; }
+.dish { width: 55%; height: 78%; left: -2.2%; bottom: 12.5%; }
+.scene-bar { z-index: 2; }
+.station, .transport button { pointer-events: auto; }
+.transport button { color: #163747; }
+#statusTag[data-state="mixed"] { background: #d2fff2; color: #044948; }
+.scope {
+  position: absolute; width: 44%; height: 74%; top: 9%; right: 3.85%;
+  pointer-events: none; filter: drop-shadow(0 4px 7px #040d224d);
+}
+.scope canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.telemetry { bottom: 4.4%; right: 5%; }
+.reading strong { min-width: 3em; }
+.scene-key {
+  position: absolute; width: 44%; right: 3.85%; bottom: 6%; display: flex;
+  justify-content: center; align-items: center; gap: 8px; color: #fff;
+  font-size: clamp(13px, 1.07vw, 16px); font-weight: 620;
+  line-height: 1.2; text-shadow: 0 1px 5px #061b2a;
+}
+.scene-key i { width: 11px; height: 11px; background: #ff8346; border-radius: 50%; border: 1.5px solid #fff; }
+[data-theme="dark"] #sky stop:nth-child(1) { stop-color: #080f32; }
+[data-theme="dark"] #sky stop:nth-child(2) { stop-color: #242858; }
+[data-theme="dark"] #sky stop:nth-child(3) { stop-color: #6a56a0; }
+[data-theme="dark"] #sky stop:nth-child(4) { stop-color: #d67894; }
+[data-theme="dark"] #sky stop:nth-child(5) { stop-color: #ff947e; }
+[data-theme="dark"] #mesa stop:first-child { stop-color: #604881; }
+[data-theme="dark"] #mesa stop:last-child { stop-color: #985f97; }
+[data-theme="dark"] #plateau stop:first-child { stop-color: #242b5e; }
+[data-theme="dark"] #plateau stop:last-child { stop-color: #644879; }
+[data-theme="dark"] #foothill stop:first-child { stop-color: #36336b; }
+[data-theme="dark"] .sky [fill="#254461"] { fill: #1e2448; }
+[data-theme="dark"] .sky [fill="#10283f"] { fill: #101631; }
+[data-theme="dark"] .sky [fill="#ffb780"] { fill: #c6788b; }
+[data-theme="dark"] .sky [fill="#bf8b97"] { fill: #a574b0; }
+[data-theme="dark"] .sky [fill="url(#radiance)"], [data-theme="dark"] .dawn { opacity: .15; }
+[data-theme="dark"] #plasma stop:nth-child(1) { stop-color: #fff9d5; }
+[data-theme="dark"] #plasma stop:nth-child(2) { stop-color: #ffb090; }
+[data-theme="dark"] #plasma stop:nth-child(3) { stop-color: #ef7495; }
+[data-theme="dark"] #plasma stop:nth-child(4) { stop-color: #84509e; }
+.waves path { animation: receive 2.1s ease-in-out infinite; }
+.waves path:nth-child(2) { animation-delay: -.28s; }
+.waves path:nth-child(3) { animation-delay: -.56s; }
+@keyframes receive { 0%,100% { opacity: .32; } 48% { opacity: 1; } }
+.rest .waves path { animation-play-state: paused; }
+/* Dial, measurement bar, and lock controls */
+.controls { gap: clamp(11px, 1.45vh, 17px); }
+.intro p { margin-top: 7px; font-size: clamp(14.5px,1.09vw,16px); line-height: 1.45; }
+#challengeBar { padding: 7px 10px 7px 14px; background: var(--pale); border-radius: 12px; display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+#challengeBar div { display: grid; font-size: 13px; line-height: 1.5; color: var(--muted); }
+#challengeBar b { color: var(--ink); font-weight: 680; font-size: 15px; }
+.small-button { padding: 0 12px; border: 1px solid var(--edge); font-size: 14px; min-height: 37px; background: var(--page); border-radius: 9px; }
+.small-button:hover:not(:disabled), .step:hover:not(:disabled) { background: var(--pale); color: var(--ink-teal); border-color: var(--teal); }
+.dial-row { display: flex; align-items: center; justify-content: space-evenly; gap: 12px; }
+.knob {
+  width: min(39%, 136px); flex-shrink: 0; min-width: 90px; max-width: clamp(105px, 14.2vh, 133px);
+  cursor: grab; touch-action: none; border-radius: 50%; user-select: none; -webkit-user-select: none;
+  outline-offset: 1px; -webkit-tap-highlight-color: transparent;
+}
+.knob:focus-visible { outline: 3px solid var(--tide); }
+.knob:active { cursor: grabbing; }
+.knob svg { width: 100%; overflow: visible; display: block; pointer-events: none; }
+.knob #marker { transform-origin: 70px 70px; }
+.knob:hover #rimStroke { stroke: var(--teal); }
+.knob .graduations { stroke: #a1b5bf; }
+[data-theme="dark"] .knob .graduations { stroke: #708697; }
+.knob .lit { stroke: var(--orange); }
+.value-stack { display: grid; justify-items: center; flex: 1; gap: 5px; min-width: 0; }
+.value-stack label { font-size: 14px; font-weight: 580; color: var(--muted); }
+.field-line { width: 100%; max-width: 216px; gap: 4px; }
+.field-line output { font-size: clamp(26px,2.25vw,35px); }
+.value-stack .note { font-size: 12.5px; }
+.step { height: 38px; width: 38px; border: 1px solid var(--edge); color: var(--ink); border-radius: 11px; flex-shrink: 0; background: var(--page); }
+.step .icon { width: 18px; stroke-width: 2.3; }
+.ticks { margin-top: -2px; }
+.bar-label { color: var(--ink); font-size: 15px; }
+.bar-label b { font-size: 17px; color: var(--ink-teal); }
+.bar-label b.high { color: var(--rust); }
+.meter { height: 10px; margin-top: 6px; }
+.meter i { transition-duration: .07s; }
+.cta:disabled { background: var(--yes); color: var(--green); box-shadow: none; opacity: 1; }
+#action .icon { width: 22px; }
+#action.failed { color: var(--danger); background: var(--under); }
+#pause use[href="#i-play"], #runTests use { fill: currentColor; }
+#scanLegend span:first-child { margin-right: 4px; }
+#mix { display: grid; gap: 10px; }
+.arm-row { color: var(--arm); min-height: clamp(51px, 7.1vh, 66px); border: 1px solid var(--edge); justify-content: flex-start; text-align: left; padding: 6px 14px; border-radius: 12px; gap: 13px; }
+.arm-row b { font-size: 18px; letter-spacing: -.025em; }
+.arm-row .check { margin-left: auto; display: grid; place-items: center; color: var(--page); width: 23px; height: 23px; background: var(--arm); border-radius: 50%; }
+.arm-row .check .icon { width: 17px; stroke-width: 3; }
+.arm-row:hover, .arm-row[aria-pressed="false"] { background: var(--pale); }
+.arm-row[aria-pressed="false"] { color: var(--muted); }
+.arm-row[aria-pressed="false"] .check { background: transparent; border: 1px solid var(--muted); }
+.arm-row[aria-pressed="false"] .check .icon { display: none; }
+.sine { width: 38%; height: 31px; }
+.chart-wrap canvas { pointer-events: none; }
+.plot { gap: 13px; }
+.plot .panel-title { flex-wrap: wrap; }
+.legend { color: var(--muted); gap: 15px; }
+.legend span { white-space: nowrap; }
+.seen { background: repeating-linear-gradient(to right, var(--hot) 0 6px, transparent 6px 9px); }
+#inverseToggle { font-size: 13px; border: 1px solid var(--edge); padding: 6px 9px; color: var(--ink-teal); border-radius: 8px; }
+#inverseToggle[aria-pressed="true"] { background: var(--pale); }
+#inverseToggle[aria-pressed="false"] .seen { opacity: 0.25; }
+.insights { flex-direction: column; gap: 14px; justify-content: space-between; }
+#tally { font-size: 14px; }
+#bank { margin: 0; list-style: none; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+#bank li { min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 13px; font-weight: 630; padding: 8px 2px; min-height: 65px; gap: 4px; border: 1.5px dashed var(--edge); border-radius: 12px; color: var(--muted); }
+#bank .stored { color: var(--arm); border: 1px solid var(--edge); background: var(--pale); }
+#bank .sine { width: 80%; height: 24px; }
+#bank li.off .sine { opacity: .3; }
+#bank li.off { color: var(--muted); }
+#bank .icon { width: 22px; height: 22px; opacity: .68; stroke-width: 1.6; }
+#hint { min-height: 2.85em; }
+#hint.positive { font-weight: 570; }
+#hint.negative { color: var(--danger); }
+#hint .icon { width: 16px; }
+.extra h3 { font-size: 17px; letter-spacing: -.02em; line-height: 1.34; }
+.extra p { margin-top: 10px; }
+.extra .columns { margin-top: 19px; }
+.graph-study { display: grid; grid-template-columns: minmax(260px,1fr) minmax(0,1.85fr); gap: 28px; align-items: stretch; }
+.graph-study .chart-wrap { min-height: 172px; }
+.graph-study .legend { justify-content: center; flex-wrap: wrap; gap: 5px 12px; }
+.graph-study .study-chart { display: flex; gap: 10px; flex-direction: column; }
+.choices { display: flex; padding: 4px; border-radius: 11px; background: var(--pale); margin-block: 16px; max-width: 375px; }
+.choices button { flex: 1; padding: 10px 8px; border-radius: 8px; color: var(--muted); font-size: 14px; }
+.choices button[aria-pressed="true"] { background: var(--page); color: var(--ink-teal); box-shadow: 0 1px 4px #0b1a3021; }
+.choices button:hover { color: var(--ink); }
+.ball { height: 9px; width: 9px; display: inline-block; background: var(--ink); border-radius: 50%; }
+.equation { display: flex; flex-wrap: wrap; align-items: center; gap: .2em; margin: 14px 0; color: var(--ink-teal); font: 19px/1.6 Cambria, Georgia, serif; }
+.eq-detail { color: var(--ink-teal); font-size: 14px; font-weight: 570; line-height: 1.65; }
+.eq-detail b { color: var(--ink); }
+.math-tip { border-top: 1px solid var(--faint); margin-top: 18px; padding-top: 14px; font-size: 14px; }
+.math-tip b { color: var(--ink-teal); font-weight: 620; }
+#scopeInfo { font-size: 14px; }
+#logMessage { color: var(--ink-teal); font-size: 14px; font-weight: 590; }
+.sheet-body sup, .extra sup { line-height: 0; }
+.sheet-body .license { line-height: 1.6; }
+.sheet-body a { overflow-wrap: anywhere; }
+.sheet-body h3:target { color: var(--teal); }
+.sheet-body p:not(.quiet) b { color: var(--ink); }
+.formula-list { font-size: 17px; line-height: 1.4; }
+.formula-list span { color: var(--ink); }
+.sheet-body td { vertical-align: top; line-height: 1.48; }
+.sheet-body th { text-align: left; }
+.sheet-body td:first-child { min-width: 9em; }
+.test-line { align-items: center; justify-content: space-between; }
+.test-line strong { flex: 1; }
+.test-line small { color: var(--muted); }
+#testStatus { font-size: 14px; font-weight: 640; }
+#checkList { margin-top: 12px; }
+.math-sum { white-space: nowrap; }
+#notes { overscroll-behavior: contain; }
+#scanLegend span:nth-child(1) i { background: var(--tide); }
+#scanLegend span:nth-child(2) i { background: var(--violet); }
+#scanLegend span:nth-child(3) i { background: var(--hot); }
+
+
+@media (max-height:800px) and (min-width:861px) {
+  :root { --gutter: 18px; --pad: 22px; --gap: 17px; --top-height: 70px; --scene-height: clamp(366px,52.6vh,416px); --data-height: clamp(194px,28.5vh,222px); }
+  .intro p { margin-top: 5px; line-height: 1.4; }
+  .controls { gap: 10px; }
+  .plot { padding-bottom: 17px; gap: 14px; }
+  .insights { gap: 10px; }
+  .ticks { margin-top: -6px; }
+  .knob { max-width: 102px; }
+  .cta { min-height: 48px; }
+}
+@media (max-width:1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0,1.94fr) minmax(340px,1fr); }
+  .columns { gap: 18px; }
+  .columns > article + article { padding-left: 18px; }
+  .scene-bar { inset: 16px 16px auto; }
+  .step { width: 34px; height: 37px; }
+  .reading { min-width: 5em; }
+  .reading + .reading { padding-left: 16px; }
+  .dish { height: 75%; width: 58%; left: -3.7%; bottom: 13%; }
+  .scope, .scene-key { width: 47%; right: 2%; }
+  .planet { left: 39%; top: 22%; width: 14%; }
+  .legend { gap: 11px; }
+  .dial-row { gap: 10px; }
+  .field-line output { font-size: 26px; }
+}
+@media (min-width:861px) and (max-width:1030px) {
+  .notes-launch span { display: none; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .cta { font-size: 16px; }
+  .equation { font-size: 17px; }
+  .extra h3 { font-size: 16px; }
+  #controlHeading { font-size: 20px; }
+  .dish { bottom: 14%; }
+  .transport button { width: 36px; height: 36px; }
+  .scene-key { font-size: 13px; }
+  .reading > span { font-size: 12px; }
+  .plot h2 { font-size: 16px; }
+}
+@media (max-height:705px) and (min-width:861px) {
+  :root { --gutter: 11px; --top-height: 60px; --scene-height: 344px; --data-height: 179px; --gap: 13px; --pad: 16px; }
+  .mode-nav { padding: 4px; }
+  .mode-nav button { min-height: 35px; }
+  .controls, .insights { gap: 8px; }
+  .intro p { font-size: 14px; line-height: 1.36; }
+  .cta { min-height: 44px; }
+  .knob { max-width: 94px; }
+  input[type=range] { height: 31px; }
+  .plot { padding-bottom: 13px; gap: 10px; }
+  .reading strong { font-size: 21px; }
+  #bank li { min-height: 58px; padding: 6px 2px; }
+  .meter { margin-top: 5px; }
+}
+@media (max-width:860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; }
+  .wrap { width: min(94%,720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .notes-launch { min-height: 36px; }
+  .workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: clamp(255px,54vw,385px) auto auto 225px; grid-template-areas: 'scene' 'controls' 'insights' 'plot'; }
+  .scene-bar { inset: 15px 15px auto; }
+  .scope { top: 14%; height: 68%; }
+  .transport button { width: 36px; height: 36px; }
+  .controls { gap: 14px; }
+  .intro p { margin-top: 5px; line-height: 1.42; }
+  .intro h2 { font-size: 20px; }
+  .dial-row { justify-content: center; gap: 34px; }
+  .field-line { max-width: none; }
+  .value-stack { max-width: 245px; }
+  .step { width: 41px; height: 41px; }
+  .field-line output { font-size: 32px; }
+  .knob { max-width: 112px; }
+  .cta { min-height: 50px; }
+  .bar-label { font-size: 14px; }
+  .meter { margin-top: 6px; }
+  .insights { gap: 13px; }
+  #hint { min-height: 0; }
+  .plot { gap: 12px; padding-bottom: 15px; }
+  .columns { grid-template-columns: 1fr; gap: 20px; margin-top: 19px; }
+  .columns > article + article { border: 0; padding: 0; }
+  .graph-study { grid-template-columns: 1fr; gap: 20px; }
+  .equation { margin: 8px 0; }
+  .extra .panel-title { flex-wrap: wrap; gap: 12px; }
+  .reading strong { font-size: 21px; }
+}
+@media (max-width:580px) {
+  :root { --pad: 17px; --gutter: 12px; --gap: 12px; --radius: 16px; }
+  .wrap { width: calc(100% - 24px); }
+  .workspace { grid-template-rows: clamp(234px,63vw,300px) auto auto 215px; }
+  .notes-launch { width: 36px; padding: 0; }
+  .notes-launch span { display: none; }
+  h1 { font-size: 18px; letter-spacing: -.04em; }
+  .top-inner { gap: 10px 6px; padding: 10px 0; }
+  .mode-nav { gap: 0; }
+  .mode-nav .icon { display: none; }
+  .mode-nav button { padding-inline: 4px; font-size: clamp(12px,3.32vw,14px); min-height: 37px; letter-spacing: -.025em; }
+  .scene-bar { inset: 11px 11px auto; }
+  .transport { gap: 7px; }
+  .transport button { width: 34px; height: 34px; border-radius: 9px; }
+  .transport .icon { width: 18px; }
+  .station { padding: 8px 10px; font-size: 11.5px; gap: 7px; }
+  .light { width: 8px; height: 8px; }
+  .scope { top: 48px; height: calc(100% - 90px); width: 46%; right: 2.6%; }
+  .dish { width: 59%; bottom: 44px; height: calc(100% - 82px); left: -4.5%; }
+  .planet { top: 7%; left: 43%; width: 15%; }
+  .telemetry { left: 14px; bottom: 10px; }
+  .scene-key { bottom: 7.6%; font-size: 11.5px; gap: 5px; }
+  .scene-key i { width: 9px; height: 9px; }
+  .reading { gap: 1px; min-width: 4.1em; }
+  .reading + .reading { padding-left: 12px; margin-left: 4px; }
+  .reading > span { font-size: 11px; }
+  .reading strong { font-size: 18px; }
+  #controlHeading { font-size: 19px; }
+  .controls { gap: 11px; }
+  .intro p { font-size: 14px; }
+  .dial-row { gap: 12px; }
+  .knob { max-width: 104px; }
+  .value-stack { gap: 3px; max-width: 230px; }
+  .field-line output { font-size: 27px; }
+  .step { width: 38px; height: 40px; border-radius: 10px; }
+  .ticks { margin-top: -5px; font-size: 12px; }
+  .ticks span::before { margin-bottom: 2px; }
+  .plot h2 { font-size: 16px; }
+  .plot h2 .icon { display: none; }
+  .legend { gap: 9px; font-size: 12px; }
+  .legend span { gap: 4px; }
+  .legend i { width: 15px; }
+  .graph-study .chart-wrap { min-height: 135px; }
+  #bank { gap: 7px; }
+  .insights { gap: 10px; }
+  .dialog-head { padding: 14px 17px 5px; }
+  .sheet-body { padding: 16px; }
+  .sheet-nav { gap: 18px; padding-inline: 18px; }
+  .sheet-nav button { font-size: 13px; }
+  .formula-list { font-size: 15px; padding: 10px 5px; }
+  .source-table { margin-inline: -5px; }
+  td, th { padding: 7px 5px; font-size: 12px; }
+  .sheet-body td:first-child { min-width: 6em; }
+  dialog { width: calc(100% - 16px); height: 94vh; border-radius: 15px; }
+  .choices button { font-size: 13px; padding-inline: 4px; }
+  .test-line { font-size: 13px; }
+}
+@media (max-width:370px) {
+  :root { --pad: 14px; }
+  .wrap { width: calc(100% - 18px); }
+  h1 { font-size: 16px; gap: 6px; }
+  .mode-nav button { font-size: 11.5px; padding: 0 3px; }
+  .knob { min-width: 76px; max-width: 86px; }
+  .step { width: 32px; height: 38px; }
+  .field-line output { font-size: 23px; }
+  .value-stack label { font-size: 13px; }
+  .reading + .reading { padding-left: 10px; }
+  .reading { min-width: 3.9em; }
+  .reading strong { font-size: 16px; }
+  .legend { gap: 8px; }
+  .formula-list { font-size: 14px; justify-items: start; }
+  .sheet-nav { gap: 12px; }
+  .small-button { font-size: 13px; }
+  #bank li { font-size: 12px; }
+}
+@media (max-width:580px) and (max-height:720px) {
+  :root { --gutter: 9px; --pad: 14px; --gap: 9px; }
+  .workspace { grid-template-rows: clamp(195px,55vw,238px) auto auto 200px; }
+  .controls { gap: 8px; }
+  .knob { max-width: 89px; }
+  .top-inner { gap: 7px 6px; padding-block: 7px; }
+  .cta { min-height: 45px; }
+  .dial-row { gap: 11px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  button, .meter i { transition: none; }
+  .waves path { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3.5v17l14-8.5Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.6"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1-.2 6M4 3v6h6"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M8.8 16.5c0-3-3.5-3.6-3.5-8a6.7 6.7 0 0 1 13.4 0c0 4.4-3.5 5-3.5 8ZM10 20h4m-2-4v-5m-2-1 2 2 2-2"/></symbol>
+    <symbol id="i-math" viewBox="0 0 24 24"><path d="M18 7V4H5l8 8-8 8h13v-3"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6 3.5h12v4.4C18 17.3 6 17.3 6 8ZM6 5H2v2.2a5 5 0 0 0 5.1 5M18 5h4v2.2a5 5 0 0 1-5.1 5M12 15v5m-4 1h8"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14a9 9 0 0 1-10.8-11A9 9 0 1 0 20.5 14Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h2l3-6 3 13 4-16 3 12 2-6 1 3h2"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8M21 6v12"/></symbol>
+    <symbol id="i-empty" viewBox="0 0 24 24"><path d="M2 12h3.5m5 0h3m5 0H22" stroke-width="2.6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><circle cx="7" cy="16" r="5"/><circle cx="17" cy="8" r="4.5"/><path d="M7 16 17 8m0 0-2.2-3.6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h18M11 4l-8 8 8 8"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M6 16l4-5 3 2 6-8"/></symbol>
+    <symbol id="i-points" viewBox="0 0 24 24"><path d="M3 18V6m6 12v-6m6 6v-3m6 3V9"/><circle cx="3" cy="5" r="1.5"/><circle cx="9" cy="11" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="21" cy="8" r="1.5"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#153540"/>
+        <path d="M8 12L28 29Q7 34 8 12ZM10 34H24L16 27Z" fill="#ff894e"/>
+        <path d="M16 22L24 15M22 8Q32 7 32 18" stroke="#8affeb" fill="none" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="24" cy="15" r="3.2" fill="#8affeb"/>
+      </svg>
+      The Invisible Signal
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>This simulation needs JavaScript enabled in a modern browser. No network connection is needed.</noscript>
+
+<main class="wrap">
+  <div class="workspace">
+    <section id="scene" class="scene" aria-label="A radio telescope and winding display">
+      <svg class="sky" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540"
+           aria-hidden="true" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#163367"/><stop offset=".29" stop-color="#397eb0"/>
+      <stop offset=".51" stop-color="#89cbc9"/><stop offset=".64" stop-color="#ffdc9d"/>
+      <stop offset=".79" stop-color="#fa8c70"/>
+    </linearGradient>
+    <radialGradient id="radiance"><stop stop-color="#fff9cc" stop-opacity=".94"/><stop offset=".47" stop-color="#ffdf88" stop-opacity=".44"/><stop offset="1" stop-color="#ffb699" stop-opacity="0"/></radialGradient>
+    <linearGradient id="wisps" x2="1" y2=".25"><stop stop-color="#dbfeff" stop-opacity="0"/><stop offset=".52" stop-color="#d1ffff" stop-opacity=".19"/><stop offset="1" stop-color="#d1ffff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="mesa" x2="0" y2="1"><stop stop-color="#965b73"/><stop offset="1" stop-color="#fda071"/></linearGradient>
+    <linearGradient id="plateau" x2="0" y2="1"><stop stop-color="#39416a"/><stop offset=".95" stop-color="#b37687"/></linearGradient>
+    <linearGradient id="sand" x2=".08" y2="1"><stop stop-color="#4d6080"/><stop offset=".14" stop-color="#264b69"/><stop offset=".64" stop-color="#173a55"/><stop offset="1" stop-color="#0d243b"/></linearGradient>
+    <linearGradient id="foothill" x2=".2" y2="1"><stop stop-color="#22617a"/><stop offset=".9" stop-color="#152c49"/></linearGradient>
+    <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#0b1729" stop-opacity="0"/><stop offset="1" stop-color="#091d33" stop-opacity=".92"/></linearGradient>
+    <path id="glint" d="M-7 0Q-.9 -.6 0 -9Q.9 -.6 7 0Q.8 .9 0 9Q-.8 1 -7 0"/>
+    <g id="littleDish">
+      <path d="M-11 0l6-23h3L8 0zM-16 0v-5h31v5z"/>
+      <g transform="translate(0 -31) rotate(30)">
+        <path d="M-26 0q27 28 52 0C18 -6 -12 -6 -26 0z"/>
+        <path d="M-18 0L0 -17L18 0M0 -21V0" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M-3 -23h6v7h-6z"/>
+      </g>
+    </g>
+    <g id="yucca">
+      <path d="M-2 0Q-2-10-12-21Q-3-15 0-7L-5-26L2-11L6-35L5-12L16-26L7-8L19-17L6 0Z"/>
+    </g>
+  </defs>
+  <rect width="1000" height="540" fill="url(#sky)"/>
+  <path d="M-5 188Q213 171 705 -20L849 -10Q266 199 -5 231Z" fill="url(#wisps)"/>
+  <path d="M-5 121Q242 106 519 -5H620Q237 142 -5 153Z" fill="url(#wisps)" opacity=".55"/>
+  <path d="M0 284Q272 258 935 23L1000 0Q365 274 0 293Z" fill="url(#wisps)"/>
+  <g fill="#f4fdff">
+    <circle cx="473" cy="176" r="0.52" opacity="0.41"/><circle cx="487" cy="29" r="1.17" opacity="0.59"/><circle cx="436" cy="7" r="0.73" opacity="0.51"/><circle cx="912" cy="109" r="1.17" opacity="0.72"/><circle cx="730" cy="218" r="1.17" opacity="0.37"/><circle cx="300" cy="108" r="0.52" opacity="0.61"/>
+    <circle cx="782" cy="53" r="0.88" opacity="0.42"/><circle cx="964" cy="75" r="0.52" opacity="0.56"/><circle cx="679" cy="205" r="0.52" opacity="0.47"/><circle cx="381" cy="139" r="0.52" opacity="0.45"/><circle cx="682" cy="174" r="0.98" opacity="0.64"/><circle cx="824" cy="10" r="0.98" opacity="0.71"/>
+    <circle cx="10" cy="174" r="0.52" opacity="0.54"/><circle cx="316" cy="51" r="1.17" opacity="0.79"/><circle cx="918" cy="71" r="1.17" opacity="0.54"/><circle cx="590" cy="133" r="0.88" opacity="0.62"/><circle cx="662" cy="28" r="1.45" opacity="0.66"/><circle cx="707" cy="35" r="0.88" opacity="0.45"/>
+    <circle cx="138" cy="192" r="0.52" opacity="0.5"/><circle cx="883" cy="15" r="0.73" opacity="0.62"/><circle cx="671" cy="259" r="0.52" opacity="0.24"/><circle cx="196" cy="172" r="0.98" opacity="0.5"/><circle cx="247" cy="88" r="0.73" opacity="0.74"/><circle cx="955" cy="85" r="0.98" opacity="0.55"/>
+    <circle cx="418" cy="89" r="1.17" opacity="0.77"/><circle cx="453" cy="140" r="1.17" opacity="0.34"/><circle cx="898" cy="198" r="1.17" opacity="0.3"/><circle cx="667" cy="173" r="0.73" opacity="0.52"/><circle cx="461" cy="8" r="0.52" opacity="0.43"/><circle cx="798" cy="53" r="0.52" opacity="0.42"/>
+    <circle cx="520" cy="114" r="0.52" opacity="0.48"/><circle cx="463" cy="75" r="1.17" opacity="0.89"/><circle cx="743" cy="45" r="1.17" opacity="0.63"/><circle cx="720" cy="159" r="1.17" opacity="0.51"/><circle cx="763" cy="87" r="0.88" opacity="0.41"/><circle cx="552" cy="191" r="1.17" opacity="0.47"/>
+    <circle cx="822" cy="103" r="1.45" opacity="0.36"/><circle cx="698" cy="133" r="0.73" opacity="0.71"/><circle cx="72" cy="171" r="0.88" opacity="0.56"/><circle cx="324" cy="249" r="0.98" opacity="0.25"/><circle cx="823" cy="205" r="1.17" opacity="0.45"/><circle cx="67" cy="285" r="0.52" opacity="0.08"/>
+    <circle cx="393" cy="121" r="1.45" opacity="0.58"/><circle cx="345" cy="54" r="0.98" opacity="0.84"/><circle cx="395" cy="197" r="1.17" opacity="0.49"/><circle cx="593" cy="51" r="0.88" opacity="0.79"/><circle cx="939" cy="66" r="1.45" opacity="0.56"/><circle cx="177" cy="60" r="1.45" opacity="0.89"/>
+    <circle cx="28" cy="78" r="0.98" opacity="0.77"/><circle cx="519" cy="175" r="0.52" opacity="0.33"/><circle cx="659" cy="125" r="1.45" opacity="0.51"/><circle cx="791" cy="101" r="0.73" opacity="0.57"/><circle cx="225" cy="174" r="0.73" opacity="0.56"/><circle cx="743" cy="61" r="1.45" opacity="0.87"/>
+    <circle cx="393" cy="18" r="1.45" opacity="0.5"/><circle cx="231" cy="10" r="1.45" opacity="0.41"/><circle cx="955" cy="281" r="0.52" opacity="0.19"/><circle cx="422" cy="246" r="0.52" opacity="0.36"/><circle cx="563" cy="126" r="1.45" opacity="0.55"/><circle cx="789" cy="139" r="0.98" opacity="0.63"/>
+    <circle cx="551" cy="71" r="0.88" opacity="0.84"/><circle cx="378" cy="229" r="0.73" opacity="0.32"/><circle cx="882" cy="160" r="1.17" opacity="0.42"/><circle cx="671" cy="163" r="0.88" opacity="0.61"/><circle cx="894" cy="129" r="1.17" opacity="0.48"/><circle cx="210" cy="69" r="0.73" opacity="0.86"/>
+    <circle cx="338" cy="170" r="0.98" opacity="0.47"/><circle cx="702" cy="228" r="1.45" opacity="0.27"/><circle cx="469" cy="45" r="0.52" opacity="0.49"/><circle cx="958" cy="201" r="1.17" opacity="0.46"/><circle cx="485" cy="216" r="0.73" opacity="0.29"/><circle cx="494" cy="221" r="0.98" opacity="0.47"/>
+    <circle cx="371" cy="172" r="0.52" opacity="0.44"/><circle cx="786" cy="158" r="0.98" opacity="0.64"/><circle cx="144" cy="129" r="0.52" opacity="0.47"/><circle cx="319" cy="24" r="0.98" opacity="0.46"/><circle cx="21" cy="157" r="0.52" opacity="0.5"/><circle cx="394" cy="51" r="0.73" opacity="0.73"/>
+    <circle cx="731" cy="58" r="0.52" opacity="0.79"/><circle cx="530" cy="78" r="1.17" opacity="0.51"/><circle cx="276" cy="95" r="0.88" opacity="0.59"/><circle cx="908" cy="209" r="0.88" opacity="0.43"/><circle cx="796" cy="202" r="0.98" opacity="0.24"/><circle cx="99" cy="114" r="1.17" opacity="0.72"/>
+    <circle cx="645" cy="121" r="0.88" opacity="0.62"/><circle cx="889" cy="21" r="1.17" opacity="0.53"/><circle cx="553" cy="63" r="0.98" opacity="0.81"/><circle cx="586" cy="197" r="0.52" opacity="0.53"/><circle cx="720" cy="31" r="1.17" opacity="0.69"/><circle cx="186" cy="79" r="0.98" opacity="0.69"/>
+    <circle cx="294" cy="259" r="0.88" opacity="0.16"/><circle cx="896" cy="95" r="0.73" opacity="0.39"/><circle cx="168" cy="102" r="1.17" opacity="0.71"/><circle cx="789" cy="237" r="0.98" opacity="0.22"/><circle cx="598" cy="221" r="1.45" opacity="0.48"/><circle cx="76" cy="68" r="0.98" opacity="0.68"/>
+    <circle cx="360" cy="156" r="1.45" opacity="0.54"/><circle cx="476" cy="160" r="0.52" opacity="0.33"/><circle cx="537" cy="176" r="0.52" opacity="0.57"/><circle cx="517" cy="123" r="1.45" opacity="0.73"/><circle cx="305" cy="130" r="0.88" opacity="0.53"/><circle cx="465" cy="72" r="0.88" opacity="0.67"/>
+    <circle cx="195" cy="173" r="0.98" opacity="0.6"/><circle cx="485" cy="268" r="0.98" opacity="0.23"/><circle cx="500" cy="82" r="0.98" opacity="0.6"/><circle cx="727" cy="167" r="0.98" opacity="0.61"/><circle cx="812" cy="110" r="1.45" opacity="0.61"/><circle cx="162" cy="266" r="1.45" opacity="0.12"/>
+    <circle cx="670" cy="188" r="0.73" opacity="0.5"/><circle cx="994" cy="237" r="0.98" opacity="0.23"/><circle cx="441" cy="29" r="1.17" opacity="0.67"/><circle cx="614" cy="178" r="0.98" opacity="0.31"/><circle cx="985" cy="70" r="0.98" opacity="0.7"/><circle cx="615" cy="232" r="0.73" opacity="0.26"/>
+    <circle cx="134" cy="79" r="1.45" opacity="0.72"/><circle cx="604" cy="13" r="0.88" opacity="0.66"/><circle cx="61" cy="151" r="0.98" opacity="0.67"/><circle cx="730" cy="246" r="0.52" opacity="0.31"/><circle cx="97" cy="12" r="0.73" opacity="0.9"/><circle cx="19" cy="46" r="0.88" opacity="0.84"/>
+    <circle cx="380" cy="238" r="0.88" opacity="0.3"/><circle cx="461" cy="220" r="0.73" opacity="0.45"/><circle cx="120" cy="30" r="0.98" opacity="0.82"/><circle cx="299" cy="153" r="0.52" opacity="0.37"/><circle cx="796" cy="289" r="0.52" opacity="0.12"/><circle cx="649" cy="57" r="0.52" opacity="0.69"/>
+    <circle cx="379" cy="124" r="1.45" opacity="0.44"/><circle cx="744" cy="100" r="0.52" opacity="0.76"/><circle cx="730" cy="90" r="0.73" opacity="0.79"/><circle cx="647" cy="37" r="0.88" opacity="0.48"/><circle cx="429" cy="14" r="0.88" opacity="0.6"/><circle cx="967" cy="157" r="0.52" opacity="0.58"/>
+    <circle cx="508" cy="130" r="0.88" opacity="0.51"/><circle cx="239" cy="219" r="0.98" opacity="0.49"/><circle cx="655" cy="19" r="1.45" opacity="0.43"/><circle cx="337" cy="268" r="1.17" opacity="0.13"/><circle cx="215" cy="126" r="1.45" opacity="0.65"/><circle cx="747" cy="36" r="1.45" opacity="0.63"/>
+    <circle cx="163" cy="211" r="0.73" opacity="0.35"/><circle cx="719" cy="174" r="0.52" opacity="0.36"/><circle cx="841" cy="107" r="0.88" opacity="0.55"/><circle cx="499" cy="184" r="0.98" opacity="0.38"/><circle cx="702" cy="271" r="0.88" opacity="0.18"/><circle cx="942" cy="194" r="0.52" opacity="0.36"/>
+    <circle cx="615" cy="190" r="0.88" opacity="0.46"/><circle cx="841" cy="206" r="1.45" opacity="0.5"/><circle cx="387" cy="236" r="0.52" opacity="0.36"/><circle cx="876" cy="3" r="0.73" opacity="0.78"/><circle cx="637" cy="118" r="1.45" opacity="0.38"/><circle cx="243" cy="270" r="0.73" opacity="0.22"/>
+    <circle cx="928" cy="75" r="0.88" opacity="0.68"/><circle cx="332" cy="155" r="0.52" opacity="0.68"/><circle cx="465" cy="273" r="0.88" opacity="0.16"/><circle cx="120" cy="59" r="0.73" opacity="0.54"/><circle cx="178" cy="269" r="1.45" opacity="0.23"/><circle cx="385" cy="242" r="1.45" opacity="0.31"/>
+    <circle cx="670" cy="29" r="0.52" opacity="0.59"/><circle cx="980" cy="276" r="1.45" opacity="0.11"/><circle cx="388" cy="255" r="0.73" opacity="0.28"/><circle cx="961" cy="131" r="0.73" opacity="0.73"/><circle cx="911" cy="44" r="0.98" opacity="0.84"/><circle cx="940" cy="183" r="0.52" opacity="0.47"/>
+    <circle cx="753" cy="190" r="0.88" opacity="0.53"/><circle cx="562" cy="65" r="0.73" opacity="0.76"/><circle cx="401" cy="33" r="1.17" opacity="0.48"/><circle cx="107" cy="112" r="0.52" opacity="0.68"/><circle cx="812" cy="153" r="0.98" opacity="0.7"/><circle cx="479" cy="169" r="0.52" opacity="0.41"/>
+    <circle cx="82" cy="79" r="0.88" opacity="0.64"/><circle cx="484" cy="99" r="0.88" opacity="0.48"/><circle cx="516" cy="54" r="0.73" opacity="0.89"/><circle cx="827" cy="133" r="0.52" opacity="0.55"/><circle cx="222" cy="32" r="0.73" opacity="0.5"/><circle cx="948" cy="85" r="0.98" opacity="0.56"/>
+    <circle cx="189" cy="14" r="1.45" opacity="0.88"/><circle cx="785" cy="84" r="1.17" opacity="0.77"/><circle cx="430" cy="111" r="1.45" opacity="0.69"/><circle cx="52" cy="155" r="1.45" opacity="0.7"/><circle cx="826" cy="146" r="1.17" opacity="0.4"/><circle cx="381" cy="213" r="0.73" opacity="0.42"/>
+    <circle cx="812" cy="122" r="0.73" opacity="0.73"/><circle cx="631" cy="96" r="1.45" opacity="0.48"/><circle cx="96" cy="203" r="0.88" opacity="0.3"/><circle cx="885" cy="20" r="1.45" opacity="0.87"/><circle cx="129" cy="236" r="1.17" opacity="0.31"/><circle cx="151" cy="283" r="0.73" opacity="0.08"/>
+    <circle cx="940" cy="139" r="0.52" opacity="0.54"/><circle cx="578" cy="244" r="0.52" opacity="0.21"/><circle cx="142" cy="164" r="0.88" opacity="0.32"/><circle cx="735" cy="154" r="0.73" opacity="0.45"/><circle cx="266" cy="261" r="0.52" opacity="0.17"/><circle cx="404" cy="61" r="0.52" opacity="0.88"/>
+    <circle cx="698" cy="15" r="0.52" opacity="0.9"/><circle cx="468" cy="285" r="1.45" opacity="0.09"/><circle cx="497" cy="142" r="0.73" opacity="0.6"/><circle cx="45" cy="272" r="0.88" opacity="0.13"/><circle cx="357" cy="210" r="1.45" opacity="0.3"/><circle cx="265" cy="229" r="0.52" opacity="0.29"/>
+    <circle cx="929" cy="212" r="0.98" opacity="0.44"/><circle cx="641" cy="164" r="1.45" opacity="0.36"/><circle cx="230" cy="148" r="1.45" opacity="0.57"/><circle cx="292" cy="157" r="0.73" opacity="0.54"/><circle cx="486" cy="155" r="0.88" opacity="0.34"/><circle cx="795" cy="174" r="1.17" opacity="0.46"/>
+    <circle cx="662" cy="4" r="1.45" opacity="0.8"/><circle cx="291" cy="247" r="0.88" opacity="0.23"/><circle cx="419" cy="102" r="0.52" opacity="0.5"/><circle cx="520" cy="126" r="0.52" opacity="0.71"/><circle cx="954" cy="134" r="0.73" opacity="0.67"/><circle cx="782" cy="227" r="0.88" opacity="0.27"/>
+    <circle cx="394" cy="139" r="0.52" opacity="0.62"/><circle cx="554" cy="192" r="0.52" opacity="0.47"/><circle cx="523" cy="164" r="0.88" opacity="0.44"/><circle cx="74" cy="121" r="0.88" opacity="0.37"/><circle cx="976" cy="200" r="0.88" opacity="0.51"/><circle cx="154" cy="19" r="1.17" opacity="0.49"/>
+    <circle cx="95" cy="136" r="1.17" opacity="0.68"/><circle cx="124" cy="267" r="1.17" opacity="0.15"/><circle cx="785" cy="87" r="0.52" opacity="0.71"/><circle cx="156" cy="21" r="0.88" opacity="0.41"/>
+    <use href="#glint" transform="translate(42 145) scale(0.83)"/><use href="#glint" transform="translate(206 54) scale(0.5)"/><use href="#glint" transform="translate(342 138) scale(0.5)"/><use href="#glint" transform="translate(540 46) scale(1.1)"/><use href="#glint" transform="translate(64 88) scale(0.56)"/><use href="#glint" transform="translate(456 184) scale(0.84)"/><use href="#glint" transform="translate(968 139) scale(1.2)"/><use href="#glint" transform="translate(886 67) scale(0.7)"/><use href="#glint" transform="translate(555 223) scale(0.55)"/><use href="#glint" transform="translate(813 201) scale(0.72)"/><use href="#glint" transform="translate(323 28) scale(0.92)"/><use href="#glint" transform="translate(694 23) scale(0.65)"/>
+  </g>
+  <g opacity=".85" fill="#caffff"><path d="M592 43L503 99L510 92Z"/><path d="M137 116l-57 38 6-6Z"/></g>
+  <ellipse cx="395" cy="322" rx="380" ry="148" fill="url(#radiance)"/>
+  <g fill="#fff7d7" opacity=".6" class="dawn">
+    <path d="M0 210h72l65 4-41 2H0ZM0 253h126l79 3-82 6H0Z"/>
+    <path d="M405 259h44l17-4 42 2 22 3 46 2-54 2H376ZM424 273h100l-69 3Z"/>
+    <path d="M790 239l59-5 71 1 21-6h59v15Z"/>
+    <path d="M152 283l128-3 50 4-116 3Z"/>
+  </g>
+  <path d="M0 316l71-27 20 6 53-31 20 1 28-15 40 33 44-3 51 29 57-15 34 5 51-17 39 18 22-2 23-16 20-3 25-23 15 2 60 42 44-15 62-46 53 29 32-4 48 22 29 1 68-32 40 24v128H0Z" fill="#bf8b97" opacity=".56"/>
+  <path fill="url(#mesa)" d="M0 296l32 1 13 4 3 20 34-9 17-40 40 5 9 18 32 13 66-3 49 28 64-6 25-15 8-26 8-8 2-12 12-1 6 36 10 13 22 4 7 1 8-23 14-3 7 29 18 9 55-18 14-29 21-4 67 14 70-28 39 31 48-36 44-10 44 25 28 8 23 35 19 10 11-28 57-13 6 138H0Z"/>
+  <g fill="#ffa675" opacity=".9"><path d="M399 279l3-13 12-1-5 8-1 17-7 3-13 29-20 5 21-22 5-19ZM412 295l2 19-10 3ZM467 298l14-5-6 6-3 14-10 9Z"/><path d="M99 272l12 1-4 18-18 21-7 1z"/></g>
+  <path fill="url(#plateau)" d="M0 233l50 2 14 8 3 36 5 12 4 16 28 23 32-1 54-15 39 2 47 35 42 2 12-9 47 5 23-12 14 2 36-6 28 15 41 6 22-22 25-9 9-21 28 2 11-32 30-3 37 27 39-20 13-38 24 16 50 28 99 52 41-16 7-26 12-10 7-44 34-8 8-16 30-5v219H0Z"/>
+  <g fill="#f99776" opacity=".85"><path d="M21 234l29 1 14 8 3 36 5 12 4 16 28 23-24-11-12-10-5-21-6-5-1-36ZM46 248l4 27-6 9z"/><path d="M1000 209l-30 5-8 16-34 8-7 44-12 10-7 26 19-12 10-23 10-35 9-2 3 8 6-14 9-3 16-15Z"/></g>
+  <g fill="#403557" opacity=".55"><path d="M0 242l12 8 7 30 8 15 9 23 24 20H0ZM27 245l10 9 2 37-8-13Z"/><path d="M976 242l-5 50-28 43 57-10v-73Z"/></g>
+  <path fill="url(#foothill)" d="M0 317l27 12 67 11 26 31 50-5 86-9 86 9 64-2 15-9 35-1 47 8 42 5 54-25 45-8 46 21 96 9 128-24 40-3 46-21v152H0Z"/>
+  <path d="M0 317l37 13 58 10 25 31-35-21-36-2ZM372 365l35-3 13-8h39l55 8-76-5-26 11ZM906 343l45-7 51-22v7l-45 19Z" fill="#ffb780"/>
+  <g fill="#1f445c" color="#1f445c">
+    <use href="#littleDish" transform="translate(429 355) scale(.65)"/>
+    <use href="#littleDish" transform="translate(469 358) scale(.46)"/>
+    <path d="M492 361v-9h6v-15h1v15h8v10ZM408 357v-6h10v6Z"/>
+  </g>
+  <path fill="#ffbf7f" d="M411 354h4v1h-4zm84 0h7v1h-7z"/>
+  <path d="M0 343l66 16 42 17 34 2 78 18 160-13 78-9 45 4 67-8 70-11 72 9 87 14 104-14 42-18 55-9v159H0Z" fill="#254461"/>
+  <path d="M0 343l66 16 42 17 34 2 29 12-72-9-55-23Z" fill="#ec9872"/>
+  <path d="M0 380l83 12 32-4 49 6 58-2 82 4 116-9 87 12 45-9 105 11 47 10 85-21 64 2 87-11 60-27v190H0Z" fill="url(#sand)"/>
+  <g fill="#8f96a1" opacity=".48"><path d="M341 409l129-7-12 5-79 1-32 5zM44 406l72 5-41 2ZM392 432l208-10-84 7zM113 460l62-7 120 1zM755 416l154-12-55 9z"/></g>
+  <path fill="#131f39" opacity=".82" d="M12 470l39-13 60-9 110 2 128-14 40-4 54-1-25 9-69 8-132 29Z"/>
+  <path fill="#10283f" d="M0 399l14 4 14 13 20 3 18 18 45 8 36 11 102 15 92-4 71-11 39-5 41-12 41-2 64-3 92 12 128-5 65-2 40-19 47-4 12-28 19-9v161H0Z"/>
+  <g fill="#10283f">
+    <use href="#yucca" transform="translate(52 433) scale(1.3)"/>
+    <use href="#yucca" transform="translate(454 454) scale(.85)"/>
+    <use href="#yucca" transform="translate(476 453) scale(.58)"/>
+    <use href="#yucca" transform="translate(928 424) scale(1.3)"/>
+    <path d="M387 448l17-9 10 8ZM899 419l11-17 10-4 10 19ZM475 445l9-13 25-7 9 20Z"/>
+  </g>
+  <path fill="#a07f8d" d="M0 399l14 4 14 13 20 3 18 18-23-13-21-4ZM476 445l8-13 25-7-22 10ZM898 419l12-17 10-4-8 6Z"/>
+  <path fill="url(#shade)" d="M0 403h1000v140H0Z"/>
+      </svg>
+      <svg class="planet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 162 112"
+           aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <radialGradient id="plasma" cx=".25" cy=".26" r=".77"><stop stop-color="#fff3b3"/><stop offset=".45" stop-color="#ffb26d"/><stop offset=".75" stop-color="#fa7b61"/><stop offset="1" stop-color="#a3517c"/></radialGradient>
+    <clipPath id="globe"><circle r="39"/></clipPath>
+  </defs>
+  <g transform="translate(81 56) rotate(-21)">
+    <circle r="41" fill="#fff1bd" opacity=".28"/>
+    <ellipse rx="72" ry="12" stroke="#ffe7b5" stroke-width="4" fill="none"/>
+    <ellipse rx="78" ry="16" stroke="#fffbd7" stroke-width="1.4" opacity=".9" fill="none"/>
+    <circle r="39" fill="url(#plasma)"/>
+    <g clip-path="url(#globe)">
+      <path d="M-45 -17q29 7 92-3v8q-43 10-95 5ZM-42 13q42 9 89-2v4q-51 10-89 1Z" fill="#fffbd1" opacity=".38"/>
+      <path d="M-41 24h82v6h-82zM-50 -25q49 6 100-3v3q-57 7-100 4Z" fill="#ea7165" opacity=".56"/>
+      <path d="M10-39q28 18 8 60q-12 21-39 20h74v-80Z" fill="#653969" opacity=".19"/>
+    </g>
+    <path d="M-72 0a72 12 0 0 0 144 0" fill="none" stroke="#fff1cf" stroke-width="4"/>
+    <path d="M-78 0a78 16 0 0 0 156 0" fill="none" stroke="#fff7d7" stroke-width="1.5"/>
+    <circle cx="-53" cy="-31" r="5.2" fill="#b4f1e7"/>
+  </g>
+      </svg>
+      <svg class="dish" xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 518 512"
+           aria-hidden="true" preserveAspectRatio="xMidYMax meet">
+  <defs>
+    <linearGradient id="steel" x2=".8" y2=".4"><stop stop-color="#ffefc8"/><stop offset=".28" stop-color="#f5faf0"/><stop offset=".67" stop-color="#b1cfd1"/><stop offset="1" stop-color="#769cb2"/></linearGradient>
+    <linearGradient id="housing" x2=".2" y2="1"><stop stop-color="#436385"/><stop offset="1" stop-color="#12253e"/></linearGradient>
+    <linearGradient id="paint" x2=".2" y2="1"><stop stop-color="#ffc355"/><stop offset=".37" stop-color="#ff843d"/><stop offset="1" stop-color="#c83827"/></linearGradient>
+    <linearGradient id="dishBack" x1="0" y1="0" x2="1" y2=".46"><stop stop-color="#ffcd8a"/><stop offset=".18" stop-color="#9caec2"/><stop offset=".5" stop-color="#416988"/><stop offset=".76" stop-color="#183d60"/><stop offset="1" stop-color="#2b587b"/></linearGradient>
+    <linearGradient id="aperture" x1=".33" y1="1" x2=".58" y2="0"><stop stop-color="#789bb0"/><stop offset=".25" stop-color="#91c1d5"/><stop offset=".7" stop-color="#cce4e4"/><stop offset="1" stop-color="#fff4ce"/></linearGradient>
+    <radialGradient id="signalGlow"><stop stop-color="#fff"/><stop offset=".25" stop-color="#6dfff0" stop-opacity=".9"/><stop offset="1" stop-color="#69fff9" stop-opacity="0"/></radialGradient>
+    <g id="bolt"><circle r="3.2" fill="#123250"/><path d="M-2 1v-2l2-1 2 1v2L0 2Z" fill="#eef8ef"/></g>
+    <path id="brace" d="M-146 28L-7 -132H7L162 26M18 55L0 -139"/>
+    <clipPath id="rim"><ellipse rx="197" ry="59"/></clipPath>
+  </defs>
+  <ellipse cx="227" cy="474" rx="215" ry="15" fill="#081833" opacity=".45"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- Tracking mount and service deck -->
+    <path d="M55 471v-23l35-16h235l24 14v25l-19 8H75Z" fill="#0f2037" stroke="#102137" stroke-width="3"/>
+    <path d="M51 449l25-23h251l24 22-24 9H69Z" fill="url(#steel)" stroke="#172b43" stroke-width="4"/>
+    <path d="M52 447h258l-2 23H52Z" fill="url(#steel)"/>
+    <path d="M310 447l41-1v20l-41 4Z" fill="#43627d"/>
+    <path d="M52 451h259v6H52Z" fill="#fff0ba"/>
+    <path d="M59 466h243M122 449v18M203 449v18M276 449v18" stroke="#547592" stroke-width="2.6"/>
+    <path d="M64 462v-5h34v5Zm154 0v-5h34v5Zm55 0v-5h19v5Z" fill="#13334b"/>
+    <path d="M70 460h21m137 0h19m32 0h7" stroke="#ff9354" stroke-width="2.8"/>
+    <path d="M81 435V416l37-14h150l40 13v19l-27 9H102Z" fill="url(#housing)" stroke="#10253d" stroke-width="3.3"/>
+    <path d="M81 418h226v8H81Z" fill="url(#paint)"/>
+    <path d="M88 420h208" stroke="#ffe08a" stroke-width="2.5"/>
+    <path d="M106 434h78m11 0h65" stroke="#698499" stroke-width="3"/>
+    <path d="M211 290l52 113h28l-58-117Z" fill="#112e47" stroke="#112e47" stroke-width="3.5"/>
+    <path d="M239 308l47 95h-8l-45-95Z" fill="#527395"/>
+    <path d="M174 284h34l6 38 45 87H98l41-79Z" fill="url(#housing)" stroke="#142a44" stroke-width="6"/>
+    <path d="M154 320l-53 89H88l58-96Z" fill="#ffb659" stroke="#182942" stroke-width="3"/>
+    <path d="M136 343l-33 64h-9l33-62ZM152 333l26 3-2 69h-49Z" fill="url(#steel)"/>
+    <path d="M160 299l64 104h26l-58-111Z" fill="url(#steel)" stroke="#142940" stroke-width="3"/>
+    <path d="M162 300l61 105h9l-64-109Z" fill="#fffadb"/>
+    <path d="M193 315l50 86h9l-43-90Z" fill="#608dab"/>
+    <path d="M132 367h62v37h-79Z" fill="url(#paint)" stroke="#173049" stroke-width="4"/>
+    <path d="M190 368l14 11v23h-14Z" fill="#9f4334"/>
+    <path d="M134 379h42v16h-48Z" fill="#113455"/>
+    <path d="M138 384h30m-32 6h32" stroke="#67e3e1" stroke-width="2"/>
+    <path d="M139 290C86 337 144 370 98 400M144 291C99 340 153 359 112 412M230 311C309 379 232 382 302 420" fill="none" stroke="#152741" stroke-width="4.5"/>
+    <path d="M83 411H309l4 10H76Z" fill="#263f59" stroke="#132b42" stroke-width="3"/>
+    <path d="M83 412H307" stroke="#ffe8a1" stroke-width="3"/>
+    <g fill="none" stroke-width="3.2">
+      <path d="M61 444v-38l22-23h48v27m159 0v-28h23l25 25v38M70 399v33m14-47v32m23-32v22M314 384v32" stroke="#0e2b45" stroke-width="5"/>
+      <path d="M60 441v-37l22-22h48v26m159 0v-27h23l25 25v37M71 410l14-16h44m164 0h18l17 16" stroke="#ffac4f"/>
+    </g>
+    <path d="M265 404v32l-26 15v19m33-66v30l-25 16v20" stroke="#152d43" stroke-width="4" fill="none"/>
+    <path d="M251 404h22m-22 9h22m-22 9h22m-22 9h22m-35 11h22m-30 11h22m-22 10h22" stroke="#ccdde1" stroke-width="4" fill="none"/>
+    <!-- Parabolic reflector, yoke and azimuth drive -->
+    <g transform="translate(270 186) rotate(38)">
+      <path d="M-143 59L-45 148H25L156 60L23 100H-35Z" fill="#183450" stroke="#14273d" stroke-width="6"/>
+      <path d="M-133 72L-43 138H23L141 68L52 105H-69Z" fill="url(#paint)"/>
+      <path d="M-205 0C-187 82 -85 124 -12 124C81 124 182 85 205 0Z" fill="url(#dishBack)" stroke="#162e48" stroke-width="5"/>
+      <g fill="none">
+        <path d="M-198 9C-177 78 174 86 198 9M-183 37C-129 107 143 93 182 37M-145 75C-80 112 104 111 149 70" stroke="#0c2b49" stroke-width="2"/>
+        <path d="M-197 19C-182 56 -78 94 -10 115M200 14C174 58 103 80 12 118M-178 27C-149 76 -94 99 -24 120M-129 39Q-105 89 -10 124M-66 47Q-52 99 -5 127M0 47V124M67 47Q53 99 6 126M129 39Q103 90 13 124M178 27C149 76 94 99 24 120" stroke="#193048" stroke-width="7"/>
+        <path d="M-199 16C-175 63 -76 92 -10 114M198 13C174 56 103 79 12 116M-180 27C-151 76 -96 99 -26 120M-131 39Q-107 89 -12 124M-68 47Q-54 99 -7 127M-2 47V124M65 47Q51 99 4 126M127 39Q101 90 11 124M176 27C147 76 92 99 22 120" stroke="url(#steel)" stroke-width="4.2"/>
+      </g>
+      <path d="M-79 100l25 33 25 11h74l36-39-65 8Z" fill="#294864" stroke="#142942" stroke-width="3.8"/>
+      <path d="M-74 104l16 19 51 7 71-15 7-8-74 11Z" fill="#ff843e"/>
+      <ellipse rx="206" ry="67" fill="url(#steel)" stroke="#16324b" stroke-width="4"/>
+      <ellipse rx="197" ry="60" fill="url(#aperture)" stroke="#57778d" stroke-width="2"/>
+      <g clip-path="url(#rim)">
+        <path d="M-205-17Q-61-55 160-45L124-68H-91Z" fill="#fffce2"/>
+        <path d="M-117 60L109-59h25L-97 60ZM-86 65L146-57H158L-79 64ZM-202 9l100-66h25L-197 20Z" fill="#fff" opacity=".23"/>
+        <g stroke="#44759b" fill="none" stroke-width="1.5" opacity=".76">
+          <ellipse rx="166" ry="48"/><ellipse rx="121" ry="32"/><ellipse rx="68" ry="19"/>
+          <path d="M-198 0h396M0-68v129M-60-65L60 65M-130-57L130 57M-176-27L176 27M-189 18L189-18M-158 46L158-46M-80 63L80-63"/>
+        </g>
+        <ellipse rx="22" ry="7.5" fill="#395882"/>
+        <ellipse rx="11" ry="3.2" fill="#c7f9fe"/>
+        <path d="M-203-6q7 68 204 60q182-1 202-67v89h-410Z" fill="#214a69" opacity=".45"/>
+      </g>
+      <path d="M-204-5C-190-76 150-93 203-8" fill="none" stroke="#fff2cc" stroke-width="4"/>
+      <path d="M-206 0C-206 88 206 88 206 0" fill="none" stroke="#f9fff5" stroke-width="5"/>
+      <path d="M-182 33l21 10m72 16l21 3m127 0l21-2m79-17l17-7" stroke="#f2753c" stroke-width="7"/>
+      <path d="M-146 28L-5 -133L162 26M30 56L-5 -133M-43 -58L-4 -136l91 80" fill="none" stroke="#182b46" stroke-width="5"/>
+      <path d="M-196 -8L-7-145L193-9" stroke="#fff8d9" stroke-width="1.8" opacity=".9" fill="none"/>
+      <use href="#brace" fill="none" stroke="#132c46" stroke-width="9"/>
+      <use href="#brace" fill="none" stroke="url(#steel)" stroke-width="5"/>
+      <path d="M-151 31l12-15 8 7-10 14ZM10 58V46h15v12ZM156 28l-10-13 9-6 12 14Z" fill="#294965" stroke="#172a45" stroke-width="2"/>
+      <path d="M-9 -117Q21-52 10 46" fill="none" stroke="#2a4772" stroke-width="2.4"/>
+      <path d="M-7-149H7v37l14 10h-42l14-10Z" fill="url(#steel)" stroke="#142744" stroke-width="4"/>
+      <path d="M-19-103h38" stroke="#152f46" stroke-width="5"/>
+      <rect x="-16" y="-163" width="32" height="39" rx="6" fill="url(#paint)" stroke="#122f4d" stroke-width="3.6"/>
+      <path d="M-11-157v28m7-28v13" stroke="#ffe39a" stroke-width="3"/>
+      <path d="M13-152v23" stroke="#b04c29" stroke-width="3"/>
+      <rect x="-21" y="-145" width="42" height="9" rx="2" fill="#1b3553"/>
+      <path d="M-19-143h32" stroke="#5e8697" stroke-width="2"/>
+      <path d="M-13-164h26l-4-9H-9Z" fill="#93ffeb" stroke="#19516a" stroke-width="3"/>
+      <circle cy="-172" r="22" fill="url(#signalGlow)"/>
+      <path d="M-7-171H7" stroke="#fcfffc" stroke-width="4"/>
+      <g class="waves" fill="none" stroke="#9cfff2" stroke-width="5">
+        <path d="M-16-184q16-11 32 0"/>
+        <path d="M-27-196q27-18 54 0" opacity=".85"/>
+        <path d="M-39-207q39-27 78 0" opacity=".68"/>
+      </g>
+    </g>
+    <g transform="translate(184 287)">
+      <path d="M-31-22l-35-34 9-15 17-7 45 48Z" fill="url(#paint)" stroke="#182944" stroke-width="4"/>
+      <path d="M-53 -59l24 24" stroke="#ffd789" stroke-width="4"/>
+      <circle r="48" fill="#19314a"/>
+      <circle r="44" fill="url(#steel)"/>
+      <circle r="36" fill="url(#paint)" stroke="#142b43" stroke-width="4"/>
+      <path d="M-32 -4A32 32 0 0 1 30-11" stroke="#ffdf95" stroke-width="3.5" fill="none"/>
+      <circle r="21" fill="url(#housing)" stroke="#21344d" stroke-width="2.5"/>
+      <circle r="13" fill="#172844" stroke="#6f939d" stroke-width="2.2"/>
+      <circle r="7" fill="#53eeea"/>
+      <circle cx="-2" cy="-2" r="3.4" fill="#ebfff6"/>
+      <use href="#bolt" y="-28"/><use href="#bolt" y="28"/><use href="#bolt" x="-28"/><use href="#bolt" x="28"/>
+    </g>
+    <path d="M79 398V354" stroke="#152b47" stroke-width="4"/>
+    <path d="M75 366h8v-9h-8z" fill="#ff6247"/>
+    <circle cx="79" cy="357" r="6" fill="#ffae47"/>
+    <circle cx="79" cy="357" r="3.5" fill="#fffdb3"/>
+  </g>
+      </svg>
+      <div class="scope" id="scope" role="img" aria-label="Noisy samples wound around a circle">
+        <canvas id="scopeFace" aria-hidden="true"></canvas>
+        <canvas id="scopeHand" aria-hidden="true"></canvas>
+      </div>
+      <div class="scene-bar">
+        <div id="statusTag" class="station"><span class="light"></span><span id="status">Receiving</span></div>
+        <div class="transport">
+          <button id="pause" aria-label="Pause playback" title="Pause playback (P)"><svg class="icon" aria-hidden="true"><use id="pauseGlyph" href="#i-pause"/></svg></button>
+          <button id="reset" aria-label="New signal" title="Start a new signal"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div class="telemetry">
+        <div class="reading"><span>Recording</span><strong><span id="duration">2</span><small> s</small></strong></div>
+        <div class="reading"><span>Samples</span><strong id="sampleCount">512</strong></div>
+      </div>
+      <div class="scene-key"><i></i><span id="scopeCaption">Center ×4</span></div>
+    </section>
+
+
+    <section class="panel controls" aria-label="Signal controls">
+      <div class="intro">
+        <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use id="headingGlyph" href="#i-tune"/></svg><span id="heading">Find the tones</span></h2>
+        <p id="prompt">Find three tones in the noise. Turn the dial and lock a tone when the orange dot moves far from the center.</p>
+      </div>
+      <div id="challengeBar" hidden>
+        <div><b id="budget">1 of 4 s used</b><span id="guesses">5 tries left</span></div>
+        <button type="button" id="extend" class="small-button">Record +1 s</button>
+      </div>
+      <div id="tuner">
+        <div class="dial-row">
+          <div id="knob" class="knob" tabindex="0" role="slider" aria-label="Winding frequency in hertz" aria-valuemin="0" aria-valuemax="16" aria-valuenow="4" aria-describedby="knobHelp" title="Turn by dragging around the rim. You can also use the arrow keys.">
+            <svg viewBox="0 0 140 140" aria-hidden="true">
+              <defs>
+                <linearGradient id="rimMetal" x2="0.2" y2="1"><stop stop-color="#fff"/><stop offset=".44" stop-color="#d9e4eb"/><stop offset=".77" stop-color="#91a8b7"/><stop offset="1" stop-color="#b9cbd3"/></linearGradient>
+                <linearGradient id="cap" x1=".24" y1="0" x2=".79" y2="1"><stop stop-color="#526f81"/><stop offset=".4" stop-color="#2f4e60"/><stop offset="1" stop-color="#112c39"/></linearGradient>
+              </defs>
+              <g class="graduations" stroke-linecap="round" stroke-width="2.4" id="marks"></g>
+              <circle cx="70" cy="74" r="54" fill="#0d2235" opacity=".14"/>
+              <circle cx="70" cy="70" r="53" fill="url(#rimMetal)" stroke="#879fae" id="rimStroke"/>
+              <circle cx="70" cy="70" r="48" fill="#112734"/>
+              <circle cx="70" cy="70" r="45.7" stroke="#718995" stroke-width="1.4" fill="url(#cap)"/>
+              <circle cx="70" cy="70" r="39" stroke="#abc4cd" stroke-width="1" opacity=".27" fill="none"/>
+              <circle cx="70" cy="70" r="25" stroke="#153543" stroke-width="1" opacity=".5" fill="none"/>
+              <g id="marker"><path d="M70 27v18" stroke="#1c3141" stroke-linecap="round" stroke-width="11"/><path d="M70 26v18" stroke="#ff8442" stroke-linecap="round" stroke-width="6"/></g>
+              <circle cx="70" cy="70" r="5" fill="#172f3c" stroke="#7f9aa8" stroke-width="1.1"/>
+            </svg>
+          </div>
+          <div class="value-stack">
+            <label for="frequency">Winding frequency</label>
+            <div class="field-line">
+              <button class="step" id="down" aria-label="One frequency step lower" title="One step lower"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+              <output for="frequency" aria-live="off"><span id="hz">4</span><small> Hz</small></output>
+              <button class="step" id="up" aria-label="One frequency step higher" title="One step higher"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+            </div>
+            <span class="note" id="resolution">0.5 Hz steps</span>
+          </div>
+        </div>
+        <div class="slider">
+          <input id="frequency" type="range" min="0" max="16" step="0.5" value="4" aria-label="Winding frequency (hertz)">
+          <div class="ticks" aria-hidden="true"><span>0</span><span>4</span><span>8</span><span>12</span><span>16</span></div>
+          <span class="sr-only" id="knobHelp">Drag around the knob or use the arrow keys. The bar and the plus and minus buttons adjust the same frequency.</span>
+        </div>
+      </div>
+      <div id="strength">
+        <div class="bar-label">Center distance <b id="distance">0.000</b></div>
+        <div class="meter" aria-hidden="true"><i id="meterBar"></i></div>
+      </div>
+      <div id="mix" hidden aria-label="Arms to include in the rebuilt wave"></div>
+      <button class="cta" id="action"><svg class="icon" aria-hidden="true"><use id="actionGlyph" href="#i-target"/></svg><span id="actionText">Lock tone</span></button>
+    </section>
+
+    <section class="panel plot" aria-labelledby="plotTitle">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg><span id="plotTitle">Signal over time</span></h2>
+        <div class="legend">
+          <span><i class="actual"></i>Received</span>
+          <span hidden id="cleanKey"><i class="seen"></i>Rebuilt</span>
+          <button hidden id="inverseToggle" aria-pressed="true" title="Compare the all-bin inverse with the received signal"><i class="seen"></i>All-bin inverse</button>
+        </div>
+      </div>
+      <div id="wavePlot" class="chart-wrap" role="img" aria-label="Sample amplitude versus time">
+        <canvas id="trace"></canvas><canvas id="cursor"></canvas>
+      </div>
+    </section>
+
+    <aside class="panel insights" aria-labelledby="bankTitle">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-bank"/></svg><span id="bankTitle">Tone bank</span></h2>
+        <span class="verdict" id="tally">0 of 3</span>
+      </div>
+      <ol id="bank" aria-label="Collected tones"></ol>
+      <p id="hint" role="status">Find three tones to bring the clean signal back.</p>
+    </aside>
+  </div>
+
+
+  <div id="understandMore" hidden>
+    <section class="panel extra explain" aria-labelledby="howTitle">
+      <h2 id="howTitle"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Why does the dot move?</h2>
+      <div class="columns">
+        <article>
+          <h3><span>1</span> Wrap the recording</h3>
+          <p>Imagine the graph is a string. The dial sets how many times you wrap it around the middle each second. A negative height puts a sample on the opposite side.</p>
+        </article>
+        <article>
+          <h3><span>2</span> Balance the dots</h3>
+          <p>Give every sample the same weight. Most pulls cancel, like players pulling a rope in opposite directions. The orange dot shows the balance point, enlarged six times.</p>
+        </article>
+        <article>
+          <h3><span>3</span> Find a rhythm</h3>
+          <p>At a matching speed, the same part of a wave keeps landing on the same side. Its pulls add up. Try one step to either side to see if the pull stays strong.</p>
+        </article>
+      </div>
+    </section>
+    <section class="panel extra graph-study" aria-labelledby="aliasTitle">
+      <div>
+        <h2 id="aliasTitle"><svg class="icon" aria-hidden="true"><use href="#i-points"/></svg> Too few samples?</h2>
+        <p>This separate test wave makes 6 turns a second. Slow the sampler and see which other wave can hit the same dots.</p>
+        <div class="choices" role="group" aria-label="Sample rate of the test wave">
+          <button id="fast" aria-pressed="true">32 samples/s</button>
+          <button id="slow" aria-pressed="false">8 samples/s</button>
+        </div>
+        <p id="aliasMessage" role="status"></p>
+      </div>
+      <div class="study-chart">
+        <div id="aliasPlot" class="chart-wrap" role="img" aria-label="Test wave and sample points"><canvas id="aliasChart"></canvas></div>
+        <div class="legend">
+          <span><i class="actual"></i>6 Hz wave</span>
+          <span id="aliasKey" hidden><i class="seen"></i>2 Hz alias</span>
+          <span><i class="ball"></i>Samples</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section id="mathMore" class="panel extra" hidden aria-labelledby="mathTitle">
+    <div class="panel-title">
+      <h2 id="mathTitle"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Check this recording</h2>
+      <span id="scopeInfo" class="note"></span>
+    </div>
+    <div class="columns">
+      <article>
+        <h3>Winding and the DFT</h3>
+        <div class="equation"><span>C<sub>k</sub> = X<sub>k</sub> / N</span></div>
+        <div class="eq-detail" id="centerCheck"></div>
+        <p>The mean of the wound points equals the DFT coefficient divided by the sample count. Turn the dial to compare both computations.</p>
+      </article>
+      <article>
+        <h3>Rebuild with every bin</h3>
+        <div class="equation"><span>x̂<sub>n</sub> = (1/N) ∑<sub>k</sub> X<sub>k</sub> e<sup>+2πikn/N</sup></span></div>
+        <div class="eq-detail" id="inverseCheck"></div>
+        <p>All bins put the noise back, too. Compare the inverse with the received trace above. The rotating arms use only the pairs you found.</p>
+      </article>
+      <article>
+        <h3>Energy stays the same</h3>
+        <div class="equation"><span>∑<sub>n</sub> |x<sub>n</sub>|² = (1/N) ∑<sub>k</sub> |X<sub>k</sub>|²</span></div>
+        <div class="eq-detail" id="energyCheck"></div>
+        <p>Sum the squared magnitudes on both sides. The factor 1/N accounts for the unscaled forward transform.</p>
+      </article>
+    </div>
+    <p id="pairInfo" class="math-tip"></p>
+  </section>
+
+  <section id="challengeMore" class="panel extra graph-study" hidden aria-labelledby="logTitle">
+    <div>
+      <h2 id="logTitle"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg> Your scan log</h2>
+      <p>Each dot shows the center distance at a frequency you tried. A short clip can blend two tones into one peak. Add recording time, then scan that part of the dial again.</p>
+      <p>Every new lock attempt costs one try. Turning the dial costs nothing. Your limit is four seconds of recorded signal, not four seconds to think.</p>
+      <p id="logMessage"></p>
+    </div>
+    <div class="study-chart">
+      <div id="historyPlot" class="chart-wrap" role="img" aria-label="Center distance versus frequencies you have measured"><canvas id="logChart"></canvas></div>
+      <div class="legend" id="scanLegend">
+        <span><i class="ball"></i>1 s</span><span><i class="ball"></i>2 s</span><span><i class="ball"></i>4 s</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="dialog-head">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" aria-label="Close model and tests"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Model and test pages">
+    <button data-sheet="model" aria-pressed="true">Model</button>
+    <button data-sheet="tests" aria-pressed="false">Tests</button>
+    <button data-sheet="sources" aria-pressed="false">Sources</button>
+  </nav>
+  <div class="sheet-body" tabindex="0" id="sheetBody">
+    <section id="modelSheet">
+      <h3>What is the dish recording?</h3>
+      <p>Three steady waves hidden under much louder broadband noise. This is a made-up signal, not telescope data. Imagine a receiver has already shifted a radio band down to slow, measurable changes. The graph shows signed amplitude in arbitrary units, not radio power, sound or a calibrated voltage.</p>
+      <p>Play, Understand and Mathematics share one recording. Challenge has its own. Pause freezes the slow-motion playback, not your controls. Drag the knob around its rim or slide the bar. Use <kbd>←</kbd> and <kbd>→</kbd> on the dial to step, <kbd>P</kbd> to pause. The circular arrow starts a new round in the current experiment.</p>
+      <h3>How winding works</h3>
+      <p>Take N equally spaced real samples at times t<sub>n</sub> = n / f<sub>s</sub>, for n from 0 to N − 1. The interval is [0, T), where T = N / f<sub>s</sub>. The selector snaps to f = k / T. Each point is one signed sample carried clockwise by a unit vector. Negative samples reverse it.</p>
+      <div class="formula-list">
+        <span>z<sub>n</sub> = x<sub>n</sub> e<sup>−2πi f tₙ</sup></span>
+        <span>X<sub>k</sub> = ∑<sub>n</sub> x<sub>n</sub> e<sup>−2πi k n / N</sup></span>
+        <span>C<sub>k</sub> = (1/N) ∑<sub>n</sub> z<sub>n</sub> = X<sub>k</sub> / N</span>
+      </div>
+      <p>The blue-green line joins successive points. The moving white tip marks the same sample as the orange cursor on the time graph. The orange marker shows the mean vector at <b>six times</b> its true length so that small offsets are visible. The bar and number use the true magnitude |C|. The bar fills at the expected full-length tone radius; larger values still appear numerically. The center uses all samples, not the average of a line drawing or a moving time window.</p>
+      <h3>Rotating arms and the complete inverse</h3>
+      <p>A real record has conjugate pairs, X<sub>N−k</sub> = X<sub>k</sub>*. A positive-frequency pair becomes one arm of length 2|C<sub>k</sub>| with starting angle arg C<sub>k</sub>. It spins counterclockwise. Place arms tip to tail. The <b>horizontal</b> coordinate of the tip is the sum of the cosines; the vertical orange guide shows that projection. The mean (DC) and the half-rate bin are singletons and use no factor of two.</p>
+      <div class="formula-list">
+        <span>x̂<sub>n</sub> = (1/N) ∑<sub>k</sub> X<sub>k</sub> e<sup>+2πi k n / N</sup></span>
+        <span>∑<sub>n</sub> |x<sub>n</sub>|² = (1/N) ∑<sub>k</sub> |X<sub>k</sub>|²</span>
+      </div>
+      <p>Both sums run over the entire record or all bins, including negative frequencies. These are discrete sample energies, not joules. The fast DFT and its inverse use radix 2 in double precision. The direct winding uses a separate sum. Samples are exact inputs to these calculations; smooth in-between arm positions are for playback.</p>
+      <h3>Why the challenge needs a longer record</h3>
+      <p>There is one continuous capture. You can double the visible prefix until the time allowance runs out. A rectangular observation gives a bin spacing of 1/T Hz. At first, two off-grid tones fall in the same coarse bin. Their phases line up near the middle of the two-second prefix, so their pulls can reinforce. Shortening the record spreads their energy across bins. A longer record samples the spectrum more finely and narrows the response of the window. Extra points drawn between bins would not extend the observation.</p>
+      <p>The step size is not a universal resolution limit. Phase, amplitude, noise, window and method matter. Here a lock requires the exact dial frequency of a generated tone. A merged maximum is not a tone. Only your own measurements appear in the log. An already collected tone is never charged twice. At zero tries, if any tones are missing, start a new round.</p>
+      <h3>Sampling and folding</h3>
+      <p>Understand has a separate continuous, zero-phase cosine. At a low sampling rate, frequencies separated by multiples of f<sub>s</sub> give the same complex phases at the sample instants. Reflection also preserves this cosine. The lowest apparent frequency is |f − f<sub>s</sub> round(f / f<sub>s</sub>)|. The test deliberately omits an anti-alias filter. For a band-limited baseband signal use a sampling rate strictly above twice its highest frequency and filter before sampling.</p>
+      <p class="quiet"><b>What is idealized?</b> No drift, jitter, quantization, gain variation, clipping, path loss, interference model or receiver filter. The noise is synthetic, not independent white noise. It has no component at the chosen full-record tone bins. This makes the three-pair reconstruction exact up to rounding. In real data noise can also occupy those bins, so the same procedure would only estimate the clean signal.</p>
+    </section>
+    <section id="testsSheet" hidden>
+      <h3>Test the signal engine</h3>
+      <p>Run the included numerical checks locally. The tests build separate deterministic arrays, not your puzzle. They check the winding, forward and inverse transforms, energy, arm projection, recording prefixes and aliasing. The right column gives the largest error in each check. Logical checks return zero on success.</p>
+      <div class="test-actions"><button class="run-tests" id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Run tests</button><span id="testStatus" role="status">Not run yet</span></div>
+      <div id="checkList"></div>
+      <p>Pass criterion: error smaller than 10<sup>−10</sup>. Energy error is relative to the larger energy or one, whichever is greatest. The other numerical checks use absolute error. The inverse check includes imaginary residuals.</p>
+    </section>
+    <section id="sourcesSheet" hidden>
+      <h3>Constants, units and sources</h3>
+      <p>The model uses no measured astronomical or hardware constants. The table separates mathematical facts from invented classroom settings. The public specification of those settings is this table and the open <code>Signal.spec</code> block. They are choices, not empirical claims. The references linked here are optional; nothing is downloaded by the simulation.</p>
+      <div class="source-table">
+        <table><thead><tr><th>Quantity</th><th>Definition and public source</th></tr></thead><tbody>
+          <tr><td>π and a full turn</td><td>One cycle spans 2π radians. The built-in value of π comes from <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/PI" target="_blank" rel="noopener noreferrer">Math.PI</a>.</td></tr>
+          <tr><td>Signs, 1/N and 2</td><td>Forward negative, inverse positive with 1/N. Pair factors follow from real-signal symmetry. <a href="https://numpy.org/doc/stable/reference/routines.fft.html" target="_blank" rel="noopener noreferrer">NumPy DFT definitions</a>. The energy factor 1/N follows from orthogonality: <a href="https://ocw.mit.edu/courses/hst-582j-biomedical-signal-and-image-processing-spring-2007/65956b1f5c262e9118b195b077811d70_ch4_dft.pdf" target="_blank" rel="noopener noreferrer">MIT OpenCourseWare, chapter 4</a>.</td></tr>
+          <tr><td>Grid and window</td><td>Δf = f<sub>s</sub>/N = 1/T. All window weights are one. <a href="https://numpy.org/doc/stable/reference/generated/numpy.fft.fftfreq.html" target="_blank" rel="noopener noreferrer">Bin frequencies</a> and <a href="https://www.dsprelated.com/freebooks/mdft/Frequencies_Cracks.html" target="_blank" rel="noopener noreferrer">off-grid frequencies</a>.</td></tr>
+          <tr><td>Sampling limit</td><td>Half the sample rate; folding is distance to the nearest sample-rate multiple. <a href="https://www.cs.cmu.edu/~15322/book/ch07/02.html" target="_blank" rel="noopener noreferrer">CMU sampling notes</a>.</td></tr>
+          <tr><td>Dial and clock</td><td>Design: 0–16 Hz, at most 64 intervals in a 4 s recording. The sample clock is 16 times the top dial speed, or 256 samples/s. The 1, 2 and 4 s clips contain 256, 512 and 1024 samples. Doubling gives exact radix-2 lengths and steps of 1, 0.5 and 0.25 Hz. Practice uses the middle duration.</td></tr>
+          <tr><td>Game rules</td><td>Design: three equal, unit-amplitude tones. Five challenge attempts allow two mistakes. Practice picks positive full bins at least 2 Hz apart. Challenge puts a close pair two full bins apart, with a shared coarse maximum, plus an isolated tone. This layout is regenerated each round.</td></tr>
+          <tr><td>Phases and noise</td><td>Design: <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/random" target="_blank" rel="noopener noreferrer">uniform random draws</a> span a cycle, except for the paired phase relation. Every unused positive bin below half-rate gets a random phase and cosine amplitude uniform from 0 up to √(2 s / full duration) / 3. The divisor equals the tone count; the square root keeps expected total noise energy per sample roughly fixed as the number of bins grows. Mirror each bin and leave DC and half-rate zero.</td></tr>
+          <tr><td>Sample-rate demo</td><td>Design: one second. Compare twice the dial limit (32 samples/s) with half (8 samples/s). The oscillator is three quarters of the lower rate, 6 Hz, so it folds to 2 Hz in the slower case.</td></tr>
+          <tr><td>Display and checks</td><td>Design: playback at ⅛ speed; center marker enlarged 6×. A unit cosine gives radius ½, the meter ceiling. A pull above ⅓ changes the practice hint; this is not the grading rule. Test tolerance 10<sup>−10</sup> leaves room for summed rounding in <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/EPSILON" target="_blank" rel="noopener noreferrer">binary64 arithmetic</a>. Fixture values are synthetic, defined in <code>signal-tests</code>.</td></tr>
+        </tbody></table>
+      </div>
+      <h3>Free to use and change</h3>
+      <p>Source, illustrations and both home-page images: <a href="https://spdx.org/licenses/MIT-0.html" target="_blank" rel="noopener noreferrer">MIT No Attribution (MIT-0)</a>. You can study, share or modify this page without an account or a build system. Only the theme preference is saved.</p>
+      <p class="license">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+      <p class="license">THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+    </section>
+  </div>
+</dialog>
+
+<script id="signal-engine">
+/* This block is independent of the browser. Real arrays contain one complete
+   rectangular record. Complex arrays are stored as separate real/imaginary parts.
+   The standard forward transform is NOT divided by N. See Model & tests. */
+const Signal = (() => {
+  'use strict';
+  const turn = 2 * Math.PI;
+  const spec = Object.freeze({
+    rate: 256, band: 16, count: 3, level: 1,
+    practice: 2, first: 1, limit: 4, guesses: 5,
+    spread: 2, noise: 1 / 3, referenceTone: 6, fast: 32, slow: 8,
+    tolerance: 1e-10
+  });
+
+  // Radix-2, decimation in time. Copy both inputs; never alter a recording.
+  function transform(real, imaginary = null, inverse = false) {
+    const n = real.length;
+    if (!n || (n & (n - 1)) || (imaginary && imaginary.length !== n)) {
+      throw new RangeError('Use equal, non-empty, power-of-two arrays.');
+    }
+    const re = Float64Array.from(real);
+    const im = imaginary ? Float64Array.from(imaginary) : new Float64Array(n);
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        [re[i], re[j]] = [re[j], re[i]];
+        [im[i], im[j]] = [im[j], im[i]];
+      }
+    }
+    for (let width = 2; width <= n; width *= 2) {
+      const half = width / 2;
+      for (let j = 0; j < half; j++) {
+        const angle = (inverse ? turn : -turn) * j / width;
+        const c = Math.cos(angle), s = Math.sin(angle);
+        for (let i = j; i < n; i += width) {
+          const v = i + half;
+          const r = c * re[v] - s * im[v];
+          const m = s * re[v] + c * im[v];
+          re[v] = re[i] - r;
+          im[v] = im[i] - m;
+          re[i] += r;
+          im[i] += m;
+        }
+      }
+    }
+    if (inverse) {
+      for (let i = 0; i < n; i++) {
+        re[i] /= n;
+        im[i] /= n;
+      }
+    }
+    return { re, im };
+  }
+
+  // Direct winding; deliberately NOT a lookup into transform(). Paths can be
+  // omitted for scalar use. At k/T cycles/s, the arithmetic mean is X[k]/N.
+  function wind(samples, rate, hz, withPath = false) {
+    const n = samples.length;
+    const x = withPath ? new Float64Array(n) : null;
+    const y = withPath ? new Float64Array(n) : null;
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) {
+      const theta = -turn * hz * i / rate;
+      const a = samples[i] * Math.cos(theta);
+      const b = samples[i] * Math.sin(theta);
+      re += a;
+      im += b;
+      if (withPath) {
+        x[i] = a;
+        y[i] = b;
+      }
+    }
+    re /= n;
+    im /= n;
+    return { re, im, distance: Math.hypot(re, im), x, y };
+  }
+
+  // A conjugate pair makes one arm of twice the positive-bin radius.
+  // DC and the even-length half-rate bin must never be doubled.
+  function arm(spectrum, rate, k) {
+    const n = spectrum.re.length;
+    if (k < 0 || k > n / 2 || !Number.isInteger(k)) throw new RangeError('Invalid arm bin');
+    const gain = (k === 0 || k === n / 2 ? 1 : 2) / n;
+    const re = gain * spectrum.re[k], im = gain * spectrum.im[k];
+    return { hz: k * rate / n, length: Math.hypot(re, im), phase: Math.atan2(im, re) };
+  }
+  function endpoint(a, seconds) {
+    const angle = turn * a.hz * seconds + a.phase;
+    return { x: a.length * Math.cos(angle), y: a.length * Math.sin(angle) };
+  }
+  function synthesize(arms, rate, n) {
+    const result = new Float64Array(n);
+    for (const a of arms) {
+      for (let i = 0; i < n; i++) {
+        result[i] += a.length * Math.cos(turn * a.hz * i / rate + a.phase);
+      }
+    }
+    return result;
+  }
+  function maxError(a, b) {
+    if (a.length !== b.length) return Infinity;
+    let d = 0;
+    for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+    return d;
+  }
+  function analyze(samples) {
+    const n = samples.length;
+    const bins = transform(samples);
+    const back = transform(bins.re, bins.im, true);
+    let timeEnergy = 0, frequencyEnergy = 0, error = 0, extent = 0;
+    for (let i = 0; i < n; i++) {
+      timeEnergy += samples[i] ** 2;
+      frequencyEnergy += bins.re[i] ** 2 + bins.im[i] ** 2;
+      error = Math.max(error, Math.hypot(back.re[i] - samples[i], back.im[i]));
+      extent = Math.max(extent, Math.abs(samples[i]));
+    }
+    frequencyEnergy /= n;
+    return { samples, bins, inverse: back.re, timeEnergy, frequencyEnergy, error, extent };
+  }
+  function fold(f, rate) {
+    return Math.abs(f - rate * Math.round(f / rate));
+  }
+  function samplingExample(rate) {
+    const hz = spec.referenceTone;
+    const alias = fold(hz, rate);
+    const original = t => Math.cos(turn * hz * t);
+    const apparent = t => Math.cos(turn * alias * t);
+    const samples = Float64Array.from({ length: rate }, (_, i) => original(i / rate));
+    return { hz, rate, alias, original, apparent, samples };
+  }
+
+  // A round is generated once. Prefixes expose more of the SAME observation.
+  // Positions and phases are drawn locally. No list of solutions in the UI.
+  function makeRecording(challenge = false, random = Math.random) {
+    const { rate, band, count, level, spread, practice, limit } = spec;
+    const duration = challenge ? limit : practice;
+    const n = duration * rate;
+    const integer = (a, b) => a + Math.floor(random() * (b - a + 1));
+    const choose = list => list[integer(0, list.length - 1)];
+    const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    const tones = [];
+    const add = (hz, phase = turn * random()) => tones.push({ hz, phase, length: level });
+    if (challenge) {
+      const middle = integer(spread, band - spread);
+      const offset = 1 / duration;
+      // Align the close tones at the midpoint of the first two seconds. An
+      // early coarse bin sees a broad peak; both true bins exist at full length.
+      const phase = turn * random();
+      add(middle - offset, phase + turn * offset * spec.first);
+      add(middle + offset, phase - turn * offset * spec.first);
+      add(choose(range(1, band).filter(f => Math.abs(f - middle) > spread)));
+    } else {
+      let available = range(1, duration * band);
+      while (tones.length < count) {
+        const k = choose(available);
+        add(k / duration);
+        available = available.filter(j => Math.abs(j - k) >= spread * duration);
+      }
+    }
+    const clean = synthesize(tones, rate, n);
+    const re = new Float64Array(n), im = new Float64Array(n);
+    // Spectrally shaped noise: random phase and bounded magnitude per pair.
+    // Protect occupied bins so the clean projection can be recovered exactly.
+    const ceiling = level * spec.noise * Math.sqrt(practice / duration);
+    for (let k = 1; k < n / 2; k++) {
+      if (tones.some(a => a.hz * duration === k)) continue;
+      const r = n * ceiling * random() / 2;
+      const phase = turn * random();
+      re[n - k] = re[k] = r * Math.cos(phase);
+      im[k] = r * Math.sin(phase);
+      im[n - k] = -im[k];
+    }
+    const noise = transform(re, im, true).re;
+    const samples = Float64Array.from(clean, (v, i) => v + noise[i]);
+    // Answers are only used to grade individual locks. Reconstruction uses
+    // measured coefficients, never stored amplitudes, phases or clean samples.
+    function matches(f) {
+      return tones.some(a => f === a.hz);
+    }
+    function clip(seconds) {
+      if (seconds > duration || seconds <= 0) throw new RangeError('Outside recording');
+      return analyze(samples.slice(0, seconds * rate));
+    }
+    return { duration, clip, matches, projectionError: test => maxError(clean, test) };
+  }
+  return Object.freeze({ spec, turn, transform, wind, arm, endpoint, synthesize,
+    maxError, analyze, fold, samplingExample, makeRecording });
+})();
+</script>
+
+<script id="signal-tests">
+// Signal tests use no display or puzzle state. Call runSignalTests() in any
+// JS environment with the signal-engine block. All checks are deterministic.
+function runSignalTests() {
+  'use strict';
+  const s = Signal, { rate, tolerance, band, count, first, limit, practice } = s.spec;
+  const tau = s.turn;
+  const rows = [];
+  function test(name, check) {
+    try {
+      const error = check();
+      rows.push({ name, error, passed: error >= 0 && error < tolerance });
+    } catch (e) {
+      rows.push({ name, error: Infinity, passed: false });
+    }
+  }
+  const relative = (a, b) => Math.abs(a - b) / Math.max(1, Math.abs(a), Math.abs(b));
+  const fixture = Float64Array.from({ length: 64 }, (_, i) =>
+    Math.cos(tau * 7 * i / 64 + 0.3) + Math.sin(tau * 11 * i / 64) + i / 32 + (-1) ** i);
+  const data = s.analyze(fixture);
+  // An irrational rotation is just a reproducible source for test fixtures.
+  let u = 0;
+  function fixed() {
+    u = (u + Math.SQRT2) % 1;
+    return u;
+  }
+  const rounds = [s.makeRecording(false, fixed), s.makeRecording(true, fixed)];
+  const records = [rounds[0].clip(practice), ...[first, practice, limit].map(t => rounds[1].clip(t))];
+  test('Negative sign and phase of a pure sine', () => {
+    const sine = Float64Array.from({ length: 32 }, (_, i) => Math.sin(tau * 3 * i / 32));
+    const { re, im } = s.wind(sine, 32, 3);
+    return Math.hypot(re, im + 0.5);
+  });
+  test('Complex impulse response vs. definition', () => {
+    const imp = new Float64Array(32);
+    imp[5] = 1;
+    const z = s.transform(imp);
+    return Math.max(...z.re.map((a, k) => Math.hypot(a - Math.cos(tau * 5 * k / 32),
+                                                     z.im[k] + Math.sin(tau * 5 * k / 32))));
+  });
+  test('Direct winding vs. fast DFT, every bin', () => {
+    let max = 0;
+    for (const { samples, bins } of [data, ...records]) {
+      const n = samples.length;
+      for (let k = 0; k < n; k++) {
+        const z = s.wind(samples, rate, k * rate / n);
+        max = Math.max(max, Math.hypot(z.re - bins.re[k] / n, z.im - bins.im[k] / n));
+      }
+    }
+    return max;
+  });
+  test('Path centroid at a frequency between bins', () => {
+    const { re, im, x, y } = s.wind(fixture, rate, 5.5, true);
+    const mean = a => a.reduce((p, q) => p + q, 0) / a.length;
+    return Math.hypot(mean(x) - re, mean(y) - im);
+  });
+  test('All-bin inverse, real and imaginary residual', () =>
+    Math.max(...[data, ...records].map(v => v.error)));
+  test('All rotating arms, including DC and half-rate', () => {
+    let max = 0;
+    for (const { samples, bins } of [data, ...records]) {
+      const arms = Array.from({ length: samples.length / 2 + 1 }, (_, k) => s.arm(bins, rate, k));
+      max = Math.max(max, s.maxError(samples, s.synthesize(arms, rate, samples.length)));
+    }
+    return max;
+  });
+  test('Time energy vs. all-bin energy (relative)', () =>
+    Math.max(...[data, ...records].map(v => relative(v.timeEnergy, v.frequencyEnergy))));
+  test('Zero input and single-sample inverse', () => {
+    const a = s.analyze(new Float64Array(32)), b = s.analyze([1]);
+    return Math.max(a.timeEnergy, a.frequencyEnergy, a.error, b.error, Math.abs(b.frequencyEnergy - 1));
+  });
+  test('Longer observations preserve each earlier sample', () =>
+    Math.max(...records.slice(1).map(({ samples }) =>
+      s.maxError(samples, records[3].samples.slice(0, samples.length)))));
+  test('Two tones share a coarse bin, then split', () => {
+    const pair = [];
+    for (let k = 1; k <= band * limit; k++) {
+      const f = k / limit;
+      if (!Number.isInteger(f) && rounds[1].matches(f)) pair.push(f);
+    }
+    if (pair.length !== 2 || Math.round(pair[0]) !== Math.round(pair[1])) return 1;
+    const m = Math.round(pair[0]);
+    const height = (i, f) => s.wind(records[i].samples, rate, f).distance;
+    return height(1, m) > height(3, m) && pair.every(f => height(3, f) > height(3, m)) ? 0 : 1;
+  });
+  test('Selected measured pairs recover each clean wave', () => {
+    let max = 0;
+    for (const record of rounds) {
+      const { bins, samples } = record.clip(record.duration);
+      const arms = [];
+      for (let k = 1; k <= band * record.duration; k++) {
+        const a = s.arm(bins, rate, k);
+        if (a.length > (1 + s.spec.noise) / 2) arms.push(a);
+      }
+      if (arms.length !== count) return 1;
+      max = Math.max(max, record.projectionError(s.synthesize(arms, rate, samples.length)));
+    }
+    return max;
+  });
+  test('Aliasing: different waves, same low-rate samples', () => {
+    const { fast, slow, referenceTone } = s.spec;
+    if (s.fold(referenceTone, fast) !== referenceTone || s.fold(referenceTone, slow) !== slow - referenceTone) return 1;
+    const a = s.samplingExample(slow);
+    return s.maxError(a.samples, a.samples.map((_, i) => a.apparent(i / slow)));
+  });
+  return rows;
+}
+</script>
+
+<script id="signal-display">
+/* Browser interface. Signal supplies the data for every plot. Only the moving
+   overlays repaint during playback. Nothing is fetched or sent anywhere. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const { rate, band, level, count, guesses, first, limit, practice, fast, slow } = Signal.spec;
+  const { turn } = Signal;
+  const zoom = 6, speed = 1 / 8;
+  const modeButtons = [...document.querySelectorAll('[data-mode]')];
+  const sheets = [...document.querySelectorAll('[data-sheet]')];
+  const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
+  const setUse = (id, name) => $(id).setAttribute('href', '#i-' + name);
+  const pressed = (item, yes) => item.setAttribute('aria-pressed', String(yes));
+  const label = (id, str) => {
+    if ($(id).textContent !== str) $(id).textContent = str;
+  };
+  const exp = x => (x === 0 ? '0' : x.toExponential(2).replace('e-', 'e−'));
+  const complex = (a, b) => `${Number(a.toFixed(5))} ${b < 0 ? '−' : '+'} ${Math.abs(b).toFixed(5)}i`;
+  const colors = ['--tide', '--hot', '--violet'];
+  const lightArms = ['#55f3de', '#ff9556', '#c5a1ff'];
+  const periods = [first, practice, limit];
+  const records = {};
+  let mode = 'play', demoRate = fast, inverseOn = true;
+  let s, palette, scope, wave;
+  let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let visible = true, frame = 0, lastFrame = 0;
+  let redraw = 0;
+
+  function newRound(challenge) {
+    const tape = Signal.makeRecording(challenge);
+    const duration = challenge ? first : practice;
+    const data = tape.clip(duration);
+    // Start on a quiet setting so the first distant center is a discovery.
+    let f = band / 4;
+    while (f > 0 && Signal.wind(data.samples, rate, f).distance > level / 4) f -= 1 / duration;
+    return {
+      challenge, tape, duration, data, f, time: 0, left: guesses,
+      found: [], enabled: [], arms: [], mix: false, rebuilt: null,
+      log: new Map(periods.map(t => [t, new Map()])), message: '', kind: ''
+    };
+  }
+  const complete = () => s.found.length === count;
+  const lost = () => !complete() && s.left === 0;
+  const strength = () => s.center.distance;
+  function notice(message = '', kind = '') {
+    s.message = message;
+    s.kind = kind;
+  }
+  function measure() {
+    s.center = Signal.wind(s.data.samples, rate, s.f, true);
+    if (s.challenge) s.log.get(s.duration).set(s.f, strength());
+  }
+  function mixArms() {
+    s.arms = s.found.map(f => Signal.arm(s.data.bins, rate, f * s.duration));
+    const on = s.arms.filter((a, i) => s.enabled[i]);
+    s.rebuilt = Signal.synthesize(on, rate, s.data.samples.length);
+    s.cleanError = s.tape.projectionError(s.rebuilt);
+  }
+  function setMode(next, renew = false) {
+    mode = next;
+    const key = mode === 'challenge' ? 'challenge' : 'practice';
+    if (!records[key] || renew) records[key] = newRound(key === 'challenge');
+    s = records[key];
+    measure();
+    for (const b of modeButtons) pressed(b, mode === b.dataset.mode);
+    $('understandMore').hidden = mode !== 'understand';
+    $('mathMore').hidden = mode !== 'mathematics';
+    $('challengeMore').hidden = !s.challenge;
+    updateUI();
+  }
+  function tune(value) {
+    if (s.mix) return;
+    const snapped = clamp(Math.round(value * s.duration) / s.duration, 0, band);
+    if (s.f === snapped) return;
+    s.f = snapped;
+    measure();
+    notice();
+    updateDial();
+    updateStatus();
+    if (mode === 'mathematics') updateMath();
+    queueDrawing(false);
+  }
+  function extend() {
+    if (!s.challenge || s.duration >= s.tape.duration || lost() || s.mix) return;
+    s.duration *= 2;
+    s.data = s.tape.clip(s.duration);
+    measure();
+    notice('More of the same signal. Revisit the peaks and try the finer steps.');
+    updateUI();
+  }
+  function action() {
+    if (s.mix) {
+      s.mix = false;
+      notice();
+    } else if (lost()) {
+      setMode(mode, true);
+      return;
+    } else if (complete()) {
+      s.mix = true;
+      s.enabled = s.found.map(() => true);
+      mixArms();
+      notice();
+    } else if (!s.found.includes(s.f)) {
+      if (s.challenge) s.left--;
+      if (s.tape.matches(s.f)) {
+        s.found.push(s.f);
+        notice(`${s.f} Hz locked! Turn the dial to find another tone.`, 'positive');
+      } else if (s.challenge && s.duration < limit) {
+        notice('No lock. A short recording can hide two tones in one peak. Try a longer clip.', 'negative');
+      } else {
+        notice('No lock yet. Try another frequency and watch for a larger center distance.', 'negative');
+      }
+    }
+    updateUI();
+  }
+  const presets = {
+    play: ['Find the tones', 'Find three tones in the noise. Turn the dial and lock a tone when the orange dot moves far from the center.'],
+    understand: ['Why does it move?', 'Wind the same recording at different speeds. Watch where the samples balance. Try slower sampling below.'],
+    mathematics: ['Measure a frequency', 'Turn the dial to select a frequency bin. Compare the winding with the DFT and check the energy below.'],
+    challenge: ['Catch the close pair', 'Find all three tones. Two are close together. Use your recording time to tell them apart.']
+  };
+  function mixPrompt() {
+    return paused ? 'Press play to see the arms rotate. Switch any arm off to see how it changes the orange wave.' :
+      'Switch arms on and off. The tip’s left-to-right motion draws the orange wave below.';
+  }
+  function updateUI() {
+    const [title, prompt] = presets[mode];
+    label('heading', s.mix ? 'Rebuild the signal' : title);
+    setUse('headingGlyph', s.mix ? 'build' : s.challenge ? 'cup' : 'tune');
+    label('prompt', s.mix ? mixPrompt() : prompt);
+    label('duration', String(s.duration));
+    label('sampleCount', String(s.data.samples.length));
+    $('tuner').hidden = $('strength').hidden = s.mix;
+    $('mix').hidden = !s.mix;
+    $('challengeBar').hidden = !s.challenge || s.mix;
+    if (s.challenge) {
+      label('budget', `${s.duration} of ${limit} s used`);
+      label('guesses', `${s.left} ${s.left === 1 ? 'try' : 'tries'} left`);
+      const more = s.duration < limit;
+      $('extend').disabled = !more || lost();
+      label('extend', more ? `Record +${s.duration} s` : 'Time used up');
+      label('logMessage', `Dial spacing: ${1 / s.duration} Hz · ${s.data.samples.length} samples`);
+    }
+    if (s.mix) updateArms();
+    updateBank();
+    updateDial();
+    updateStatus();
+    updatePause();
+    $('cleanKey').hidden = !s.mix;
+    $('inverseToggle').hidden = mode !== 'mathematics' || s.mix;
+    pressed($('inverseToggle'), inverseOn);
+    label('plotTitle', s.mix ? 'Rebuilt signal' : 'Signal over time');
+    if (mode === 'mathematics') updateMath();
+    if (mode === 'understand') updateAlias();
+    queueDrawing(true);
+  }
+
+  const graduations = [];
+  for (let i = 0; i <= 32; i++) {
+    const tick = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    tick.setAttribute('d', i % 4 === 0 ? 'M70 3v9' : 'M70 4v4');
+    tick.setAttribute('transform', `rotate(${270 * i / 32 - 135} 70 70)`);
+    $('marks').append(tick);
+    graduations.push(tick);
+  }
+  function updateDial() {
+    const fraction = s.f / band;
+    const high = strength() > level / 3;
+    const step = 1 / s.duration;
+    const range = $('frequency');
+    range.step = step;
+    range.value = s.f;
+    range.style.setProperty('--fill', `${100 * fraction}%`);
+    $('knob').setAttribute('aria-valuenow', s.f);
+    $('knob').setAttribute('aria-valuetext', `${s.f} hertz`);
+    $('marker').style.transform = `rotate(${270 * fraction - 135}deg)`;
+    graduations.forEach((tick, i) => tick.classList.toggle('lit', i <= 32 * fraction));
+    $('down').disabled = s.f <= 0;
+    $('up').disabled = s.f >= band;
+    label('hz', String(s.f));
+    label('resolution', `${step} Hz steps`);
+    label('distance', strength().toFixed(3));
+    $('distance').classList.toggle('high', high);
+    $('meterBar').style.width = `${Math.min(1, 2 * strength() / level) * 100}%`;
+    $('meterBar').classList.toggle('max', high);
+    label('scopeCaption', s.mix ? 'Arm tip' : `Center ×${zoom}`);
+    $('scope').setAttribute('aria-label', s.mix ? 'Rotating arms. Horizontal tip position is the sum of the enabled tones.' :
+      `Winding at ${s.f} hertz. Center distance ${strength().toFixed(3)}. Orange marker magnified ${zoom} times.`);
+  }
+  function updateStatus() {
+    let message = s.message, kind = s.kind;
+    let button = 'Lock tone', glyph = 'target', disabled = false;
+    if (s.mix) {
+      button = 'Back to dial';
+      glyph = 'arrow';
+      if (s.enabled.every(Boolean)) {
+        message = (s.challenge ? 'Challenge complete! ' : '') + 'All three arms restore the clean signal. The teal trace still contains the noise.';
+        kind = 'positive';
+      } else {
+        message = s.enabled.some(Boolean) ? 'Each arm adds one wave. Switch it back on to see what changes.' :
+          'No arms, no wave. Add one arm and watch the tip move from side to side.';
+      }
+    } else if (lost()) {
+      button = 'New challenge';
+      glyph = 'reset';
+      message = 'No tries left. Start a new challenge and compare the short and long recordings before locking.';
+      kind = 'negative';
+    } else if (complete()) {
+      button = 'Rebuild signal';
+      glyph = 'build';
+      message = 'All three tones locked! Put their rotating arms together to draw the clean signal.';
+      kind = 'positive';
+    } else if (s.found.includes(s.f)) {
+      button = 'Tone locked';
+      glyph = 'check';
+      disabled = true;
+      message = `${s.f} Hz is in the bank. Turn the dial to find another tone.`;
+      kind = 'positive';
+    } else if (kind === 'negative') {
+      button = 'No lock · turn the dial';
+      glyph = 'tune';
+      disabled = true;
+    } else if (!message) {
+      if (s.challenge) {
+        message = 'Your scan log below keeps the measurements you make. Each lock costs one try.';
+      } else if (strength() > level / 3) {
+        message = 'A big pull! Try locking this frequency, or check the steps beside it.';
+      } else if (mode === 'understand') {
+        message = 'The pulls nearly cancel. See the wrapping and sampling experiments below.';
+      } else if (mode === 'mathematics') {
+        message = `Bin ${s.f * s.duration}: the center is the average of ${s.data.samples.length} complex points.`;
+      } else {
+        message = 'The pulls nearly cancel here. Collect all three tones to rebuild the clean signal.';
+      }
+    }
+    $('action').disabled = disabled;
+    $('action').classList.toggle('failed', disabled && kind === 'negative');
+    label('actionText', button);
+    setUse('actionGlyph', glyph);
+    $('hint').className = kind;
+    label('hint', message);
+  }
+
+  // A miniature trace is only made after a lock, from that measured pair.
+  function miniTrace(i) {
+    const a = Signal.arm(s.data.bins, rate, s.found[i] * s.duration);
+    let d = '';
+    for (let j = 0; j <= 96; j++) {
+      const y = 15 - 11 * Math.cos(turn * a.hz * j / (4 * 96) + a.phase);
+      d += `${j ? 'L' : 'M'}${j + 2} ${y.toFixed(2)}`;
+    }
+    return `<svg viewBox="0 0 100 30" class="sine" aria-hidden="true" preserveAspectRatio="none"><path d="${d}" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" fill="none"/></svg>`;
+  }
+  function updateBank() {
+    const n = s.mix ? s.enabled.filter(Boolean).length : s.found.length;
+    label('bankTitle', s.mix ? 'Arms in motion' : 'Tone bank');
+    label('tally', `${n} of ${count}`);
+    $('tally').className = n === count ? 'verdict positive' : 'verdict';
+    $('bank').innerHTML = Array.from({ length: count }, (_, i) => {
+      if (i >= s.found.length) return `<li><svg class="icon" aria-hidden="true"><use href="#i-empty"/></svg>Tone ${i + 1}</li>`;
+      const off = s.mix && !s.enabled[i];
+      return `<li class="stored${off ? ' off' : ''}" style="--arm:var(${colors[i]})">${miniTrace(i)}${off ? 'Off' : `${s.found[i]} Hz`}</li>`;
+    }).join('');
+  }
+  const armButtons = Array.from({ length: count }, (_, i) => {
+    const b = document.createElement('button');
+    b.className = 'arm-row';
+    b.id = 'arm' + (i + 1);
+    b.style.setProperty('--arm', `var(${colors[i]})`);
+    b.addEventListener('click', () => {
+      s.enabled[i] = !s.enabled[i];
+      mixArms();
+      updateUI();
+    });
+    $('mix').append(b);
+    return b;
+  });
+  function updateArms() {
+    armButtons.forEach((b, i) => {
+      b.setAttribute('aria-label', `Arm ${i + 1}, ${s.found[i]} hertz`);
+      pressed(b, s.enabled[i]);
+      b.innerHTML = `${miniTrace(i)}<b>${s.found[i]} Hz</b><span class="check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>`;
+    });
+  }
+  function updateAlias() {
+    pressed($('fast'), demoRate === fast);
+    pressed($('slow'), demoRate === slow);
+    $('aliasKey').hidden = demoRate !== slow;
+    const message = demoRate === slow ?
+      'The 2 Hz wave hits every dot, too. The samples cannot tell it apart from 6 Hz. This is aliasing.' :
+      'The sample rate is above twice the wave frequency. You can see all six cycles.';
+    label('aliasMessage', message);
+    $('aliasPlot').setAttribute('aria-label', message);
+  }
+  function updateMath() {
+    const d = s.data, n = d.samples.length;
+    const k = s.f * s.duration;
+    const x = d.bins.re[k] / n, y = d.bins.im[k] / n;
+    const m = s.center;
+    const delta = Math.hypot(x - m.re, y - m.im);
+    const energyDiff = Math.abs(d.timeEnergy - d.frequencyEnergy);
+    label('scopeInfo', `N = ${n} · ${rate} samples/s · Δf = ${1 / s.duration} Hz · k = ${k}`);
+    $('centerCheck').innerHTML = `Center: <b>${complex(m.re, m.im)}</b><br>DFT/N: <b>${complex(x, y)}</b><br>Difference: ${exp(delta)}`;
+    $('inverseCheck').innerHTML = `Samples: <b>${n}</b><br>Bins used: <b>${n}</b><br>Max error: ${exp(d.error)}`;
+    $('energyCheck').innerHTML = `Time: <b>${d.timeEnergy.toFixed(6)}</b><br>Frequency: <b>${d.frequencyEnergy.toFixed(6)}</b><br>Difference: ${exp(energyDiff)}`;
+    if (s.mix) {
+      const text = s.enabled.every(Boolean) ? `Clean-wave max error: ${exp(s.cleanError)}.` : 'Enable all three arms to compare with the clean input.';
+      label('pairInfo', text + ' Return to the dial to see the all-bin overlay.');
+    } else {
+      const a = Signal.arm(d.bins, rate, k);
+      const phase = a.length < 1e-12 ? 'undefined at zero' : `${a.phase.toFixed(4)} rad`;
+      $('pairInfo').innerHTML = `<b>${s.f} Hz</b> · ${k === 0 ? 'DC length |C|' : 'Arm length 2|C|'} = ${a.length.toFixed(5)} · Starting phase = ${phase}. The dial measures one coefficient, not the total signal energy.`;
+    }
+  }
+
+
+
+  // All drawing uses CSS pixels, with backing resolution capped for phones.
+  function readChartColors() {
+    const style = getComputedStyle(document.documentElement);
+    const color = name => style.getPropertyValue('--' + name).trim();
+    palette = {
+      line: color('chart-line'), zero: color('chart-zero'), text: color('chart-text'),
+      ink: color('ink'), paper: color('page'), green: color('chart-actual'),
+      orange: color('hot'), log: colors.map(v => style.getPropertyValue(v).trim())
+    };
+  }
+  function prepare(canvas, w, h, square = false) {
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(w * ratio)), height = Math.max(1, Math.round(h * ratio));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    if (square) {
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+    }
+    const c = canvas.getContext('2d');
+    c.setTransform(width / w, 0, 0, height / h, 0, 0);
+    c.clearRect(0, 0, w, h);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    return c;
+  }
+  function circle(c, x, y, radius, fill, stroke = null, width = 1) {
+    c.beginPath();
+    c.arc(x, y, radius, 0, turn);
+    if (fill) {
+      c.fillStyle = fill;
+      c.fill();
+    }
+    if (stroke) {
+      c.lineWidth = width;
+      c.strokeStyle = stroke;
+      c.stroke();
+    }
+  }
+  function line(c, x1, y1, x2, y2, color, size = 1) {
+    c.beginPath();
+    c.moveTo(x1, y1);
+    c.lineTo(x2, y2);
+    c.lineWidth = size;
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  function drawScope() {
+    const box = $('scope');
+    const size = Math.max(1, Math.floor(Math.min(box.clientWidth, box.clientHeight)));
+    const c = prepare($('scopeFace'), size, size, true);
+    const hand = prepare($('scopeHand'), size, size, true);
+    const o = size / 2, rim = o * .98, r = o * .85;
+    const full = s.mix ? count * level * 1.04 : Math.max(8, s.data.extent, zoom * strength());
+    const scale = r / full;
+    const marker = clamp(size / 43, 4.8, 8.2);
+    scope = { hand, size, o, r, scale, marker };
+    const outer = c.createLinearGradient(0, 0, size * .67, size);
+    outer.addColorStop(0, '#defbff');
+    outer.addColorStop(.36, '#92c0cc');
+    outer.addColorStop(.52, '#325877');
+    outer.addColorStop(.84, '#8cb4c6');
+    outer.addColorStop(1, '#183456');
+    const face = c.createRadialGradient(o, o, 1, o, o, rim);
+    face.addColorStop(0, '#123949');
+    face.addColorStop(.68, '#0a2b40');
+    face.addColorStop(1, '#06192e');
+    circle(c, o, o, rim, outer, '#152b46', size * .008);
+    circle(c, o, o, rim * .966, face, '#041729', size * .008);
+    circle(c, o, o, r, null, '#72d8de83', 1.2);
+    for (let j = 0; j < 72; j++) {
+      const a = turn * j / 72;
+      const major = j % 6 === 0;
+      const x = Math.cos(a), y = Math.sin(a);
+      const inside = r * (major ? 1.018 : 1.055);
+      line(c, o + inside * x, o + inside * y, o + r * x * 1.082, o + r * y * 1.082,
+        major ? '#c1f3f3' : '#61babe99', major ? 1.7 : .9);
+    }
+    for (const a of [.25, .5, .75]) circle(c, o, o, a * r, null, '#54959f73', .9);
+    line(c, o - r, o, o + r, o, '#8ed8d78c');
+    line(c, o, o - r, o, o + r, '#8ed8d78c');
+    if (!s.mix) {
+      const { x, y } = s.center;
+      const n = x.length;
+      c.beginPath();
+      for (let j = 0; j < n; j++) c.lineTo(o + x[j] * scale, o - y[j] * scale);
+      c.strokeStyle = '#58eee1';
+      c.lineWidth = size < 210 ? .92 : 1.12;
+      c.globalAlpha = clamp(.34 * Math.sqrt(512 / n) * Math.sqrt(size / 280), .14, .49);
+      c.stroke();
+      c.globalAlpha = 1;
+      // Individual points are the weights in the mean, not the line segments.
+      c.fillStyle = '#aefff287';
+      const dot = clamp(size / 195, 1, 1.85);
+      for (let j = 0; j < n; j++) {
+        c.fillRect(o + x[j] * scale - dot / 2, o - y[j] * scale - dot / 2, dot, dot);
+      }
+    }
+  }
+  function drawWinding(i) {
+    const { hand: c, size, o, r, scale, marker } = scope;
+    const m = s.center;
+    const a = turn * s.f * i / rate;
+    const px = o + scale * m.x[i], py = o - scale * m.y[i];
+    c.clearRect(0, 0, size, size);
+    // The radius points along the unit vector; a negative sample crosses zero.
+    const ex = o + r * Math.cos(a), ey = o + r * Math.sin(a);
+    line(c, o, o, ex, ey, '#b4f5f989', 1.3);
+    circle(c, ex, ey, marker * .52, '#a8fff5');
+    c.beginPath();
+    for (let j = Math.max(0, i - 7); j <= i; j++) c.lineTo(o + m.x[j] * scale, o - m.y[j] * scale);
+    c.strokeStyle = '#91fff4';
+    c.lineWidth = 1.7;
+    c.stroke();
+    circle(c, px, py, marker * .62, '#fff', '#0a5358', 1.4);
+    const dx = m.re * scale, dy = -m.im * scale;
+    const cx = o + dx * zoom, cy = o + dy * zoom;
+    line(c, o, o, cx, cy, '#051d37ab', marker * .85);
+    line(c, o, o, cx, cy, '#ff9b56', marker * .47);
+    circle(c, o, o, marker * .72, '#0c233a', '#efffff', 1.8);
+    circle(c, cx, cy, marker * 1.86, '#ff7d4136');
+    circle(c, cx, cy, marker * 1.25, '#572b29');
+    circle(c, cx, cy, marker, '#ff7c38', '#fff4d7', marker * .27);
+  }
+  function drawArms(t) {
+    const { hand: c, size, o, r, scale, marker } = scope;
+    c.clearRect(0, 0, size, size);
+    let x = o, y = o;
+    const dots = [{ x, y, color: '#fff' }];
+    for (let j = 0; j < s.arms.length; j++) {
+      if (!s.enabled[j]) continue;
+      const a = s.arms[j], p = Signal.endpoint(a, t), color = lightArms[j];
+      const nx = x + p.x * scale, ny = y - p.y * scale;
+      circle(c, x, y, a.length * scale, null, color + '9c', 1.25);
+      line(c, x, y, nx, ny, '#0a233c', marker * .92);
+      line(c, x, y, nx, ny, color, marker * .59);
+      x = nx;
+      y = ny;
+      dots.push({ x, y, color });
+    }
+    c.setLineDash([3, 4]);
+    line(c, x, y, x, o, '#ffc693', 2);
+    c.setLineDash([]);
+    line(c, o, o, x, o, '#ffae72', 2.7);
+    for (const p of dots) circle(c, p.x, p.y, marker * .65, p.color, '#0a2538', 1.3);
+    circle(c, x, o, marker * .65, '#fff', '#ed6327', 1.6);
+    circle(c, x, y, marker, '#ff7c38', '#fff6dc', 1.8);
+  }
+
+  // Cartesian plot helpers. The right boundary is T, not the last sample time.
+  function axes(id, boxID, units, xmax, ymin, ymax, steps, ysteps) {
+    const box = $(boxID);
+    const w = Math.max(1, box.clientWidth), h = Math.max(1, box.clientHeight);
+    const c = prepare($(id), w, h);
+    const tiny = w < 470;
+    const left = tiny ? 29 : 35, top = 10;
+    const width = Math.max(1, w - left - (tiny ? 20 : 25)), height = Math.max(1, h - top - 26);
+    const x = v => left + width * v / xmax;
+    const y = z => top + height * (ymax - z) / (ymax - ymin);
+    c.font = `500 ${tiny ? 11 : 12}px system-ui, sans-serif`;
+    c.fillStyle = palette.text;
+    c.textBaseline = 'middle';
+    c.textAlign = 'center';
+    for (let j = 0; j <= steps; j++) {
+      const t = xmax * j / steps;
+      line(c, x(t), top, x(t), top + height, palette.line);
+      const value = Number(t.toFixed(2));
+      c.fillText(`${value}${j === steps ? ' ' + units : ''}`, x(t), top + height + 16);
+    }
+    c.textAlign = 'right';
+    for (let j = 0; j <= ysteps; j++) {
+      const v = Number((ymin + j * (ymax - ymin) / ysteps).toFixed(3));
+      line(c, left, y(v), left + width, y(v), v === 0 ? palette.zero : palette.line, v === 0 ? 1.3 : 1);
+      c.fillText(String(v).replace('-', '−'), left - 7, y(v));
+    }
+    return { c, w, h, x, y, top, height };
+  }
+  function series(p, values, sampling, color, lineWidth, dash = false) {
+    const { c, x, y } = p;
+    c.beginPath();
+    for (let j = 0; j < values.length; j++) c.lineTo(x(j / sampling), y(values[j]));
+    c.lineWidth = lineWidth;
+    c.strokeStyle = color;
+    if (dash) c.setLineDash([6, 3.5]);
+    c.stroke();
+    if (dash) c.setLineDash([]);
+  }
+  function drawSignal() {
+    const max = 2 * Math.ceil(Math.max(s.data.extent, count * level) / 2);
+    const chart = axes('trace', 'wavePlot', 's', s.duration, -max, max, 4, 4);
+    const { c, w, h } = chart;
+    const cursor = prepare($('cursor'), w, h);
+    const compare = mode === 'mathematics' && inverseOn && !s.mix;
+    c.globalAlpha = s.mix ? .3 : 1;
+    const width = w < 480 || s.duration === limit ? .98 : 1.38;
+    series(chart, s.data.samples, rate, palette.green, compare ? width + .6 : width);
+    c.globalAlpha = 1;
+    if (s.mix) series(chart, s.rebuilt, rate, palette.orange, 2.3);
+    if (compare) series(chart, s.data.inverse, rate, palette.orange, width, true);
+    wave = { ...chart, cursor };
+    const extra = s.mix ? ' Rebuilt wave in orange.' : compare ? ' Dashed inverse trace overlaid.' : '';
+    $('wavePlot').setAttribute('aria-label', `${s.data.samples.length} noisy samples over ${s.duration} seconds. Amplitude scale from minus ${max} to ${max} arbitrary units.${extra}`);
+  }
+  function drawSample(i) {
+    const { w, h, top, height, cursor: c, x, y } = wave;
+    const v = s.mix ? s.rebuilt[i] : s.data.samples[i];
+    const px = x(i / rate);
+    c.clearRect(0, 0, w, h);
+    line(c, px, top, px, top + height, palette.orange, 1.5);
+    circle(c, px, y(v), 4.4, palette.orange, palette.paper, 1.8);
+  }
+  function drawAlias() {
+    const a = Signal.samplingExample(demoRate);
+    const p = axes('aliasChart', 'aliasPlot', 's', 1, -1, 1, 4, 2);
+    const path = curve => Float64Array.from({ length: 481 }, (_, i) => curve(i / 480));
+    series(p, path(a.original), 480, palette.green, 2.2);
+    if (demoRate === slow) series(p, path(a.apparent), 480, palette.orange, 2.5, true);
+    a.samples.forEach((v, i) => circle(p.c, p.x(i / demoRate), p.y(v), 4.2, palette.ink, palette.paper, 1.6));
+  }
+  function drawLog() {
+    let maximum = 1;
+    for (const readings of s.log.values()) {
+      for (const level of readings.values()) maximum = Math.max(maximum, Math.ceil(level * 2) / 2);
+    }
+    const p = axes('logChart', 'historyPlot', 'Hz', band, 0, maximum, window.innerWidth < 520 ? 4 : 8, maximum * 2);
+    const { c, x, y, top } = p;
+    c.setLineDash([4, 3]);
+    line(c, x(s.f), top, x(s.f), y(0), palette.text);
+    c.setLineDash([]);
+    periods.forEach((t, i) => {
+      const color = palette.log[i];
+      for (const [f, d] of s.log.get(t)) {
+        line(c, x(f), y(0), x(f), y(d), color + '7d', 1.6);
+        circle(c, x(f), y(d), 4.6 - i * .5, color, palette.paper, 1.1);
+      }
+    });
+  }
+
+  function drawMotion() {
+    if (!scope || !wave) return;
+    const i = clamp(Math.floor(s.time * rate), 0, s.data.samples.length - 1);
+    if (s.mix) drawArms(i / rate);
+    else drawWinding(i);
+    drawSample(i);
+  }
+  function queueDrawing(all) {
+    if (redraw) {
+      if (!all) return;
+      cancelAnimationFrame(redraw);
+    }
+    redraw = requestAnimationFrame(() => {
+      redraw = 0;
+      drawScope();
+      if (all || !wave) {
+        drawSignal();
+        if (mode === 'understand') drawAlias();
+      }
+      if (s.challenge) drawLog();
+      drawMotion();
+    });
+  }
+  function running() {
+    return !paused && visible && !document.hidden && !$('notes').open;
+  }
+  function tick(now) {
+    if (!running()) {
+      frame = 0;
+      return;
+    }
+    if (!lastFrame) lastFrame = now;
+    if (now - lastFrame >= 1000 / 30 - 1) {
+      const elapsed = Math.min(.15, (now - lastFrame) / 1000);
+      lastFrame = now;
+      s.time = (s.time + elapsed * speed) % s.duration;
+      drawMotion();
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  function schedule() {
+    const on = running();
+    $('scene').classList.toggle('rest', !on);
+    if (on && !frame) {
+      lastFrame = 0;
+      frame = requestAnimationFrame(tick);
+    } else if (!on && frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  }
+  function updatePause() {
+    const description = paused ? 'Resume playback' : 'Pause playback';
+    $('pause').setAttribute('aria-label', description);
+    $('pause').title = description + ' (P)';
+    setUse('pauseGlyph', paused ? 'play' : 'pause');
+    $('statusTag').dataset.state = paused ? 'paused' : s.mix ? 'mixed' : 'receiving';
+    label('status', paused ? 'Paused' : s.mix ? 'Rebuilding' : 'Receiving');
+    if (s.mix) label('prompt', mixPrompt());
+    schedule();
+  }
+
+
+
+  // Pointer, keyboard and conventional range-input paths share one quantizer.
+  const knob = $('knob');
+  let drag = null;
+  function turnKnob(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.center) {
+      const change = (e.clientX - drag.startX) - (e.clientY - drag.startY);
+      tune(drag.original + change * band / (drag.width * 1.3));
+    } else {
+      if (Math.hypot(dx, dy) < .08 * drag.width) return;
+      const angle = 360 * Math.atan2(dx, -dy) / turn;
+      if (drag.last === null) {
+        drag.angle = clamp(angle, -135, 135);
+      } else {
+        const change = (angle - drag.last + 540) % 360 - 180;
+        drag.angle = clamp(drag.angle + change, -135, 135);
+      }
+      drag.last = angle;
+      tune(band * (drag.angle / 270 + .5));
+    }
+  }
+  knob.addEventListener('pointerdown', e => {
+    if (drag || e.button !== 0) return;
+    const b = knob.getBoundingClientRect();
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    drag = { id: e.pointerId, x, y, width: b.width, original: s.f, startX: e.clientX, startY: e.clientY,
+      center: Math.hypot(e.clientX - x, e.clientY - y) < b.width * .23, last: null };
+    knob.setPointerCapture(e.pointerId);
+    knob.focus({ preventScroll: true });
+    turnKnob(e);
+  });
+  knob.addEventListener('pointermove', turnKnob);
+  knob.addEventListener('lostpointercapture', () => { drag = null; });
+  knob.addEventListener('keydown', e => {
+    const step = 1 / s.duration;
+    const values = { ArrowLeft: s.f - step, ArrowDown: s.f - step,
+      ArrowUp: s.f + step, ArrowRight: s.f + step,
+      PageDown: s.f - 4 * step, PageUp: s.f + 4 * step, Home: 0, End: band };
+    if (Object.prototype.hasOwnProperty.call(values, e.key)) {
+      e.preventDefault();
+      tune(values[e.key]);
+    }
+  });
+  $('frequency').addEventListener('input', e => tune(e.target.valueAsNumber));
+  $('down').addEventListener('click', () => tune(s.f - 1 / s.duration));
+  $('up').addEventListener('click', () => tune(s.f + 1 / s.duration));
+  $('extend').addEventListener('click', extend);
+  $('action').addEventListener('click', action);
+  $('pause').addEventListener('click', () => {
+    paused = !paused;
+    updatePause();
+  });
+  $('reset').addEventListener('click', () => setMode(mode, true));
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $('notes').open) return;
+    if (e.key.toLowerCase() === 'p') $('pause').click();
+  });
+  for (const b of modeButtons) b.addEventListener('click', () => setMode(b.dataset.mode));
+  $('inverseToggle').addEventListener('click', () => {
+    inverseOn = !inverseOn;
+    pressed($('inverseToggle'), inverseOn);
+    queueDrawing(true);
+  });
+  for (const id of ['fast', 'slow']) {
+    $(id).addEventListener('click', () => {
+      demoRate = Signal.spec[id];
+      updateAlias();
+      drawAlias();
+    });
+  }
+
+  // Reference page theme contract: shared key, URL request and accessible switch.
+  const themeSwitch = document.getElementById('themeSwitch');
+  const showTheme = () => themeSwitch.setAttribute('aria-pressed', String(Theme.get() === 'dark'));
+  function applyTheme(value) {
+    Theme.set(value);
+    showTheme();
+    readChartColors();
+    queueDrawing(true);
+  }
+  themeSwitch.addEventListener('click', () => applyTheme(Theme.get() === 'dark' ? 'light' : 'dark'));
+  window.addEventListener('storage', e => {
+    if (e.key === 'break-it-theme' && ['light', 'dark'].includes(e.newValue)) applyTheme(e.newValue);
+  });
+
+  const notes = $('notes');
+  function showSheet(chosen) {
+    for (const b of sheets) {
+      const active = b.dataset.sheet === chosen;
+      pressed(b, active);
+      $(b.dataset.sheet + 'Sheet').hidden = !active;
+    }
+    $('sheetBody').scrollTop = 0;
+  }
+  for (const b of sheets) b.addEventListener('click', () => showSheet(b.dataset.sheet));
+  $('openNotes').addEventListener('click', () => {
+    showSheet('model');
+    notes.showModal();
+    schedule();
+  });
+  $('closeNotes').addEventListener('click', () => notes.close());
+  notes.addEventListener('close', schedule);
+  notes.addEventListener('click', e => {
+    if (e.target !== notes) return;
+    const b = notes.getBoundingClientRect();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) notes.close();
+  });
+  $('runTests').addEventListener('click', () => {
+    const run = $('runTests');
+    run.disabled = true;
+    label('testStatus', 'Checking…');
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        const rows = runSignalTests();
+        const good = rows.filter(row => row.passed).length;
+        label('testStatus', `${good} of ${rows.length} passed`);
+        $('testStatus').className = good === rows.length ? 'positive' : 'negative';
+        $('checkList').innerHTML = rows.map(row => {
+          const result = row.passed ? 'Pass' : 'Fail';
+          return `<div class="test-line"><span class="${row.passed ? 'positive' : 'negative'}">${result}</span><strong>${row.name}</strong><small>${exp(row.error)}</small></div>`;
+        }).join('');
+      } finally {
+        run.disabled = false;
+      }
+    }, 0));
+  });
+
+  showTheme();
+  readChartColors();
+  setMode('play');
+  document.addEventListener('visibilitychange', schedule);
+  window.addEventListener('resize', () => queueDrawing(true));
+  if ('ResizeObserver' in window) {
+    const resize = new ResizeObserver(() => queueDrawing(true));
+    for (const id of ['scope', 'wavePlot', 'aliasPlot', 'historyPlot']) resize.observe($(id));
+  }
+  if ('IntersectionObserver' in window) {
+    const visibility = new Map();
+    const observer = new IntersectionObserver(entries => {
+      for (const e of entries) visibility.set(e.target, e.isIntersecting);
+      visible = [...visibility.values()].some(Boolean);
+      schedule();
+    });
+    observer.observe($('scene'));
+    observer.observe($('wavePlot'));
+  }
+})();
+</script>
+</body>
+</html>

@@ -18,7 +18,9 @@ header p { margin-top: 12px; font-size: 20px; color: var(--quiet); }
 .switch [aria-pressed="true"], .switch [aria-pressed="true"]:hover { background: #ffb63d; color: #171c40; }
 .switch button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 56px 34px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px 34px; }
+@media (max-width: 1059px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 679px) { .cards { grid-template-columns: minmax(0, 1fr); } }
 
 /* Each card is its own world: the picture runs down into the card's color. */
 .card {
@@ -31,6 +33,16 @@ html[data-theme="dark"] .valley { --land: #11173c; --words: #dcd3f5; }
 html[data-theme="dark"] .day, html[data-theme="light"] .dusk { display: none; }
 .orbit  { --land: #0a1a48; --button: #5cf0cf; --words: #ccd6ff; }
 
+.bridge { --land: #0b4a5e; --button: #ffb63d; --words: #d3f1f4; }
+.cave   { --land: #0a1024; --button: #5cf0cf; --words: #c9e6f0; }
+.reef   { --land: #06364f; --button: #ff7f42; --words: #c6ebf3; }
+.farm   { --land: #0c2c33; --button: #ffb63d; --words: #d6efdc; }
+.rings  { --land: #0b1c45; --button: #ff7f42; --words: #d5dcff; }
+.desert { --land: #0b1a2b; --button: #5cf0cf; --words: #f3dccd; }
+.chase  { --land: #0c3f73; --button: #ff7f42; --words: #dcebff; }
+html[data-theme="dark"] .bridge { --land: #1b1f4e; --words: #ded6f6; }
+html[data-theme="dark"] .farm { --land: #0c1935; --words: #ded6f6; }
+
 .picture { position: relative; align-self: stretch; margin: 0 -24px; aspect-ratio: 1 / .74; }
 .world { position: absolute; inset: -.5px; width: calc(100% + 1px); height: calc(100% + 1px); object-fit: cover; border-radius: 28px 28px 0 0; -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
 
@@ -41,6 +53,28 @@ html[data-theme="dark"] .day, html[data-theme="light"] .dusk { display: none; }
 .machine .wheel { position: absolute; top: 84.21%; width: 21.05%; translate: -50% -50%; }
 .drone { width: 107%; left: -3.5%; top: 24%; }
 .satellite { width: 112%; left: -6%; top: 8%; }
+
+.bridge .machine { width: 108%; left: -4%; top: 19%; }
+.cave .machine { width: 58%; left: 21%; bottom: 3%; }
+.reef .machine { width: 92%; left: 5%; bottom: 3%; }
+.farm .machine { width: 41%; left: 29.5%; bottom: 26%; transform-origin: 50% 92%; }
+.rings .machine { width: 92%; left: 4%; top: -4%; }
+.desert .machine { width: 66%; left: 17%; bottom: 2%; }
+.chase .machine { width: 84%; left: 0; top: 26%; }
+
+/* Two cards are posters: the picture fills the card and the words sit on it. */
+@media (min-width: 1060px) {
+  .wide { grid-column: span 2; }
+  .wide .picture { position: absolute; inset: 0; margin: 0; aspect-ratio: auto; }
+  .wide .world { border-radius: 28px; -webkit-mask: linear-gradient(#000 45%, #0004 82%, transparent); mask: linear-gradient(#000 45%, #0004 82%, transparent); }
+  .wide > :not(.picture) { position: relative; }
+  .wide h2 { margin-top: auto; font-size: 38px; }
+  .wide p { font-size: 20px; max-width: 34ch; }
+  .wide .play { margin-top: 0; }
+  .bridge .machine { width: 63%; left: 33%; top: 3%; }
+  .chase .machine { width: 54%; left: 11%; top: 7%; }
+  .chase .world { object-position: 50% 0; }
+}
 
 h2 { font-size: 29px; font-weight: 800; line-height: 1.12; letter-spacing: -.02em; margin-top: 12px; }
 .card p { margin: 10px 0 22px; color: var(--words); }
@@ -68,7 +102,31 @@ footer a { color: inherit; }
   .card:is(:hover, :focus-visible) .drone { animation: flip 3.6s ease-in-out infinite; }
   /* It starts to turn slowly and cannot stop. */
   .card:is(:hover, :focus-visible) .satellite { animation: tumble 4s cubic-bezier(.5, 0, .9, .6), turn 1.5s 4s linear infinite; }
+
+  .reef .machine, .farm .machine, .desert .machine, .bridge .machine, .cave .machine { animation: none; }
+  .card:is(:hover, :focus-visible) {
+    /* The arm strains at the end of its reach. */
+    &.reef .machine { transform-origin: 20% 95%; animation: strain 2.6s ease-in-out infinite; }
+    /* Each push leans it further, until it falls. */
+    &.farm .machine { animation: lean 3.4s ease-in-out infinite; }
+    /* The bridge finds its rhythm. */
+    &.bridge .machine { animation: dance .8s ease-in-out infinite alternate; }
+    /* The spaceship loses its bearings. */
+    &.rings .machine { animation: tumble 5s ease-in-out infinite; }
+    /* The dish searches the sky. */
+    &.desert .machine { transform-origin: 50% 90%; animation: scan 2.4s ease-in-out infinite alternate; }
+    /* The robot feels its way around. */
+    &.cave .machine { animation: explore 3s ease-in-out infinite; }
+    /* Forward makes it rise and drop back. */
+    &.chase .machine { animation: drift 4s ease-in-out infinite; }
+  }
 }
+@keyframes strain { 0%, 100% { rotate: 0deg; } 35% { rotate: 9deg; } 42%, 58% { rotate: 8deg; } 46% { rotate: 10deg; } 50% { rotate: 8deg; } 54% { rotate: 10deg; } }
+@keyframes lean { 0% { rotate: 0deg; } 15% { rotate: 6deg; } 32% { rotate: -11deg; } 52% { rotate: 19deg; } 74%, 88% { rotate: -72deg; } 100% { rotate: 0deg; } }
+@keyframes dance { from { scale: 1 1; } to { scale: 1 .55; translate: 0 6%; } }
+@keyframes scan { from { rotate: -7deg; } to { rotate: 9deg; } }
+@keyframes explore { 25% { translate: -13% 0; rotate: -4deg; } 40% { translate: -13% 0; rotate: 3deg; } 75% { translate: 13% 0; rotate: 4deg; } 90% { translate: 13% 0; rotate: -3deg; } }
+@keyframes drift { 30% { translate: 16% -5%; } 65% { translate: 4% -17%; rotate: -6deg; } 100% { translate: 0 0; } }
 @keyframes float { 50% { translate: 0 -9px; } }
 @keyframes turn { to { rotate: 360deg; } }
 @keyframes shake { 25% { translate: 1.5px -2px; rotate: .5deg; } 75% { translate: -1.5px 1px; rotate: -.5deg; } }

@@ -1,0 +1,2661 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0. The complete license covers the simulation and both card images.
+     One file, no network dependencies. Find cart-physics, physics-tests and display below.
+     The only stored setting is the shared light/dark preference. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Can you balance a pole on a short track? Try by hand, test an LQR controller and find the push that beats it. An offline cart–pole lab.">
+<title>The Angry Pendulum</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23153540'/%3E%3Cpath d='M7 28h26M18 27l7-17' stroke='%23ff894a' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='25' cy='11' r='6' fill='%23ff894a'/%3E%3C/svg%3E">
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --teal: #047f83;
+  --ink-teal: #096369;
+  --orange: #ff783d;
+  --rust: #bd440e;
+  --danger: #b83329;
+  --green: #13754f;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(382px, min(52vh, 38vw), 536px);
+  --data-height: clamp(214px, min(29vh, 23vw), 292px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background: #f4f6f6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, a:focus-visible {
+  outline: 3px solid #05799b;
+  outline-offset: 4px;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+[hidden] { display: none !important; }
+::selection { background: #b6ece6; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+sub { font-size: .73em; vertical-align: -.23em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: #fff; border-bottom: 1px solid var(--faint); }
+.top-inner { min-height: var(--top-height); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(19px, 1.62vw, 24px); font-weight: 750; letter-spacing: -.043em; line-height: 1.1; white-space: nowrap; }
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: #f0f4f5; }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  letter-spacing: -.015em;
+  font-weight: 590;
+  color: #435b68;
+  min-height: 40px;
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  border-radius: 10px;
+}
+.mode-nav button:hover, .notes-launch:hover, #closeNotes:hover { background: #e5edef; color: #0a4656; }
+.mode-nav [aria-pressed="true"] { color: #fff; background: #163945; box-shadow: 0 2px 4px #11293720; }
+.mode-nav [aria-pressed="true"]:hover { background: #224d5a; color: #fff; }
+.mode-nav button:first-child .icon { width: 1.13em; fill: currentColor; stroke-width: 1.25; }
+.notes-launch { font-size: 14px; font-weight: 610; color: #304d5a; border: 1px solid #d4dfe3; border-radius: 11px; padding: 0 15px; min-height: 41px; }
+.notes-launch .icon { width: 19px; height: 19px; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene { border-radius: var(--radius); min-width: 0; box-shadow: 0 2px 5px #1a354307, 0 1px 1px #1a354305; }
+.panel { background: #fff; border: 1px solid #dfe6e8; padding: var(--pad); }
+h2 { display: flex; align-items: center; gap: .54em; font-weight: 710; font-size: clamp(18px, 1.39vw, 21px); line-height: 1.3; letter-spacing: -.032em; }
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+p { color: var(--muted); line-height: 1.55; font-size: 15px; }
+.panel-title, .field-line, .bar-label, .limit-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scene {
+  grid-area: scene;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #a4d8ed;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  container-type: inline-size;
+}
+.scenery, .rig { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.scene-bar { position: absolute; top: 21px; right: 21px; left: 21px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+.trial-state, .transport button { background: #fffefaed; box-shadow: 0 2px 5px #0b314512; }
+.trial-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.15;
+  border-radius: 999px;
+  padding: 10px 15px 10px 14px;
+  color: #185540;
+  pointer-events: auto;
+}
+.light { width: 9px; height: 9px; border-radius: 50%; background: #15a775; box-shadow: 0 0 0 3px #18ad7818; }
+.trial-state[data-state="unstable"] { color: #94241c; background: #fff5ee; }
+.trial-state[data-state="unstable"] .light { background: #e85536; box-shadow: 0 0 0 3px #e555361c; }
+.trial-state[data-state="paused"] { color: #284c60; }
+.trial-state[data-state="paused"] .light { background: #557889; box-shadow: none; }
+.transport { display: flex; gap: 9px; pointer-events: auto; }
+.transport button { width: 39px; height: 39px; border-radius: 11px; }
+.transport button:hover:enabled { background: #fff; box-shadow: 0 2px 10px #163b4c22; }
+.transport .icon { width: 20px; height: 20px; stroke-width: 2.3; }
+.telemetry { position: absolute; left: var(--pad); right: var(--pad); bottom: 5%; display: flex; align-items: center; color: #fff; text-shadow: 0 1px 4px #041f2b6b; pointer-events: none; }
+.reading { display: grid; gap: 3px; line-height: 1.14; min-width: 6.15em; }
+.reading + .reading { padding-left: 25px; margin-left: 6px; border-left: 1px solid #e2f7fd65; }
+.reading > span { font-size: 13px; font-weight: 520; color: #e0eff3; }
+.reading strong { font-size: clamp(22px, 1.85vw, 28px); letter-spacing: -.035em; font-weight: 670; }
+.reading small { font-size: .78em; font-weight: 560; margin-left: 2px; }
+.clock { display: flex; gap: 7px; align-items: center; margin-left: auto; align-self: flex-end; padding-bottom: 3px; color: #eef9fc; font-weight: 570; font-size: 15px; }
+.clock .icon { width: 18px; height: 18px; }
+/* Main controls */
+.controls { grid-area: controls; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.intro p { margin-top: 11px; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.52; }
+#controlHeading { font-size: clamp(21px, 1.67vw, 25px); }
+#controlHeading .icon { width: 1.06em; height: 1.06em; }
+.field-line label { font-size: 16px; font-weight: 630; letter-spacing: -.014em; }
+.field-line output { font-weight: 700; font-size: clamp(30px, 2.45vw, 37px); color: var(--rust); line-height: 1.16; letter-spacing: -.05em; white-space: nowrap; }
+.field-line output small { font-size: .58em; font-weight: 600; letter-spacing: -.016em; }
+.slider { --thumb: 24px; margin-top: 7px; }
+input[type="range"] {
+  display: block;
+  --fill: 0%;
+  --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #dfe7e9 var(--fill) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 36px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  accent-color: var(--orange);
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(4px - var(--thumb) / 2);
+  background: #ff7436;
+  border: 3px solid white;
+  box-shadow: 0 1px 5px #25364240, 0 0 0 1px #1934450d;
+  border-radius: 50%;
+}
+input[type="range"]::-moz-range-thumb { width: calc(var(--thumb) - 6px); height: calc(var(--thumb) - 6px); background: #ff7436; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px #25364240; }
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+.cta {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: clamp(52px, 6.55vh, 60px);
+  border-radius: 13px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  font-weight: 720;
+  color: #291909;
+  background: var(--orange);
+  box-shadow: inset 0 -2px 0 #ac39092e, 0 3px 6px #cf541015;
+}
+.cta:hover { background: #ff8a51; box-shadow: inset 0 -2px 0 #ac39092e, 0 4px 9px #d8682724; }
+.cta:active { background: #fa692a; box-shadow: inset 0 1px 2px #ac39094a; }
+.action-label { display: inline-flex; gap: 10px; align-items: center; }
+.cta .icon { width: 24px; height: 24px; stroke-width: 2.15; }
+kbd { padding: 2px 6px; border-radius: 6px; background: #f1f5f6; border: 1px solid #d6e0e4; font: 560 12px/1.4 system-ui, sans-serif; letter-spacing: 0; }
+.cta kbd { position: absolute; right: 16px; color: #502209; border-color: #8c380743; background: #fff2; }
+.tuning { display: grid; gap: 8px; --thumb: 22px; }
+.tuning output { font-size: 21px; letter-spacing: -.025em; }
+.gain label { font-size: 15px; }
+.gain label i { font-weight: 500; color: var(--muted); font-style: normal; margin-left: 4px; }
+
+/* Measurement panels */
+.plot { grid-area: plot; display: flex; flex-direction: column; gap: 18px; padding-bottom: 21px; }
+.chart-wrap { position: relative; flex: 1; min-height: 96px; }
+.chart-wrap canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.legend, .legend span, .comparison span { display: flex; align-items: center; }
+.legend { gap: 22px; font-size: 13px; color: #465d6b; font-weight: 530; }
+.legend span, .comparison div > span { gap: 7px; }
+.actual, .seen { display: inline-block; width: 23px; height: 3px; border-radius: 3px; }
+.actual { background: var(--teal); }
+.seen { background: repeating-linear-gradient(to right, #f3722e 0 6px, transparent 6px 9px); }
+.insights { grid-area: insights; display: flex; }
+.mode-panel { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 14px; min-width: 0; }
+.note { color: var(--muted); font-size: 13px; font-weight: 500; }
+.note.limited { color: var(--rust); font-weight: 660; }
+.bar-label { font-size: 14px; font-weight: 570; }
+.bar-label > span { color: #5a7180; font-size: 13px; font-weight: 450; }
+.bar-label b { color: var(--ink); font-size: 15px; font-weight: 670; }
+.meter { height: 11px; margin-top: 9px; background: #e5ecee; border-radius: 4px; overflow: hidden; position: relative; }
+.meter::after { content:""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), #ffffffdf calc(5% - 2px) 5%); }
+.meter i { display: block; height: 100%; background: #07868a; transform-origin: left center; transform: scaleX(.52); }
+.meter i.max { background: #ec672c; }
+.comparison { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+.comparison > div + div { border-left: 1px solid var(--faint); padding-left: 14%; }
+.comparison span { color: var(--muted); font-size: 13px; }
+.comparison b { display: block; font-size: 25px; color: var(--ink-teal); letter-spacing: -.04em; margin-top: 2px; }
+.comparison div + div b { color: var(--rust); }
+.mode-panel p { font-size: 14px; line-height: 1.45; }
+#checkedPanel, #scorePanel, #feedbackPanel { gap: 11px; }
+#marginDeg { font-size: 27px; line-height: 1.2; letter-spacing: -.05em; }
+.positive { color: var(--green); }
+.negative { color: var(--danger); }
+.limit-line { font-size: 14px; color: var(--muted); }
+.limit-line b { font-size: 16px; font-weight: 660; color: var(--ink); }
+.limit-line .positive { color: var(--green); }
+.limit-line .negative { color: var(--danger); }
+.score-metrics { display: grid; gap: 6px; }
+.verdict { font-size: 13px; background: #eaf1f3; border-radius: 24px; padding: 5px 12px; color: #3b5b66; font-weight: 600; }
+.verdict.positive { color: var(--green); background: #e2f6ee; }
+.verdict.negative { color: var(--danger); background: #ffede9; }
+/* Mode explanations */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pad); margin-top: 23px; }
+.columns > article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+h3 { font-size: 17px; letter-spacing: -.024em; font-weight: 660; line-height: 1.4; }
+article p { margin-top: 8px; }
+.explain h3 { display: flex; align-items: center; gap: 9px; }
+.explain h3 span { flex: 0 0 25px; text-align: center; line-height: 25px; background: #e3f4f3; border-radius: 50%; color: var(--ink-teal); font-size: 14px; }
+.text-link { font-size: 14px; color: var(--ink-teal); }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* Model notebook */
+body:has(dialog[open]) { overflow: hidden; }
+dialog { width: min(740px, calc(100% - 32px)); max-width: none; height: min(800px, 89vh); max-height: none; color: var(--ink); border: 0; border-radius: 20px; box-shadow: 0 24px 85px #0018244d; padding: 0; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #09263587; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 27px 10px; }
+.dialog-head h2 { font-size: 23px; }
+#closeNotes { background: #f1f5f6; width: 36px; height: 36px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 26px; padding-inline: 28px; border-bottom: 1px solid var(--faint); }
+.sheet-nav button { min-height: 44px; font-size: 14px; color: #5e737e; border-bottom: 3px solid transparent; }
+.sheet-nav [aria-pressed="true"] { border-color: var(--teal); color: var(--ink-teal); }
+.sheet-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 36px; scrollbar-gutter: stable; }
+.sheet-body:focus-visible { outline: 2px solid #188887; outline-offset: -2px; }
+.sheet-body h3 { margin: 24px 0 10px; font-size: 18px; }
+.sheet-body h3:first-child { margin-top: 0; }
+.sheet-body p, .sheet-body li { font-size: 14.5px; margin-top: 10px; color: #405762; line-height: 1.58; }
+.sheet-body ul, .sheet-body ol { padding-left: 20px; margin-top: 8px; }
+.sheet-body .license { font-size: 12px; color: var(--muted); }
+.sheet-body .quiet { background: #fff3e9; color: #833712; padding: 14px; border-radius: 9px; }
+.formula-list { display: grid; gap: 16px; justify-items: center; overflow-x: auto; padding: 16px; margin: 14px 0; background: #f1f6f7; border-radius: 9px; font-size: 18px; }
+.source-table { margin-top: 18px; overflow-x: auto; }
+table { width: 100%; border-spacing: 0; text-align: left; font-size: 13.5px; }
+td, th { padding: 9px; border-bottom: 1px solid var(--faint); }
+th { font-weight: 630; background: #eef4f4; }
+.test-actions { display: flex; align-items: center; gap: 18px; margin: 18px 0 22px; font-size: 15px; flex-wrap: wrap; }
+.run-tests { border-radius: 10px; background: var(--ink-teal); color: #fff; min-height: 45px; padding: 0 18px; }
+.run-tests:hover { background: #124653; }
+.test-line { display: flex; align-items: start; gap: 9px; padding: 11px 0; border-top: 1px solid var(--faint); font-size: 14.5px; }
+.test-line strong { font-weight: 640; }
+.test-line p { margin: 3px 0 0; font-size: 13.5px; }
+
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+/* Light or dark switch */
+.tools { display: flex; gap: 8px; }
+.theme-switch { width: 41px; min-height: 41px; border: 1px solid #d4dfe3; border-radius: 11px; color: #304d5a; }
+.theme-switch:hover { background: #e5edef; }
+.theme-switch .icon { width: 20px; height: 20px; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+@media (max-width: 860px) { .theme-switch { width: 36px; min-height: 36px; } }
+
+/* Chart colors, read by the drawing code */
+:root {
+  --cloud: #fffff8;
+  --chart-text: #536c78; --chart-zero: #b7c8ce; --chart-line: #e1e9ec; --chart-faint: #f0f4f5;
+  --chart-actual: #047f83; --chart-linear: #e76a2f; --chart-dot: #fff;
+}
+
+/* Dark: the same page at dusk */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f0f5; --muted: #a5b5c2; --faint: #2b3a49;
+  --teal: #3fc9c3; --ink-teal: #74dcd5; --orange: #ff7f47; --rust: #ffa273; --danger: #ff9385; --green: #63dba7;
+  --cloud: #9a7fb5;
+  --chart-text: #a5b5c2; --chart-zero: #5a6e80; --chart-line: #2d3d4c; --chart-faint: #223040;
+  --chart-actual: #3fc9c3; --chart-linear: #ff8d57; --chart-dot: #18222f;
+  background: #0f1722;
+}
+[data-theme="dark"] ::selection { background: #17605f; }
+[data-theme="dark"] :is(button, input, a):focus-visible { outline-color: #6fd3f2; }
+[data-theme="dark"] :is(.top, .panel, dialog) { background: #18222f; }
+[data-theme="dark"] .panel { border-color: #263442; }
+[data-theme="dark"] .mode-nav { background: #0f1722; }
+[data-theme="dark"] .mode-nav button { color: #b3c3cf; }
+[data-theme="dark"] :is(.notes-launch, .theme-switch) { color: #cfdbe3; border-color: #364859; }
+[data-theme="dark"] :is(.mode-nav button, .notes-launch, .theme-switch):hover { background: #26364a; color: #fff; }
+[data-theme="dark"] #closeNotes:hover { background: #34475c; color: #fff; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"] { background: #d9f3f0; color: #0d2c33; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"]:hover { background: #fff; color: #0d2c33; }
+[data-theme="dark"] #closeNotes { background: #243243; color: #cfdbe3; }
+[data-theme="dark"] input[type="range"] { --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #33455a var(--fill) 100%); }
+[data-theme="dark"] input[type="range"]::-webkit-slider-thumb { border-color: #fff3ea; }
+[data-theme="dark"] .legend, [data-theme="dark"] .bar-label > span { color: var(--muted); }
+[data-theme="dark"] .meter { background: #2a3a4a; }
+[data-theme="dark"] .meter::after { background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), #18222f calc(5% - 2px) 5%); }
+[data-theme="dark"] .meter i { background: #35b9b4; }
+[data-theme="dark"] .meter i.max { background: #ff7f47; }
+[data-theme="dark"] .verdict { background: #263647; color: #cfdbe3; }
+[data-theme="dark"] .verdict.positive { background: #173c33; color: var(--green); }
+[data-theme="dark"] .verdict.negative { background: #46262a; color: var(--danger); }
+[data-theme="dark"] .explain h3 span { background: #1d4448; }
+[data-theme="dark"] .sheet-nav button { color: #a5b5c2; }
+[data-theme="dark"] .sheet-nav [aria-pressed="true"] { color: var(--ink-teal); }
+[data-theme="dark"] :is(.sheet-body p, .sheet-body li) { color: #bdcad4; }
+[data-theme="dark"] .sheet-body .quiet { background: #3d2a20; color: #ffc9a8; }
+[data-theme="dark"] :is(.formula-list, th) { background: #212e3d; }
+[data-theme="dark"] .run-tests { background: #74dcd5; color: #0d2c33; }
+[data-theme="dark"] .scene { background: #332c65; }
+[data-theme="dark"] .trial-state, [data-theme="dark"] .transport button { background: #141c33e6; color: #e9f0f5; }
+[data-theme="dark"] .transport button:hover:enabled { background: #2a3558; }
+[data-theme="dark"] .trial-state { color: #8be8c0; }
+[data-theme="dark"] .trial-state[data-state="unstable"] { background: #43202be6; color: #ffb3a3; }
+[data-theme="dark"] .trial-state[data-state="paused"] { color: #cfdbe3; }
+
+/* Pendulum-specific controls. */
+:root {
+  --surface: #fff; --tint: #eef4f5; --stroke: #cedde1; --hover: #e5eff1;
+  --active: #096c72; --selected-text: #fff; --soft: #e3f5f3; --plot-grid: #25496530;
+  --map-win: #85d9ca; --map-loss: #ffe2d5; --map-rim: #077a77;
+  --map-zero: #335365aa; --mark: #18364b; --markrim: #fffefa;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+[data-theme=dark] {
+  --surface: #18222f; --tint: #233243; --stroke: #364859; --hover: #304053;
+  --active: #69d2cc; --selected-text: #0d2c33; --soft: #193c44; --plot-grid: #d9f3ff2c;
+  --map-win: #146c6b; --map-loss: #55353d; --map-rim: #5ce3d5;
+  --map-zero: #abcaddbd; --mark: #fff; --markrim: #1b2534;
+}
+#speed { width: 52px; font-weight: 750; font-size: 15px; letter-spacing: -.01em; }
+#pause .icon:has([href="#i-play"]) { fill: currentColor; stroke: none; }
+.scene { scroll-margin-top: 9px; }
+.rig { overflow: visible; }
+.trial-state { max-width: 52%; }
+.telemetry { font-variant-numeric: tabular-nums; }
+.reading { min-width: 6.55em; }
+.reading:nth-child(2) { min-width: 8.25em; }
+.clock { min-width: 5.6em; justify-content: flex-end; }
+.controls { gap: 14px; --thumb: 24px; }
+.segmented, .arrows { display: flex; gap: 10px; align-items: stretch; }
+.segmented { background: var(--tint); padding: 4px; border-radius: 13px; gap: 4px; }
+.segmented button, .arrows button { flex: 1 1 0; border-radius: 10px; font-size: 15px; font-weight: 640; }
+.segmented button { color: var(--muted); min-height: 40px; }
+.segmented button:hover { background: var(--hover); color: var(--ink); }
+.segmented button[aria-pressed=true] { background: var(--active); color: var(--selected-text); box-shadow: 0 2px 4px #14293614; }
+.segmented .icon { width: 21px; height: 21px; }
+.arrows button { min-height: 47px; touch-action: none; user-select: none; -webkit-user-select:none; -webkit-touch-callout:none; color: var(--ink-teal); background: var(--soft); border: 1px solid var(--stroke); font-size: 16px; }
+.arrows button:hover { border-color: var(--teal); }
+.arrows button:active, .arrows button.held { color: var(--selected-text); background: var(--active); }
+.arrows .icon { width: 22px; height: 22px; stroke-width: 2.45; }
+.arrows svg { pointer-events: none; }
+#autoLine { display: flex; align-items: center; justify-content: space-evenly; font-size: 13px; color: var(--muted); text-align: center; min-height: 47px; }
+#autoLine strong { display:block; margin-top: 1px; font-weight: 680; color:var(--ink-teal); font-size:18px; }
+#autoLine.limited strong { color: var(--rust); }
+.slider { margin-top: 2px; }
+.field-line output { font-size: clamp(26px, 2.15vw, 34px); }
+.range-ends { display: flex; justify-content: space-between; font-size: 13px; line-height: 1.15; color: var(--muted); font-weight:500; }
+#startFields { display: grid; gap: 26px; }
+#startFields .range-ends { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+#startFields .range-ends span:nth-child(2) { text-align: center; }
+#startFields .range-ends span:last-child { text-align:right; }
+#defaults { font-size: 13px; gap: 4px; min-height: 30px; }
+#defaults .icon { width: 16px; }
+#launch .icon:has([href="#i-play"]) { fill: currentColor; stroke: none; }
+[data-mode="challenge"] .controls { gap: 12px; }
+[data-mode="challenge"] .intro p { margin-top: 6px; font-size: 15px; line-height: 1.4; }
+[data-mode="challenge"] .range-ends { display:none; }
+[data-mode="challenge"] .push-block { border-top: 1px solid var(--faint); padding-top: 11px; }
+[data-mode="challenge"] .push-block output { font-size: 24px; }
+.tuning { gap: 4px; }
+.tuning output { font-size: 20px; color: var(--ink-teal); }
+.tuning input[type="range"] { --rail: linear-gradient(to right, var(--teal) 0 var(--fill), var(--stroke) var(--fill) 100%); height: 31px; }
+.tuning input[type="range"]::-webkit-slider-thumb { background: var(--teal); }
+.tuning input[type="range"]::-moz-range-thumb { background: var(--teal); }
+.tuning input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #05a4a42b, 0 1px 5px #1a365340; }
+#proofTests { align-self:flex-start; min-height: 30px; }
+#history { padding-top: 20px; margin-top:20px; border-top: 1px solid var(--faint); }
+#history table { margin-top:12px; }
+#history td:last-child { font-weight: 660; }
+.eq { font: 18px/1.6 'Cambria Math', 'STIX Two Math', math, serif; padding-top: 9px; }
+sup { line-height: 0; }
+.live { margin-top: 12px; color: var(--ink-teal); font-weight: 600; font-size: 14.5px; }
+.meter i { transform: scaleX(0); }
+.insights .mode-panel { gap: 12px; }
+#limitNote { font-weight:620; }
+#limitText, #outcome, #feedbackText { min-height: 2.9em; }
+#gapValue { color:var(--rust); }
+/* The map is numerically sampled. The chart is rendered at most at screen resolution. */
+.plot { gap:10px; padding-top: 21px; padding-bottom:17px; }
+.plot h2 { white-space: nowrap; }
+.plot .panel-title { gap:12px; }
+.legend { gap: 16px; }
+.legend i { flex-shrink:0; }
+.success-swatch, .miss-swatch, .dot-swatch { width: 13px; height: 13px; border-radius: 4px; }
+.success-swatch { background: var(--map-win); border:1px solid var(--map-rim); }
+.miss-swatch { background: var(--map-loss); border: 1px solid var(--chart-linear); }
+.dot-swatch { background: var(--mark); box-shadow: 0 0 0 1px var(--mark), inset 0 0 0 2.5px var(--markrim); border-radius: 50%; }
+.chart-switch { min-height: 36px; font-size: 13px; gap: 6px; border-radius: 10px; color: var(--ink-teal); border: 1px solid var(--stroke); padding: 0 11px; }
+.chart-switch:hover { background: var(--hover); }
+.chart-switch .icon { width: 17px; height: 17px; }
+.chart-note { line-height: 1.35; font-size: 13px; text-align: center; }
+.chart-wrap { min-height: 132px; }
+#mapTip, #computing { position: absolute; pointer-events:none; font-size: 12.5px; padding: 5px 10px; border-radius: 6px; line-height:1.3; font-weight: 610; background: var(--ink); color: var(--surface); white-space:nowrap; }
+#computing { top: 8%; right: 4%; background: var(--surface); color: var(--ink); box-shadow:0 1px 5px #182e3a21; }
+#chart.interactive { cursor: crosshair; touch-action: pan-y; }
+#chart { touch-action: pan-y; }
+#scorePanel .verdict { white-space: nowrap; }
+.test-line .icon { flex: 0 0 18px; }
+.test-line .negative { color:var(--danger); }
+.formula-list { justify-items:start; font:17px/1.5 'Cambria Math', math, serif; gap: 8px; padding:14px; }
+.source-table td { vertical-align:top; }
+.sheet-body p, .sheet-body li, td { overflow-wrap:anywhere; }
+.small-print { font-size:13px; color: var(--muted); }
+#matrixBox { font-size:13px; white-space:pre; overflow-x:auto; color:var(--ink); background:var(--tint); padding:14px; border-radius:8px; }
+
+.foot-shadow { position:absolute; inset:76% 0 0; pointer-events:none; background:linear-gradient(transparent, #051e3263 55%, #05172bad); }
+.telemetry { text-shadow:0 1px 3px #011425af; }
+[data-theme=dark] .foot-shadow { background:linear-gradient(transparent, #10173970 60%, #0c1233b3); }
+
+/* Farm in two palettes. The scenery and the rigid mechanism are independent SVG layers. */
+.scenery {
+  --skyPaint: url(#daySky); --cloud: url(#cloudWhite); --cloudLine: #effcfa; --puffShade: #d2f3f8;
+  --leafLight: #94d570; --leaf: #47b063; --leafDark: #197d62; --trunk: #355362;
+  --house: #fff6c9; --wall: #efc780; --roof: #be5448; --tile: #ff7953; --window: #337183;
+  --sail: #fff8dc; --sailEdge: #cead83; --cord: #975456; --silk: #fc715d; --trim: #ffdd8e;
+  --far: #90d9d6; --far2: #6ac7c0; --far3: #62bbb1; --slope: #9fd989; --meadow: #bada70;
+  --field: #d1e475; --field2: #f5d966; --path: #fff4b8;
+  --green1: #8ccf61; --green2: #5bb863; --green3: #389564; --floor: #29775c;
+  --shrubs: #2f8758; --stalk: #255845; --petal: #fff7d1; --gold: #ffce4c;
+}
+.night, [data-theme=dark] .day { display: none; }
+[data-theme=dark] .night { display: inline; }
+[data-theme=dark] .scenery {
+  --skyPaint: url(#duskSky); --cloud: url(#sunsetCloud); --cloudLine: #805c9a; --puffShade: #68538f;
+  --leafLight: #5479a0; --leaf: #384781; --leafDark: #24295b; --trunk: #29234a;
+  --house: #efb997; --wall: #be7c83; --roof: #7f416e; --tile: #c45878; --window: #fff39e;
+  --sail: #f2cdbd; --sailEdge: #ba8696; --cord: #40285e; --silk: #ef648b; --trim: #ffaf6e;
+  --far: #966398; --far2: #7e5e9c; --far3: #655294; --slope: #685eab; --meadow: #625ea4;
+  --field: #645ba1; --field2: #7762a7; --path: #9d7bb0;
+  --green1: #46498a; --green2: #37366c; --green3: #313360; --floor: #171f47;
+  --shrubs: #20264b; --stalk: #213a59; --petal: #ad91d1; --gold: #ffeca1;
+}
+
+/* Same two rows on a laptop; on a phone the controls follow the scene. */
+@media (max-height: 800px) and (min-width: 861px) {
+  :root { --gutter: 18px; --pad: 22px; --gap: 17px; --top-height: 70px; --scene-height: clamp(356px, 52.6vh, 416px); --data-height: clamp(206px, 29vh, 232px); }
+  .controls, [data-mode=challenge] .controls { gap: 10px; }
+  .intro p { margin-top: 7px; font-size: 15px; line-height:1.4; }
+  .plot { padding-block: 16px; gap: 7px; }
+  .chart-wrap { min-height: 116px; }
+  .insights .mode-panel { gap: 9px; }
+  .arrows button { min-height:42px; }
+  .segmented button { min-height:36px; }
+  #startFields { gap:16px; }
+  #tuners { gap:1px; }
+  #tuners input[type=range] { height:29px; }
+  [data-mode=challenge] .push-block { padding-top:7px; }
+}
+@media (max-height: 705px) and (min-width: 861px) {
+  :root { --gutter: 14px; --top-height: 62px; --scene-height: 336px; --data-height: 196px; --gap: 14px; --pad: 16px; }
+  .mode-nav { padding:4px; }
+  .mode-nav button { min-height:36px; }
+  .controls, [data-mode=challenge] .controls { gap:7px; }
+  #controlHeading { font-size:20px; }
+  .intro p { margin-top:5px; }
+  .cta { min-height:46px; }
+  .meter { margin-top: 6px; }
+  .plot { gap:6px; padding-block:11px; }
+  .chart-wrap { min-height:112px; }
+  .reading strong { font-size:21px; }
+  .field-line output { font-size:22px; }
+  .tuning output { font-size:18px; }
+  .segmented button { min-height:33px; }
+  .arrows button { min-height:38px; }
+  input[type=range] { height:31px; }
+}
+@media (max-width: 1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1.94fr) minmax(335px, 1fr); }
+  .cta kbd { right: 10px; }
+  .columns { gap: 18px; }
+  .columns > article + article { padding-left: 18px; }
+  .plot .panel-title { gap: 8px; }
+  .legend { gap: 10px; font-size: 12px; }
+  .legend span { gap: 5px; }
+  .chart-switch { padding-inline: 8px; }
+  .plot h2 { font-size: 17px; }
+  .chart-note { font-size:12px; }
+  .clock { font-size:14px; }
+  .reading { min-width: 5.55em; }
+  .reading:nth-child(2) { min-width: 7em; }
+  .reading + .reading { padding-left: 18px; }
+}
+@media (min-width: 861px) and (max-width: 1030px) {
+  .notes-launch span, .plot h2 .icon, .chart-switch .icon { display: none; }
+  .notes-launch { width:41px; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .legend { gap: 8px; }
+  .intro p { font-size: 14.5px; }
+  .cta { font-size: 16px; }
+  .cta kbd { font-size: 11px; }
+  .extra h3 { font-size:16px; }
+  #controlHeading { font-size: 20px; }
+  .scene-bar { inset: 16px 16px auto; }
+  .chart-switch { font-size: 12px; }
+  .telemetry { bottom: 4%; }
+}
+@media (max-width: 860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; }
+  .wrap { width: min(94%, 720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .notes-launch { min-height: 36px; }
+  .workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: clamp(255px, 54vw, 385px) auto auto minmax(246px,auto); grid-template-areas: "scene" "controls" "insights" "plot"; }
+  .scene-bar { inset: 15px 15px auto; }
+  .controls { gap: 13px; }
+  .intro p { margin-top: 5px; line-height: 1.4; }
+  .intro h2 { font-size: 20px; }
+  .cta kbd { display: none; }
+  .cta { min-height: 51px; }
+  .meter { margin-top: 7px; }
+  .plot { gap: 10px; padding-bottom: 15px; }
+  .columns { grid-template-columns: 1fr; gap: 20px; margin-top: 19px; }
+  .columns > article + article { border: 0; padding: 0; }
+  .extra .panel-title { flex-wrap: wrap; gap: 12px; }
+  #limitText, #outcome, #feedbackText { min-height: 0; }
+  #startFields { gap:14px; }
+}
+@media (max-width: 610px) {
+  :root { --pad: 17px; --gutter: 12px; --gap: 12px; --radius: 16px; }
+  .wrap { width: calc(100% - 24px); }
+  .workspace { grid-template-rows: clamp(228px, 62vw, 310px) auto auto minmax(285px,auto); }
+  .notes-launch { width: 36px; padding: 0; }
+  .notes-launch span { display: none; }
+  h1 { font-size: 18px; letter-spacing: -.04em; }
+  .top-inner { gap: 10px 6px; padding: 10px 0; }
+  .mode-nav { gap: 0; }
+  .mode-nav .icon { display: none; }
+  .mode-nav button { padding-inline: 4px; font-size: clamp(12px, 3.32vw, 14px); min-height: 37px; letter-spacing: -.025em; }
+  .scene-bar { inset: 11px 11px auto; }
+  .transport { gap: 6px; }
+  .transport button { width: 35px; height: 35px; border-radius: 9px; }
+  .transport .icon { width: 18px; }
+  #speed { width:42px; font-size:14px; }
+  .trial-state { padding: 9px 10px; font-size: 12px; gap: 7px; }
+  .light { width: 8px; height: 8px; }
+  .telemetry { left: 13px; right: 13px; bottom: 10px; justify-content:space-between; }
+  .reading, .reading:nth-child(2) { gap: 1px; min-width: 4em; }
+  .reading + .reading { padding-left: 10px; margin-left: 3px; }
+  .reading > span { font-size: 11.5px; }
+  .reading strong { font-size: 18px; }
+  .clock { margin-left:0; gap: 4px; font-size: 12px; min-width:5.1em; }
+  .clock .icon { width: 15px; }
+  #controlHeading { font-size: 20px; }
+  .controls { gap: 11px; }
+  .intro p { font-size: 14px; }
+  .field-line label { font-size: 15px; }
+  .slider { margin-top: 0; }
+  .arrows button { min-height:44px; }
+  .range-ends { font-size: 12px; }
+  .plot .panel-title { flex-wrap: wrap; row-gap: 11px; }
+  .plot h2 { font-size: 16px; }
+  .plot h2 .icon { display: none; }
+  .legend { order:3; flex-basis:100%; justify-content:center; gap: 18px; font-size: 12px; }
+  .legend span { gap: 4px; }
+  .legend .actual, .legend .seen { width: 16px; }
+  .chart-switch { font-size: 12px; }
+  .chart-wrap { min-height:142px; }
+  .dialog-head { padding: 14px 17px 5px; }
+  .sheet-body { padding: 16px; scrollbar-gutter:auto; }
+  .sheet-nav { gap: 18px; padding-inline: 18px; }
+  .sheet-nav button { font-size: 13px; }
+  .formula-list { font-size: 15px; padding: 10px 8px; }
+  .source-table { margin-inline: -5px; }
+  td, th { padding: 7px 5px; font-size: 12px; }
+  .extra .text-link { white-space: normal; }
+  dialog { width: calc(100% - 16px); height: 94vh; height:94dvh; border-radius: 15px; }
+}
+@media (max-width: 370px) {
+  :root { --pad: 14px; }
+  .wrap { width: calc(100% - 18px); }
+  h1 { font-size:16px; gap:6px; }
+  .mode-nav button { font-size: 11.5px; padding: 0 3px; }
+  .legend { gap: 12px; }
+  .sheet-nav { gap: 12px; }
+  .chart-switch .icon { display:none; }
+  .reading strong { font-size:16px; }
+  .clock .icon { display:none; }
+  .telemetry { left:10px; right:10px; }
+  .reading, .reading:nth-child(2) { min-width:3.5em; }
+  .trial-state { font-size:11px; }
+  #controlHeading { font-size:18px; }
+  .limit-line { font-size:13px; }
+  .limit-line b { font-size:14px; }
+}
+@media (max-width: 610px) and (max-height: 735px) {
+  :root { --pad: 13px; --gap:10px; --gutter:10px; }
+  .workspace { grid-template-rows: clamp(202px, 56vw, 257px) auto auto minmax(274px,auto); }
+  .top-inner { padding-block:7px; gap:6px; }
+  .controls, [data-mode=challenge] .controls { gap: 8px; }
+  .intro p { margin-top:4px; line-height:1.3; }
+  .cta { min-height:45px; }
+  .segmented button { min-height:34px; }
+  .range-ends { font-size:11px; }
+  .field-line output { font-size:22px; }
+  .tuning output { font-size:18px; }
+  .tuning { gap:1px; }
+  input[type=range] { height:31px; }
+  .telemetry { bottom:7px; }
+}
+
+@media (min-width:861px) and (max-width:930px) {
+  .plot { padding-inline:16px; }
+  .plot .panel-title { gap:7px; }
+  .legend { gap:8px; }
+  .plot h2 { font-size:16.5px; }
+  .plot .chart-switch { padding-inline:7px; }
+  .telemetry { left:17px; right:17px; }
+}
+@media (max-width:440px) {
+  .trial-state { font-size:11.5px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 3.6q0-1.4 1.3-.7l14 8.4q1 .7 0 1.5l-14 8.3q-1.3.7-1.3-.8z"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17h6c0-4 4-4 4-9a7 7 0 0 0-14 0c0 5 4 5 4 9zm1 4h4M9 8q0-2 2-3"/></symbol>
+  <symbol id="i-math" viewBox="0 0 24 24"><path d="M19 6V3H5l8 9-8 9h14v-3"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6 3h12v5q0 7-6 7T6 8zM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v6M7 21h10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 14A9.4 9.4 0 0 1 10 3 9.2 9.2 0 1 0 21 14Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1q5-3 10-1V5q-5-2-10 1v14"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5v14M17 5v14" stroke-width="4"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8.5 8.5 0 1 1 1.7 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8.2"/><path d="M10 2h4m-2 1v2m6 2 2-2m-8 5v4l3 2"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M2 7h4m6 0h10M2 17h11m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M6 13V6a1.5 1.5 0 0 1 3-0.1V3a1.6 1.6 0 0 1 3.2 0v2a1.6 1.6 0 0 1 3.2 0v3a1.7 1.7 0 0 1 3.4 0v7c0 4-2.3 7-6.4 7H12q-4 0-6-4l-3-5q-1-2 1-2zM9 5v6m3.2-6v6m3.2-3v4"/></symbol>
+  <symbol id="i-robot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 7V3m-2 0h4M9 12v3m6-3v3M1 12v3m22-3v3"/></symbol>
+  <symbol id="i-push" viewBox="0 0 24 24"><path d="M2 12h17m-6-6 6 6-6 6M6 7h2m-5 10h5M22 3l-2 3m2 15-2-3"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M3 12h18M13 4l8 8-8 8"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 3v18h18M3 7l14 14M8 3l13 13"/><path d="M5 5c3-3 18 12 15 15-4 3-18-11-15-15Z"/></symbol>
+  <symbol id="i-graph" viewBox="0 0 24 24"><path d="M3 3v18h18M5 13h2l3-8 4 12 3-7 2 3h3"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M12 14l4-5M6 13h1m5-6v1m5 5h1"/><circle cx="12" cy="14" r="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="m7 12 3 3 7-7"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+  <symbol id="i-scope" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.15"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="1.6"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7Z"/></symbol>
+  <symbol id="i-arrowUp" viewBox="0 0 24 24"><path d="M12 21V3M4 11l8-8 8 8"/></symbol>
+</defs></svg>
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#153540"/>
+        <path d="M7 29h26M18 27l7-16" stroke="#ff8a4b" stroke-width="3.7" stroke-linecap="round"/>
+        <circle cx="25" cy="11" r="5.6" fill="#ff8a4b"/><rect x="12" y="22" width="12" height="6" rx="2.5" fill="#ff8a4b"/>
+      </svg>
+      The Angry Pendulum
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>This simulation needs JavaScript enabled in a modern browser. No network connection is needed.</noscript>
+<main class="wrap">
+  <div class="workspace">
+    <section class="scene" id="scene" aria-label="A motor cart balances a pole with a scowling red weight. Right is positive.">
+<svg id="countryside" class="scenery" viewBox="0 0 1000 540" preserveAspectRatio="none" aria-hidden="true">
+<defs>
+  <linearGradient id="daySky" x2="0" y2="1">
+    <stop stop-color="#64c7ee"/><stop offset=".39" stop-color="#b4edf4"/>
+    <stop offset=".64" stop-color="#ffefba"/><stop offset="1" stop-color="#fff5c3"/>
+  </linearGradient>
+  <linearGradient id="duskSky" x2="0" y2="1">
+    <stop stop-color="#151e52"/><stop offset=".26" stop-color="#423678"/>
+    <stop offset=".52" stop-color="#ae629a"/><stop offset=".73" stop-color="#ffc98a"/>
+  </linearGradient>
+  <linearGradient id="sunsetCloud" x2="0" y2="1"><stop stop-color="#aa7fbd"/><stop offset="1" stop-color="#775795"/></linearGradient>
+  <linearGradient id="cloudWhite" x2="0" y2="1"><stop stop-color="#fffef2"/><stop offset="1" stop-color="#effcfa"/></linearGradient>
+  <linearGradient id="landShade" x2="0" y2="1"><stop stop-color="#09273a" stop-opacity="0"/><stop offset=".52" stop-color="#062336" stop-opacity=".72"/><stop offset="1" stop-color="#051e2d" stop-opacity=".94"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#fffdc3" stop-opacity=".8"/><stop offset="1" stop-color="#fffbc1" stop-opacity="0"/></radialGradient>
+  <radialGradient id="aura"><stop stop-color="#fff7b2" stop-opacity=".45"/><stop offset="1" stop-color="#f6c9f6" stop-opacity="0"/></radialGradient>
+  <g id="puff">
+    <path d="M0 48q-1-14 26-15Q34 8 62 18c13-31 71-22 72 9q19-4 28 9q27 0 28 12q-25 6-94 4Q20 56 0 48" fill="var(--cloud)"/>
+    <path d="M2 48q39-1 50-7q16 2 31-12q17 13 39 9q18 5 23 10h41q-7 8-90 6Q32 56 2 48" fill="var(--puffShade)" opacity=".6"/>
+    <path d="M-22 48h122m31 0h76" fill="none" stroke="var(--cloudLine)" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g id="twinkle" fill="#fffad4"><path d="M0-6Q1-1 5 0Q1 1 0 6Q-1 1-5 0Q-1-1 0-6"/></g>
+  <g id="poplar">
+    <path d="M-2-42h4L3 0h-6z" fill="var(--trunk)"/>
+    <path d="M0-7C-26-7-6-79 0-83C7-78 26-7 0-7" fill="var(--leafDark)"/>
+    <path d="M0-83C-10-67-21-15-3-16L-2-46L1-34Q9-60 0-83" fill="var(--leaf)"/>
+    <path d="M-5-56l2-6m-4 18 1-4" stroke="var(--leafLight)" stroke-width="2" stroke-linecap="round" fill="none"/>
+  </g>
+  <g id="oak">
+    <path d="M-3 0v-20l-9-11l12 7l10-11l-6 16V0" fill="var(--trunk)"/>
+    <path d="M-15-19c-17-1-17-26-6-32c-2-16 24-24 33-8c15-3 18 14 14 18c12 20-17 31-27 22z" fill="var(--leafDark)"/>
+    <path d="M-26-29q-9-15 4-22c-2-16 24-24 34-8c-15-1-5 16-15 20q-4 9-14 4q0 7-9 6" fill="var(--leaf)"/>
+    <path d="M-17-55l4-4m-10 17 2-3m13-15 3-1" stroke="var(--leafLight)" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </g>
+  <g id="house">
+    <path d="M15-38h7v18h-7z" fill="var(--trunk)"/>
+    <path d="M-28 0v-22l12-15L-1-21V0z" fill="var(--house)"/>
+    <path d="M-1 0v-23h29V0z" fill="var(--wall)"/>
+    <path d="M-34-20l18-20h34l15 20H-3l-13-14l-12 14" fill="var(--roof)"/>
+    <path d="M-16-40h34l14 18H1z" fill="var(--tile)"/>
+    <path d="M-21 0v-12q4-6 9 0V0" fill="var(--trunk)"/>
+    <path d="M6-16h6v8H6zm11 0h6v8h-6zm-36-8h5v5h-5z" fill="var(--window)"/>
+  </g>
+  <g id="windmill">
+    <path d="M-36 0l13-85h46L34 0" fill="var(--house)"/>
+    <path d="M-25-76l-1 7q29 12 35 35L8 0h26L23-85" fill="var(--wall)"/>
+    <path d="M-31-75Q-26-99 0-110q27 14 30 35Z" fill="var(--roof)"/>
+    <path d="M-31-75Q-26-99 0-110q10 13 15 31z" fill="var(--tile)"/>
+    <path d="M-31-75H30M-29-31h60" fill="none" stroke="var(--trunk)" stroke-width="4" stroke-linecap="round"/>
+    <path d="M-19-45v-11q6-11 11 0v11zM7-45v-11q5-11 10 0v11z" fill="var(--window)"/>
+    <path d="M-10 0v-15q10-16 20 0V0" fill="var(--trunk)"/>
+    <g transform="translate(0 -80) rotate(31)">
+      <g id="vane"><path d="M0-68h17L12-21H0" fill="var(--sail)" stroke="var(--sailEdge)" stroke-width="1.5"/>
+        <path d="M1-58h15M1-48h14M1-39h13M1-30h12" stroke="var(--sailEdge)" stroke-width="1.5"/>
+        <path d="M0 0v-71" stroke="var(--trunk)" stroke-width="4" stroke-linecap="round"/></g>
+      <use href="#vane" transform="rotate(90)"/><use href="#vane" transform="rotate(180)"/><use href="#vane" transform="rotate(270)"/>
+      <circle r="9" fill="var(--trunk)"/><circle r="5" fill="var(--sail)"/>
+    </g>
+  </g>
+  <g id="balloon">
+    <path d="M-9 36l4 16h10l4-16" fill="none" stroke="var(--cord)" stroke-width="1.8"/>
+    <path d="M-7 41C-12 28-32 20-32-1a32 31 0 0 1 64 0C32 20 12 28 7 41" fill="var(--silk)"/>
+    <path d="M-5 41C-10 24-22 19-22-4q0-22 20-28c-14 17-3 58 1 73zM3 41Q23-13 3-32c35 9 15 61 4 73z" fill="var(--trim)"/>
+    <path d="M-24 17q21 4 53-8q4 3-6 12L7 41H-7z" fill="#6f3245" opacity=".18"/>
+    <path d="M-8 48H8l-2 11H-6z" fill="var(--cord)"/>
+    <path d="M-8 48H8M-7 40H7" stroke="var(--trim)" stroke-width="3"/>
+  </g>
+  <g id="grass" fill="var(--shrubs)"><path d="M-32 0q-6-18-18-25q26 6 35 17q-1-32-10-42q24 19 24 36q5-26 23-29q-10 15-10 30q8-12 33-16q-26 14-21 29Z"/></g>
+  <g id="flower">
+    <path d="M0 0v-19m0 14-9-7m9 8 7-6" stroke="var(--stalk)" stroke-width="3"/>
+    <path d="M-4-23c-4-9 12-9 8 0c11-6 12 8 3 6c9 8-6 13-7 4c-5 9-15 1-7-5c-12 0-4-13 3-5" fill="var(--petal)"/>
+    <circle cy="-19" r="4.5" fill="var(--gold)"/>
+  </g>
+</defs>
+<rect width="1000" height="540" fill="var(--skyPaint)"/>
+<g class="day">
+  <circle cx="247" cy="100" r="150" fill="url(#halo)"/>
+  <circle cx="247" cy="100" r="62" fill="#fffada" opacity=".23"/>
+  <circle cx="247" cy="100" r="49" fill="#fffbd1" opacity=".42"/>
+  <circle cx="247" cy="100" r="38" fill="#fff7ad" stroke="#fffdef" stroke-width="4"/>
+</g>
+<g class="night">
+  <circle cx="247" cy="100" r="117" fill="url(#aura)"/>
+  <circle cx="247" cy="100" r="54" opacity=".07" fill="#fff"/>
+  <path d="M263 64A39 39 0 1 0 286 115A34 34 0 0 1 263 64" fill="#fff4c9"/>
+  <path d="M621 123l83-43" stroke="#c7c4ff" opacity=".48" stroke-width="1.5"/>
+  <use href="#twinkle" x="621" y="123"/>
+<g fill="#fff8dd" opacity=".8"><use href="#twinkle" transform="translate(213 44) rotate(0) scale(0.9)"/><circle cx="456" cy="38" r="1.1"/><circle cx="699" cy="76" r="1.35"/><circle cx="713" cy="95" r="0.8"/><circle cx="784" cy="26" r="1.1"/><use href="#twinkle" transform="translate(943 22) rotate(0) scale(0.6)"/><circle cx="378" cy="173" r="0.8"/><circle cx="367" cy="18" r="0.8"/><circle cx="536" cy="85" r="0.8"/><circle cx="149" cy="133" r="1.1"/><circle cx="966" cy="10" r="1.1"/><use href="#twinkle" transform="translate(826 201) rotate(0) scale(0.6)"/><circle cx="278" cy="16" r="1.35"/><circle cx="598" cy="102" r="0.8"/><circle cx="561" cy="114" r="1.35"/><circle cx="561" cy="118" r="0.8"/><circle cx="145" cy="28" r="1.35"/><use href="#twinkle" transform="translate(57 141) rotate(0) scale(1.2)"/><circle cx="122" cy="104" r="0.8"/><circle cx="188" cy="214" r="1.1"/><circle cx="272" cy="50" r="1.1"/><circle cx="663" cy="37" r="1.1"/><circle cx="313" cy="54" r="1.1"/><use href="#twinkle" transform="translate(470 199) rotate(0) scale(0.9)"/><circle cx="64" cy="163" r="0.8"/><circle cx="824" cy="58" r="1.1"/><circle cx="405" cy="33" r="1.1"/><circle cx="607" cy="176" r="0.8"/><circle cx="10" cy="174" r="1.35"/><use href="#twinkle" transform="translate(693 102) rotate(0) scale(1.2)"/><circle cx="989" cy="160" r="1.1"/><circle cx="431" cy="106" r="1.35"/><circle cx="116" cy="91" r="1.1"/><circle cx="864" cy="198" r="0.8"/><use href="#twinkle" transform="translate(37 44) rotate(0) scale(1.2)"/><circle cx="706" cy="189" r="1.35"/><circle cx="351" cy="153" r="1.35"/><circle cx="453" cy="60" r="0.8"/><circle cx="934" cy="195" r="1.1"/><circle cx="872" cy="212" r="1.35"/><use href="#twinkle" transform="translate(567 53) rotate(0) scale(0.6)"/><circle cx="317" cy="72" r="0.8"/><circle cx="302" cy="17" r="0.8"/><circle cx="191" cy="110" r="0.8"/><circle cx="732" cy="20" r="1.1"/><circle cx="403" cy="47" r="0.8"/><use href="#twinkle" transform="translate(426 178) rotate(0) scale(1.2)"/><circle cx="82" cy="55" r="1.35"/><circle cx="941" cy="15" r="1.35"/><circle cx="481" cy="118" r="1.35"/><circle cx="350" cy="198" r="1.35"/><circle cx="572" cy="222" r="1.1"/><use href="#twinkle" transform="translate(671 203) rotate(0) scale(1.2)"/><circle cx="554" cy="9" r="1.35"/><circle cx="176" cy="168" r="0.8"/><circle cx="505" cy="45" r="1.35"/><circle cx="323" cy="50" r="0.8"/><use href="#twinkle" transform="translate(603 217) rotate(0) scale(1.2)"/><circle cx="703" cy="224" r="1.1"/><circle cx="300" cy="37" r="1.35"/><circle cx="737" cy="214" r="1.1"/><use href="#twinkle" transform="translate(349 224) rotate(0) scale(0.9)"/><circle cx="881" cy="107" r="1.1"/><circle cx="435" cy="12" r="1.35"/><circle cx="46" cy="174" r="1.35"/><circle cx="335" cy="204" r="0.8"/><circle cx="828" cy="31" r="1.1"/><use href="#twinkle" transform="translate(981 87) rotate(0) scale(1.2)"/><circle cx="343" cy="199" r="1.1"/><circle cx="950" cy="12" r="1.35"/><circle cx="603" cy="201" r="1.35"/><circle cx="524" cy="49" r="1.35"/><use href="#twinkle" transform="translate(434 56) rotate(0) scale(0.6)"/><circle cx="632" cy="134" r="1.1"/><circle cx="37" cy="89" r="1.1"/><circle cx="274" cy="175" r="0.8"/><circle cx="29" cy="40" r="1.1"/><circle cx="665" cy="40" r="1.35"/><use href="#twinkle" transform="translate(12 59) rotate(0) scale(0.6)"/><circle cx="176" cy="201" r="1.35"/><circle cx="277" cy="208" r="1.1"/><circle cx="267" cy="209" r="1.1"/><circle cx="205" cy="70" r="1.35"/><use href="#twinkle" transform="translate(442 134) rotate(0) scale(0.9)"/><circle cx="994" cy="103" r="1.35"/><circle cx="309" cy="26" r="1.35"/><circle cx="155" cy="216" r="0.8"/><circle cx="944" cy="140" r="1.1"/><circle cx="161" cy="180" r="1.35"/><use href="#twinkle" transform="translate(147 50) rotate(0) scale(1.2)"/><circle cx="811" cy="198" r="1.35"/><circle cx="700" cy="110" r="1.35"/><circle cx="912" cy="42" r="0.8"/><circle cx="611" cy="180" r="1.35"/></g></g>
+<g opacity=".92">
+  <use href="#puff" transform="translate(-63 90) scale(1.38)"/>
+  <use href="#puff" transform="translate(282 117) scale(.62)"/>
+  <use href="#puff" transform="translate(652 54) scale(.52)"/>
+  <use href="#puff" transform="translate(874 107) scale(1.37)"/>
+</g>
+<g opacity=".66">
+  <use href="#puff" transform="translate(165 173) scale(1.16)"/>
+  <use href="#puff" transform="translate(555 154) scale(1.28)"/>
+  <use href="#puff" transform="translate(788 188) scale(.55)"/>
+</g>
+<g class="day" fill="none" stroke="#387e94" stroke-width="2.6" stroke-linecap="round">
+  <path d="M339 78q7-3 12 4q2-7 10-8M365 89q5-2 9 3q2-6 8-6M663 152q7-4 13 3q4-9 11-9M697 159q6-3 10 3q3-7 9-7"/>
+</g>
+<use href="#balloon" transform="translate(812 134) scale(.87)"/>
+<!-- The far fields, orchard, mill and village occupy different depth planes. -->
+<path d="M0 216Q58 186 125 233Q220 270 292 217Q346 174 416 215Q475 240 532 218Q629 163 700 218Q751 250 843 216Q938 178 1000 208V540H0" fill="var(--far)"/>
+<path d="M0 245Q90 201 172 249T342 257Q452 195 602 257T816 243T1000 208V540H0" fill="var(--far2)"/>
+<path d="M0 200C92 214 117 246 181 255S379 236 562 301Q666 324 781 250Q886 196 1000 236V540H0" fill="var(--far3)"/>
+<path d="M225 293Q311 228 459 283T663 304T870 233Q932 217 1000 261V540H0" fill="var(--slope)"/>
+<path d="M10 291Q82 269 176 275T302 293Q440 300 513 336Q643 296 735 302T1000 251V540H0" fill="var(--meadow)"/>
+<g opacity=".8">
+  <use href="#house" transform="translate(331 262) scale(.48)"/>
+  <use href="#house" transform="translate(357 263) scale(.36)"/>
+  <use href="#poplar" transform="translate(373 265) scale(.43)"/>
+  <use href="#poplar" transform="translate(305 269) scale(.53)"/>
+  <use href="#poplar" transform="translate(314 268) scale(.39)"/>
+</g>
+<use href="#windmill" transform="translate(156 291) scale(.9)"/>
+<use href="#house" transform="translate(847 289) scale(1.16)"/>
+<use href="#house" transform="translate(791 286) scale(.79)"/>
+<use href="#house" transform="translate(903 283) scale(.83)"/>
+<use href="#poplar" transform="translate(52 292) rotate(0) scale(1.15)"/>
+<use href="#oak" transform="translate(24 297) rotate(0) scale(1.34)"/>
+<use href="#poplar" transform="translate(81 291) rotate(0) scale(0.82)"/>
+<use href="#oak" transform="translate(211 292) rotate(0) scale(0.52)"/>
+<use href="#poplar" transform="translate(253 296) rotate(0) scale(0.81)"/>
+<use href="#poplar" transform="translate(271 297) rotate(0) scale(0.6)"/>
+<use href="#oak" transform="translate(290 306) rotate(0) scale(0.62)"/>
+<use href="#poplar" transform="translate(682 302) rotate(0) scale(0.51)"/>
+<use href="#oak" transform="translate(704 300) rotate(0) scale(0.8)"/>
+<use href="#poplar" transform="translate(721 299) rotate(0) scale(0.79)"/>
+<use href="#poplar" transform="translate(743 300) rotate(0) scale(1)"/>
+<use href="#oak" transform="translate(763 294) rotate(0) scale(0.65)"/>
+<use href="#poplar" transform="translate(881 287) rotate(0) scale(0.85)"/>
+<use href="#oak" transform="translate(938 290) rotate(0) scale(1.01)"/>
+<use href="#poplar" transform="translate(979 291) rotate(0) scale(1.42)"/>
+<use href="#poplar" transform="translate(958 287) rotate(0) scale(1.12)"/>
+<use href="#oak" transform="translate(1004 299) rotate(0) scale(1.26)"/>
+<path d="M0 286Q135 266 263 290T497 343Q591 360 730 303Q919 258 1000 284V540H0" fill="var(--field)"/>
+<path d="M0 284q112-6 235 38L412 382H0M610 347q266-57 390-54v83H610" fill="var(--field2)"/>
+<path d="M225 284Q325 307 339 337T404 367L452 370Q361 335 353 324T225 284" fill="var(--path)"/>
+<path d="M717 303Q788 277 1000 302V341Q879 286 717 303" fill="var(--slope)"/>
+<g stroke="var(--field)" stroke-width="4" fill="none" opacity=".8">
+  <path d="M32 288q100 23 133 45M77 294q95 19 139 49M140 304q83 18 149 58M700 361q59-33 128-55M785 345l92-40M846 350l67-31"/>
+</g>
+<path d="M0 314C132 300 211 376 350 350Q613 319 716 353Q776 372 1000 309V540H0" fill="var(--green1)"/>
+<path d="M0 371Q143 339 335 381Q752 337 1000 360V540H0" fill="var(--green2)"/>
+<path d="M0 399Q220 341 519 399T1000 379V540H0" fill="var(--green3)"/>
+<g>
+<use href="#oak" transform="translate(3 370) rotate(0) scale(1.4)"/>
+<use href="#oak" transform="translate(40 372) rotate(0) scale(0.79)"/>
+<use href="#oak" transform="translate(998 357) rotate(0) scale(1.02)"/>
+<use href="#oak" transform="translate(956 357) rotate(0) scale(0.69)"/>
+<use href="#grass" transform="translate(62 408) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(119 424) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(294 413) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(311 438) rotate(0) scale(1.2)"/><use href="#grass" transform="translate(659 436) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(702 423) rotate(0) scale(1.2)"/><use href="#grass" transform="translate(792 435) rotate(0) scale(1.2)"/><use href="#grass" transform="translate(900 431) rotate(0) scale(0.93)"/><use href="#grass" transform="translate(944 446) rotate(0) scale(1.2)"/><use href="#grass" transform="translate(967 410) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(81 415) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(554 410) rotate(0) scale(0.65)"/><use href="#grass" transform="translate(417 410) rotate(0) scale(0.93)"/><use href="#grass" transform="translate(210 435) rotate(0) scale(0.93)"/><use href="#flower" transform="translate(29 458) rotate(8) scale(1.07)"/><use href="#flower" transform="translate(49 460) rotate(-18) scale(0.85)"/><use href="#flower" transform="translate(97 450) rotate(9) scale(0.85)"/><use href="#flower" transform="translate(182 436) rotate(-9) scale(1.16)"/><use href="#flower" transform="translate(201 436) rotate(15) scale(0.7)"/><use href="#flower" transform="translate(219 442) rotate(13) scale(1.07)"/><use href="#flower" transform="translate(366 459) rotate(-14) scale(0.85)"/><use href="#flower" transform="translate(382 436) rotate(20) scale(0.7)"/><use href="#flower" transform="translate(641 456) rotate(7) scale(0.85)"/><use href="#flower" transform="translate(688 432) rotate(-12) scale(1.16)"/><use href="#flower" transform="translate(704 456) rotate(4) scale(1.16)"/><use href="#flower" transform="translate(738 455) rotate(-13) scale(0.85)"/><use href="#flower" transform="translate(873 457) rotate(16) scale(1.07)"/><use href="#flower" transform="translate(904 444) rotate(16) scale(1.16)"/><use href="#flower" transform="translate(959 447) rotate(-13) scale(1.07)"/><use href="#flower" transform="translate(988 433) rotate(-15) scale(0.7)"/></g>
+<path d="M0 428q87 29 237 15t323 4Q805 408 1000 438V540H0" fill="var(--floor)"/>
+<g fill="var(--gold)" opacity=".78">
+  <path d="M62 338l3-5h4l-2 5zm9 4 2-4h3v4zm224-13v-4h4v4zm-21-6 4-5h4l-4 5zm451 9 3-6h5l-3 6zm22 1 3-4h3l-1 4zm105 0 4-5h4l-3 5zm13-5 3-4h3v4z"/>
+</g>
+<g class="night" fill="#fff392">
+<circle cx="385" cy="310" r="2"/><circle cx="385" cy="310" r="5" opacity=".18"/><circle cx="93" cy="360" r="2"/><circle cx="93" cy="360" r="5" opacity=".18"/><circle cx="460" cy="305" r="2"/><circle cx="460" cy="305" r="5" opacity=".18"/><circle cx="960" cy="320" r="2"/><circle cx="960" cy="320" r="5" opacity=".18"/><circle cx="811" cy="329" r="2"/><circle cx="811" cy="329" r="5" opacity=".18"/><circle cx="233" cy="387" r="2"/><circle cx="233" cy="387" r="5" opacity=".18"/><circle cx="964" cy="427" r="2"/><circle cx="964" cy="427" r="5" opacity=".18"/><circle cx="311" cy="431" r="2"/><circle cx="311" cy="431" r="5" opacity=".18"/><circle cx="599" cy="312" r="2"/><circle cx="599" cy="312" r="5" opacity=".18"/><circle cx="274" cy="367" r="2"/><circle cx="274" cy="367" r="5" opacity=".18"/><circle cx="594" cy="289" r="2"/><circle cx="594" cy="289" r="5" opacity=".18"/><circle cx="403" cy="412" r="2"/><circle cx="403" cy="412" r="5" opacity=".18"/><circle cx="752" cy="433" r="2"/><circle cx="752" cy="433" r="5" opacity=".18"/><circle cx="659" cy="326" r="2"/><circle cx="659" cy="326" r="5" opacity=".18"/><circle cx="277" cy="286" r="2"/><circle cx="277" cy="286" r="5" opacity=".18"/><circle cx="923" cy="433" r="2"/><circle cx="923" cy="433" r="5" opacity=".18"/><circle cx="512" cy="433" r="2"/><circle cx="512" cy="433" r="5" opacity=".18"/><circle cx="425" cy="391" r="2"/><circle cx="425" cy="391" r="5" opacity=".18"/><circle cx="798" cy="403" r="2"/><circle cx="798" cy="403" r="5" opacity=".18"/><circle cx="916" cy="346" r="2"/><circle cx="916" cy="346" r="5" opacity=".18"/><circle cx="377" cy="383" r="2"/><circle cx="377" cy="383" r="5" opacity=".18"/><circle cx="236" cy="335" r="2"/><circle cx="236" cy="335" r="5" opacity=".18"/><circle cx="953" cy="425" r="2"/><circle cx="953" cy="425" r="5" opacity=".18"/><circle cx="45" cy="313" r="2"/><circle cx="45" cy="313" r="5" opacity=".18"/><circle cx="171" cy="393" r="2"/><circle cx="171" cy="393" r="5" opacity=".18"/><circle cx="616" cy="432" r="2"/><circle cx="616" cy="432" r="5" opacity=".18"/><circle cx="477" cy="284" r="2"/><circle cx="477" cy="284" r="5" opacity=".18"/><circle cx="161" cy="336" r="2"/><circle cx="161" cy="336" r="5" opacity=".18"/><circle cx="465" cy="345" r="2"/><circle cx="465" cy="345" r="5" opacity=".18"/><circle cx="630" cy="284" r="2"/><circle cx="630" cy="284" r="5" opacity=".18"/><circle cx="799" cy="373" r="2"/><circle cx="799" cy="373" r="5" opacity=".18"/><circle cx="468" cy="285" r="2"/><circle cx="468" cy="285" r="5" opacity=".18"/></g>
+<rect y="365" width="1000" height="175" fill="url(#landShade)"/>
+</svg>
+<svg class="rig" id="rig" viewBox="0 0 1000 540" aria-hidden="true">
+<defs>
+  <linearGradient id="safety" x2="0" y2="1"><stop stop-color="#ffdf4d"/><stop offset="1" stop-color="#ff9218"/></linearGradient>
+  <linearGradient id="cab" x2="0" y2="1"><stop stop-color="#fff077"/><stop offset=".2" stop-color="#ffd439"/><stop offset=".73" stop-color="#ffac1b"/><stop offset=".76" stop-color="#ec7519"/><stop offset="1" stop-color="#eb6819"/></linearGradient>
+  <linearGradient id="chromium"><stop stop-color="#5c7895"/><stop offset=".22" stop-color="#c0dfe6"/><stop offset=".42" stop-color="#fff"/><stop offset=".62" stop-color="#ceeaf1"/><stop offset=".8" stop-color="#86afc5"/><stop offset="1" stop-color="#5c7a94"/></linearGradient>
+  <linearGradient id="iron" x2="0" y2="1"><stop stop-color="#bbdde6"/><stop offset=".32" stop-color="#eefcfd"/><stop offset=".5" stop-color="#adc2d5"/><stop offset="1" stop-color="#45637c"/></linearGradient>
+  <linearGradient id="hub" x2=".4" y2="1"><stop stop-color="#658497"/><stop offset=".42" stop-color="#354e62"/><stop offset="1" stop-color="#142537"/></linearGradient>
+  <radialGradient id="heat" cx=".38" cy=".23" r=".79">
+    <stop stop-color="#ff9251"/><stop offset=".42" stop-color="#ff5729"/><stop offset=".76" stop-color="#fa3422"/><stop offset=".91" stop-color="#cc1c29"/><stop offset="1" stop-color="#aa1e36"/>
+  </radialGradient>
+  <linearGradient id="shine" x2=".23" y2="1"><stop stop-color="#fff8a1"/><stop offset="1" stop-color="#ffb665"/></linearGradient>
+  <g id="tire">
+    <circle r="22" fill="#13283b"/>
+    <circle r="18" fill="url(#hub)" stroke="#0d2434" stroke-width="2"/>
+    <circle r="13.8" fill="url(#iron)"/>
+    <circle r="10" fill="#29455b"/>
+    <circle r="7" fill="#62d6d3"/>
+    <circle r="4" fill="#265569"/>
+  </g>
+  <g id="wheelBolts" fill="#263e54">
+    <circle cy="-12" r="1.6"/><circle cy="12" r="1.6"/><circle cx="12" r="1.6"/><circle cx="-12" r="1.6"/>
+  </g>
+  <g id="hex"><path d="M-4-7h8l4 7-4 7h-8l-4-7z" fill="url(#iron)" stroke="#213448" stroke-width="2"/><path d="M-3 2l6-4" stroke="#385365" stroke-width="2.5" stroke-linecap="round"/></g>
+</defs>
+<g id="camera" transform="translate(500 372)">
+<g id="rail">
+  <g id="trestle">
+    <path d="M-19 23h38l35 400h-108z" fill="#1b4258"/>
+    <path d="M-13 23h26l26 400h-78z" fill="#386377"/>
+    <path d="M-8 23h16l13 400h-42z" fill="#264d65"/>
+    <rect x="-28" y="27" width="56" height="14" rx="4" fill="#123047"/>
+    <circle cy="34" r="3" fill="#acd3d8"/>
+  </g>
+  <use href="#trestle" x="-398"/>
+  <use href="#trestle" x="398"/>
+  <path d="M-399 104l110-82m690 82-110-82M0 104l-94-79M0 104l94-79" fill="none" stroke="#23475a" stroke-width="16"/>
+  <rect x="-482" y="-2" width="964" height="31" rx="6" fill="#143044"/>
+  <rect x="-479" y="1" width="958" height="13" rx="4" fill="#517389"/>
+  <rect x="-479" y="10" width="958" height="10" fill="#32586a"/>
+  <path d="M-478 3h956" stroke="#e9fbff" stroke-width="5" stroke-linecap="round"/>
+  <path d="M-478 7h956" stroke="#b3d5dc" stroke-width="3"/>
+  <path d="M-478 24h956" stroke="#385369" stroke-width="2"/>
+  <g id="ticks" stroke="#a6cfd6" fill="none" stroke-width="1.8">
+    <path d="M-369.6 10v6M-354.2 10v6M-338.8 10v6M-323.4 10v6M-308.0 10v11M-292.6 10v6M-277.2 10v6M-261.8 10v6M-246.4 10v6M-231.0 10v11M-215.6 10v6M-200.2 10v6M-184.8 10v6M-169.4 10v6M-154.0 10v11M-138.6 10v6M-123.2 10v6M-107.8 10v6M-92.4 10v6M-77.0 10v11M-61.6 10v6M-46.2 10v6M-30.8 10v6M-15.4 10v6M0.0 10v11M15.4 10v6M30.8 10v6M46.2 10v6M61.6 10v6M77.0 10v11M92.4 10v6M107.8 10v6M123.2 10v6M138.6 10v6M154.0 10v11M169.4 10v6M184.8 10v6M200.2 10v6M215.6 10v6M231.0 10v11M246.4 10v6M261.8 10v6M277.2 10v6M292.6 10v6M308.0 10v11M323.4 10v6M338.8 10v6M354.2 10v6M369.6 10v6"/>
+  </g>
+  <path d="M-9 14h18L0 24z" fill="#ffbd28"/>
+  <g id="bumper" transform="translate(-453.6 0)">
+    <rect x="-26" y="-61" width="23" height="77" rx="5" fill="#163142"/>
+    <rect x="-23" y="-57" width="16" height="55" rx="2" fill="url(#safety)"/>
+    <path d="M-24-46l18-10v11l-18 10zm0 23 18-10v11L-24-12z" fill="#2d3440"/>
+    <rect x="-8" y="-50" width="8" height="33" rx="3" fill="#294357"/>
+    <rect x="-30" y="-7" width="38" height="29" rx="6" fill="#1d3448"/>
+    <rect x="-27" y="-4" width="31" height="22" rx="4" fill="#51708b"/>
+    <circle cx="-12" cy="7" r="7" fill="#213e59"/>
+    <circle cx="-12" cy="7" r="4.2" fill="#bddde0"/>
+    <path d="M-15 9l5-4" stroke="#577985" stroke-width="2"/>
+  </g>
+  <use href="#bumper" transform="scale(-1 1)"/>
+</g>
+<g id="balance" transform="translate(0 -72)">
+  <g id="angleGuide" visibility="hidden" stroke-linecap="round" fill="none">
+    <path d="M0 0v-159" stroke="#fff" stroke-width="5"/>
+    <path d="M0 0v-159" stroke="#2c5862" stroke-width="2" stroke-dasharray="6 6"/>
+    <path id="angleSweep" stroke="#fff7d4" stroke-width="5"/>
+  </g>
+<g id="carriage">
+  <ellipse id="contactShade" cx="0" cy="72" rx="87" ry="4" fill="#0f2c36" opacity=".44"/>
+  <rect x="-74" y="27" width="148" height="31" rx="14" fill="#132a3e"/>
+  <path d="M-37 45h74l-9 15h-56z" fill="#23394d" stroke="#14283d" stroke-width="3"/>
+  <rect x="-20" y="51" width="40" height="4" rx="2" fill="#50d8cc"/>
+  <g transform="translate(-53 50)"><use href="#tire"/><use id="wheelL" href="#wheelBolts"/></g>
+  <g transform="translate(53 50)"><use href="#tire"/><use id="wheelR" href="#wheelBolts"/></g>
+  <rect x="-84" y="10" width="168" height="29" rx="7" fill="#112739"/>
+  <rect x="-81" y="14" width="162" height="16" rx="4" fill="#4d6a80"/>
+  <path d="M-65 2Q-64-6-56-6H56Q64-6 65 2L76 26Q78 37 70 39H40L27 46h-54l-13-7h-30q-8-2-6-13z" fill="url(#cab)" stroke="#122942" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M-63 4q2-7 11-6H47M52-2h5q5 0 7 8" fill="none" stroke="#fffab4" stroke-width="3" stroke-linecap="round"/>
+  <path d="M-27 7h9l-10 23h-10zm-14 0h9l-10 23h-10zm-14 0h9l-10 23h-10z" fill="#243b48"/>
+  <rect x="29" y="8" width="32" height="18" rx="6" fill="#273544" stroke="#fecb44" stroke-width="2"/>
+  <path d="M36 14v5m8-5v5m8-5v5" stroke="#6df5e2" stroke-width="4" stroke-linecap="round"/>
+  <path d="M-26 40l-6-9h64l-6 9z" fill="#2e4553"/>
+  <path d="M-30 25L-21-7A22 22 0 0 1 21-7L30 25Q32 32 24 34h-48q-8-2-6-9Z" fill="url(#hub)" stroke="#152c40" stroke-width="4"/>
+  <use href="#hex" transform="translate(-17 24) scale(.68)"/>
+  <use href="#hex" transform="translate(17 24) scale(.68)"/>
+  <g id="rod">
+    <rect x="-10.5" y="-120" width="21" height="125" rx="6" fill="#112d42"/>
+    <rect x="-7.2" y="-118" width="14.4" height="122" rx="3" fill="url(#chromium)"/>
+    <rect x="-11" y="-38" width="22" height="12" rx="4" fill="url(#safety)" stroke="#162a41" stroke-width="3"/>
+    <path d="M-6-34h9" fill="none" stroke="#fff39a" stroke-width="2" stroke-linecap="round"/>
+    <rect x="-13" y="-106" width="26" height="23" rx="6" fill="url(#hub)" stroke="#112942" stroke-width="3"/>
+    <path d="M-10-90h20M-10-96h20" stroke="#99cbda" stroke-width="2.4"/>
+    <g id="bob" transform="translate(0 -154)">
+      <path d="M-14 45v13Q0 66 14 58V45" fill="url(#safety)" stroke="#291f32" stroke-width="4"/>
+      <rect x="-61" y="-14" width="122" height="31" rx="8" fill="url(#safety)" stroke="#382435" stroke-width="4"/>
+      <path d="M-57-8v12M57-8v12" stroke="#ffe687" stroke-width="3" stroke-linecap="round"/>
+      <circle r="54" fill="url(#heat)" stroke="#402333" stroke-width="4.5"/>
+      <path d="M-48-12Q-32-59 13-49Q-22-41-48-12" fill="url(#shine)"/>
+      <path d="M-32-32q4-6 13-8m7-2 3-1" stroke="#fff6c2" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M-47 16c8 30 53 49 84 17q-28 17-55 7q-19-5-29-24" fill="#fa5727" opacity=".68"/>
+      <g id="faceRegular">
+        <g id="eye">
+          <path d="M-35-12Q-40 14-20 14Q-5 14-4 1Z" fill="#fff8e9" stroke="#502338" stroke-width="3.5"/>
+          <ellipse cx="-16" cy="4" rx="6" ry="8" fill="#2a2031"/>
+          <circle cx="-18" cy="2" r="2" fill="#fff"/>
+          <path d="M-37-20Q-22-17-2-2L-4 4Q-17-3-35-7q-6-1-5-9z" fill="#342033"/>
+          <ellipse cx="-35" cy="17" rx="7.5" ry="4" fill="#ff9774" opacity=".75"/>
+        </g>
+        <use href="#eye" transform="scale(-1 1)"/>
+        <path d="M-15 31Q-11 20 0 20Q11 20 15 31Q0 27-15 31Z" fill="#3b2030" stroke="#3b2030" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M-10 27Q0 19 10 27Q0 25-10 27" fill="#fff2dc"/>
+        <path d="M17-38q5 2 6 7M29-28q4-1 8 2M16-26q4 0 5-2M26-34q-1-6 2-8" transform="rotate(3 25 -32)" fill="none" stroke="#ffe6b8" stroke-width="3.8" stroke-linecap="round"/>
+      </g>
+      <g id="faceFell" display="none">
+        <path d="M-32-13l20 20m-20 0 20-20m24 0 20 20m-20 0 20-20M-14 24l7-6 7 6 7-6 7 6" stroke="#3a2034" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <g id="faceWin" display="none">
+        <path d="M-32 0q10-18 20 0M12 0q10-18 20 0" fill="none" stroke="#3a2034" stroke-width="7" stroke-linecap="round"/>
+        <path d="M-20 14H20Q0 50-20 14Z" stroke="#3a2034" fill="#fff5dd" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M-41 14h10m62 0h10" stroke="#ffe2b2" opacity=".85" stroke-width="6" stroke-linecap="round"/>
+      </g>
+    </g>
+  </g>
+  <g id="bearing">
+    <circle r="21" fill="url(#iron)" stroke="#152b40" stroke-width="4.5"/>
+    <circle r="14" fill="#25475d"/>
+    <circle r="10.5" fill="#50cabe"/>
+    <use href="#hex"/>
+  </g>
+</g>
+  <g id="kick" visibility="hidden" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-165 0h83l-19-19m19 19-19 19" fill="none" stroke="#fffef2" stroke-width="21"/>
+    <path d="M-165 0h83l-19-19m19 19-19 19" fill="none" stroke="#f35820" stroke-width="11"/>
+    <path d="M-81-21l-9-13m9 55-9 13" stroke="#fff6ae" stroke-width="6"/>
+  </g>
+</g>
+</g>
+</svg>
+      <div class="foot-shadow"></div>
+      <div class="scene-bar">
+        <div class="trial-state" id="statusTag"><span class="light"></span><span id="status" role="status">Ready to push</span></div>
+        <div class="transport">
+          <button id="speed" aria-label="Playback speed: one quarter; change speed" title="Change playback speed">¼×</button>
+          <button id="pause" title="Start (P)" aria-label="Start simulation" aria-keyshortcuts="p"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
+          <button id="reset" title="Reset this attempt, keep settings (R)" aria-label="Reset attempt" aria-keyshortcuts="r"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div class="telemetry">
+        <div class="reading"><span>Angle</span><strong id="angle">0.0°</strong></div>
+        <div class="reading"><span>Turn speed</span><strong><span id="spin">0</span><small>°/s</small></strong></div>
+        <div class="reading"><span>Cart</span><strong><span id="cartX">0.00</span><small>m</small></strong></div>
+        <div class="clock" aria-label="Simulation time"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg> <span id="clock">0.00 s</span></div>
+      </div>
+    </section>
+
+    <section class="panel controls" aria-label="Experiment controls">
+      <div class="intro">
+        <div class="panel-title">
+          <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> <span id="controlTitle">Balance the pole</span></h2>
+          <button class="text-link" id="defaults" title="Restore default weights" hidden><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg> Defaults</button>
+        </div>
+        <p id="prompt">Push the pole. Hold the arrows to drive the cart under it. Then try LQR.</p>
+      </div>
+      <div class="segmented" id="controlType" role="group" aria-label="Who drives the cart?">
+        <button id="manual" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-hand"/></svg> By hand</button>
+        <button id="automatic" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg> LQR</button>
+      </div>
+      <div id="tuners" class="tuning" hidden>
+        <div class="gain">
+          <div class="field-line"><label for="cartWeight">Cart position <i>Q<sub>x</sub></i></label><output for="cartWeight" id="qxValue">25</output></div>
+          <input type="range" id="cartWeight" min="0" max="26" step="1" value="14">
+        </div>
+        <div class="gain">
+          <div class="field-line"><label for="poleWeight">Pole angle <i>Q<sub>θ</sub></i></label><output for="poleWeight" id="qaValue">25</output></div>
+          <input type="range" id="poleWeight" min="0" max="26" step="1" value="14">
+        </div>
+        <div class="gain">
+          <div class="field-line"><label for="effortWeight">Motor effort <i>R</i></label><output for="effortWeight" id="rValue">0.1</output></div>
+          <input type="range" id="effortWeight" min="-20" max="6" step="1" value="-10">
+        </div>
+      </div>
+      <div class="push-block" id="pushBlock">
+        <div class="field-line">
+          <label for="impulse">Push strength</label>
+          <output for="impulse"><span id="impulseValue">0.060</span> <small>N·s</small></output>
+        </div>
+        <div class="slider">
+          <input type="range" id="impulse" min="5" max="400" step="1" value="60" aria-valuetext="0.060 newton seconds">
+          <div class="range-ends" aria-hidden="true"><span>Gentle</span><span>Hard</span></div>
+        </div>
+      </div>
+      <div id="startFields" hidden>
+        <div>
+          <div class="field-line">
+            <label for="startAngle">Starting angle</label>
+            <output id="aValue" for="startAngle">12°</output>
+          </div>
+          <div class="slider">
+            <input type="range" id="startAngle" min="-90" max="90" step="1" value="12">
+            <div class="range-ends" aria-hidden="true"><span>−90°</span><span>Upright</span><span>90°</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="field-line">
+            <label for="startSpeed">Turn speed</label>
+            <output for="startSpeed"><span id="wValue">0</span> <small>°/s</small></output>
+          </div>
+          <div class="slider">
+            <input type="range" id="startSpeed" min="-300" max="300" step="1" value="0">
+            <div class="range-ends" aria-hidden="true"><span>−300°/s</span><span>Still</span><span>300°/s</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="arrows" id="arrows" role="group" aria-label="Hold to drive">
+        <button id="driveLeft" aria-keyshortcuts="ArrowLeft a"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg> Left</button>
+        <button id="driveRight" aria-keyshortcuts="ArrowRight d">Right <svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+      </div>
+      <div id="autoLine" hidden>
+        <div><span id="askLabel">Requested</span> <strong id="request">0.0 N</strong></div><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg>
+        <div><span id="forceLabel">Applied</span> <strong id="applied">0.0 N</strong></div>
+      </div>
+      <button class="cta" id="launch" aria-keyshortcuts="Space">
+        <span class="action-label"><svg class="icon" aria-hidden="true"><use href="#i-push"/></svg> <span id="launchText">Push pole</span></span><kbd>Space</kbd>
+      </button>
+    </section>
+
+    <section class="panel plot" aria-label="Recovery and angle plots">
+      <div class="panel-title">
+        <h2 id="plotHeading"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg> <span id="chartTitle">LQR recovery map</span></h2>
+        <div class="legend" id="mapKey"><span><i class="success-swatch"></i>Recovers</span><span><i class="miss-swatch"></i>Misses</span><span><i class="dot-swatch"></i>Start</span></div>
+        <div class="legend" id="traceKey" hidden><span><i class="actual"></i>Nonlinear</span><span><i class="seen"></i>Linear</span></div>
+        <button id="changeView" class="chart-switch"><svg class="icon" aria-hidden="true"><use href="#i-graph"/></svg> <span>Angle trace</span></button>
+      </div>
+      <div class="chart-wrap" id="chartWrap">
+        <canvas id="chart" role="img" aria-label="Starting pole angle and turn speed for a cart at rest in the center."></canvas>
+        <div id="mapTip" hidden></div>
+        <div id="computing" hidden>Calculating starts…</div>
+      </div>
+      <p class="chart-note" id="chartNote">Cart starts still at the center. Pick a point to explore it in Understand.</p>
+    </section>
+
+    <div class="panel insights">
+      <section id="limitsPanel" class="mode-panel">
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg> Motor &amp; track</h2><span class="note" id="limitNote">Live</span></div>
+        <div>
+          <div class="bar-label">Motor force <span><b id="motorValue">0.0</b> / 10 N</span></div>
+          <div class="meter"><i id="motorBar"></i></div>
+        </div>
+        <div>
+          <div class="bar-label">Distance from center <span><b id="travelValue">0.00</b> / 2.40 m</span></div>
+          <div class="meter"><i id="travelBar"></i></div>
+        </div>
+        <p id="limitText">The cart stops at either striped post.</p>
+      </section>
+      <section id="feedbackPanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> What the motor can do</h2></div>
+        <div class="comparison">
+          <div><span id="askTitle">First request</span><b id="askPeak">0 N</b></div>
+          <div><span id="givenTitle">First force</span><b id="givenPeak">0 N</b></div>
+        </div>
+        <p id="feedbackText">The controller can ask for any force. The motor can only give 10 N in either direction.</p>
+      </section>
+      <section id="checkedPanel" class="mode-panel" hidden>
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Model checks</h2>
+        <div class="limit-line"><span>CARE residual ‖E‖∞</span><b id="residual"></b></div>
+        <div class="limit-line"><span>5% acceleration error</span><b id="fiveDegrees"></b></div>
+        <div class="limit-line"><span>Peak angle gap</span><b id="gapValue"></b></div>
+        <button class="text-link" id="proofTests">Run physics tests <svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+      </section>
+      <section id="scorePanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Trial results</h2><span class="verdict" id="verdict">Ready</span></div>
+        <div class="score-metrics">
+          <div class="limit-line"><span>Best push</span><b id="best">No catch yet</b></div>
+          <div class="limit-line"><span>Peak force</span><b id="bestForce">— / 10 N</b></div>
+          <div class="limit-line"><span>Farthest travel</span><b id="bestCart">— / 2.40 m</b></div>
+        </div>
+        <p id="outcome">Finish centered and upright after 6 seconds.</p>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel extra explain" id="understandMore" hidden>
+    <h2>Why does a big push win?</h2>
+    <div class="columns">
+      <article><h3><span>1</span> Catch the top</h3>
+        <p>Balance a pencil on your palm. If it tips right, move your hand right to get under it. The cart does the same thing, then has to brake and come back.</p>
+      </article>
+      <article><h3><span>2</span> Small tilts fool the eye</h3>
+        <p>For a small tilt, twice the lean gives nearly twice the falling acceleration. LQR uses that shortcut to balance errors against motor effort. In a big swing, the shortcut breaks down.</p>
+      </article>
+      <article><h3><span>3</span> Speed matters too</h3>
+        <p>Try the same lean with opposite turn speeds. Is the tip moving toward upright or away? The cart has only 2.4 m on each side, and the motor cannot push harder than 10 N.</p>
+      </article>
+    </div>
+  </section>
+  <section class="panel extra" id="mathMore" hidden>
+    <h2>Where the approximation breaks</h2>
+    <div class="columns math-columns">
+      <article><h3>Release from rest</h3>
+        <div class="eq">α = (M + m)g sin θ / (ℓD)<br>α<sub>lin</sub> = (M + m)gθ / (ℓM)</div>
+        <p>Here D = M + m sin²θ. With zero force and speed, compare |α<sub>lin</sub> − α| / |α|. At zero use the limit. This is a local check, not a catch limit.</p>
+        <div class="live" id="angleError"></div>
+      </article>
+      <article><h3>Small-angle feedback</h3>
+        <div class="eq">ż = Az + Bu<br>u = −Kz, &nbsp; K = R⁻¹BᵀP</div>
+        <p>Both traces use the same K, calculated from the linear model. Each model feeds back its own state and clips force at ±10 N. The solid trace uses full nonlinear motion.</p>
+        <div class="live" id="gainText"></div>
+      </article>
+      <article><h3>Continuous LQR</h3>
+        <div class="eq">J = ∫₀<sup>∞</sup> (zᵀQz + Ru²) dt<br>0 = AᵀP + PA − PBR⁻¹BᵀP + Q</div>
+        <p>The regulator minimizes this cost for the unbounded linear system. The residual checks the equation, not stability far from upright. See Model &amp; tests for A, B and P.</p>
+        <div class="live" id="costText"></div>
+      </article>
+    </div>
+  </section>
+  <section class="panel extra" id="challengeMore" hidden>
+    <h2>What counts as a catch?</h2>
+    <div class="columns">
+      <article><h3>One hit</h3><p>Each trial begins upright and still at the center. The push hits the tip once, to the right. A new launch or a slider change cancels an unfinished score.</p></article>
+      <article><h3>Same hardware</h3><p>Only the weights change. They set the price of position error, tilt and motor effort. Both speed weights stay at 1. Watch the map change as you tune.</p></article>
+      <article><h3>Back in balance</h3><p>Avoid the posts and never reach horizontal. For the final 0.5 s of 6 s, stay within 5 cm and 2°, with speeds no higher than 0.10 m/s and 5°/s.</p></article>
+    </div>
+    <div id="history" hidden>
+      <h3>Recent attempts</h3>
+      <table><thead><tr><th>Push (N·s)</th><th>Q<sub>x</sub></th><th>Q<sub>θ</sub></th><th>R</th><th>Result</th></tr></thead>
+      <tbody id="attempts"></tbody></table>
+    </div>
+  </section>
+</main>
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="dialog-head">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" aria-label="Close notebook" autofocus><svg class="icon" aria-hidden="true"><use href="#i-cross"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Notebook pages">
+    <button data-page="model" aria-pressed="true">Model</button>
+    <button data-page="tests" aria-pressed="false">Physics tests</button>
+    <button data-page="sources" aria-pressed="false">Sources &amp; license</button>
+  </nav>
+  <div class="sheet-body" id="sheetBody" tabindex="0" role="region" aria-label="Notebook content">
+    <section id="modelSheet">
+      <h3>First your hands, then the regulator</h3>
+      <p>Push the red tip to the right. Hold a direction button, ← or →, or A or D to give the cart full force in that direction. Release to coast. The hand setting starts at quarter speed to give you thinking time. The speed button changes playback, never the equations.</p>
+      <p>Switch to <b>LQR</b> and try the same push. A linear quadratic regulator uses position, speed, tilt and turn speed to choose a motor force. It finds the best trade-off between errors and motor effort for a linear model with your weights, <em>without</em> limits. The real motion here is nonlinear and the motor and rail are limited.</p>
+      <p><kbd>Space</kbd> launches, <kbd>P</kbd> starts or pauses, <kbd>R</kbd> resets the attempt. Focused buttons also use Space. On a slider, the arrow keys adjust the value; A and D still drive. A very short tap is sampled for at least one physics step.</p>
+      <p>Sliders, mode changes and driver changes prepare a fresh start. In Play, a second push before an attempt ends adds an impulse to the moving tip and restarts the clock and trace. A new attempt after a result starts centered. Challenge always starts from rest and never stacks pushes. Its weights carry into the other modes until Defaults or reload.</p>
+      <h3>One unpowered joint</h3>
+      <p>Use SI units. A point mass <i>m</i> rides on a rigid, massless pole of length ℓ on a cart of mass <i>M</i>. Flat track, uniform gravity, ideal hinge, no friction or air drag. Wheels have no rotational inertia. Force is horizontal, instantaneous and continuous between its bounds. Sensing is exact, with no delay, noise or estimator. No swing-up or collision dynamics. The large face and body are symbols, not mass distributions.</p>
+      <p>State z = [x, v, θ, ω]ᵀ. Cart position x is measured from center, v = ẋ. The upright is θ = 0. Positive x is right, positive θ is clockwise, and ω = θ̇. Calculations use radians. The tip is at (x + ℓ sin θ, ℓ cos θ). The cart and tip centers use the same drawing scale.</p>
+      <div class="formula-list">
+        <span>s = sin θ, &nbsp; c = cos θ, &nbsp; D = M + m s²</span>
+        <span>F = clip(u, −10, 10)</span>
+        <span>ẍ = [F + m s (ℓω² − gc)] / D</span>
+        <span>θ̈ = (g s − c ẍ) / ℓ</span>
+      </div>
+      <p>A push is a horizontal impulse I in N·s at the tip, not a cart force. Positions are continuous. The generalized momenta jump by [I, Iℓc]ᵀ, so Δv = I s²/D and Δω = IMc/(mℓD). At upright only ω changes. The linear reference uses the impulse law evaluated at upright.</p>
+      <p>Potential energy is zero with the pole hanging down. With the motor off and no impulses, the model conserves horizontal momentum and total energy:</p>
+      <div class="formula-list">
+        <span>p = (M + m)v + mℓω c</span>
+        <span>E = ½Mv² + ½m[(v + ℓω c)² + (ℓω s)²] + mgℓ(1 + c)</span>
+      </div>
+      <h3>The small-angle model</h3>
+      <p>Retain first-order terms about z = 0 and u = 0. The feedback is designed for ż = Az + Bu. The two displayed traces evolve independently from the same initial conditions, using identical limits on force and the same gains (or hand input). The full system alone determines the result and stopping time. The dashed trace is a prediction, not a second physical cart.</p>
+      <div class="formula-list">
+        <span>Az = [v, −mgθ/M, ω, (M + m)gθ/(Mℓ)]ᵀ</span>
+        <span>B = [0, 1/M, 0, −1/(Mℓ)]ᵀ</span>
+        <span>u = −Kz, &nbsp; K = R⁻¹BᵀP</span>
+        <span>E<sub>CARE</sub> = AᵀP + PA − PBR⁻¹BᵀP + Q</span>
+      </div>
+      <p>We minimize the integral of zᵀQz + Ru² from zero to infinity. The stabilizing P solves the continuous algebraic Riccati equation (CARE), E<sub>CARE</sub> = 0. Policy iteration starts with all four poles at −√(g/ℓ), solves a linear matrix equation for P, then recomputes K. We check stability and the maximum absolute row sum of the residual using unrounded values.</p>
+      <pre id="matrixBox" tabindex="0" aria-label="Current LQR solution, gains and residual"></pre>
+      <p class="quiet"><b>Which 5%?</b> At rest with no force, compare initial angular accelerations: |α<sub>lin</sub> − α| / |α|. The positive first crossing of 5% is <b>24.781°</b>, also true in magnitude on the other side. We find it by bisection on 0–90°. It is not a universal safe tilt. Speed, force, the comparison metric and time all matter.</p>
+      <h3>What the colors mean</h3>
+      <p>The map is a slice of a four-dimensional system, not a global stability proof. Set x = v = 0. For each angle and speed, run the full dynamics with the current LQR. The teal band means recovery. The warm region means a post, a fall or failure to settle on time. A starting state on the map already includes the turn speed; it gets no extra push. The ring in Play and Challenge marks the chosen single push from rest.</p>
+      <p>Any |x| ≥ 2.4 m or |θ| ≥ 90° ends the run. A catch requires all four absolute errors at or below 0.05 m, 0.10 m/s, 2° and 5°/s at each of the last 120 steps of 6 s. A timeout is not proof that recovery is impossible. Hand attempts do not receive an automatic score.</p>
+      <p>Grid: 181 angles from −90° to 90° and 121 speeds from −300 to 300°/s. The solver uses sign symmetry. A coarse preview appears first; the finished boundary runs halfway between unlike samples. Near a boundary, try an actual launch. The plot is not valid for a cart that is already moving or off center.</p>
+      <p>Classical fourth-order integration (RK4), 240 steps per simulated second, updating feedback and applying the force cap at each substage. Trial endpoints are localized by bisection within the final step after a sampled crossing. Peak readouts are sampled at step boundaries. A slow device can slow playback rather than skip steps. Timing stops while this notebook or another browser tab is in front.</p>
+    </section>
+    <section id="testsSheet" hidden>
+      <h3>Test the simulation itself</h3>
+      <p>The tests run locally using the same motion, controller and scoring code as the cart. The energy test lets the pole swing freely past horizontal. No artificial damping, speed correction or energy adjustment is applied.</p>
+      <p id="testWeights"></p>
+      <div class="test-actions">
+        <button class="run-tests" id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Run physics tests</button>
+        <strong id="testSummary" role="status"></strong>
+      </div>
+      <div id="testResults"></div>
+    </section>
+    <section id="sourcesSheet" hidden>
+      <h3>Physical constants and public sources</h3>
+      <p>This is an ideal teaching rig, not measured hardware or a replica of a particular environment. Values below are built in. Links are optional and require a connection only if you open them.</p>
+      <div class="source-table">
+        <table>
+          <thead><tr><th>Parameter</th><th>Value</th><th>Origin</th></tr></thead>
+          <tbody>
+            <tr><td>Cart mass M</td><td>1.0 kg</td><td>[1] masscart</td></tr>
+            <tr><td>Tip mass m</td><td>0.1 kg</td><td>[1] masspole, concentrated at the tip as in [2]</td></tr>
+            <tr><td>Pole length ℓ</td><td>1.0 m</td><td>[1] twice its 0.5 m half-length. Here the entire length runs to the tip, not the center of a uniform rod.</td></tr>
+            <tr><td>Gravity g</td><td>9.8 m/s²</td><td>[1] gravity</td></tr>
+            <tr><td>Motor bound</td><td>±10 N</td><td>[1] force_mag used as a continuous symmetric limit, not a binary action</td></tr>
+            <tr><td>Travel</td><td>±2.4 m</td><td>[1] x_threshold, 4.8 m total cart-center travel</td></tr>
+            <tr><td>Rod mass, drag, friction</td><td>0</td><td>[2] ideal point-mass cart–pole equations</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ol>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://github.com/Farama-Foundation/Gymnasium/blob/main/gymnasium/envs/classic_control/cartpole.py">Gymnasium · CartPole source</a>, constructor parameters, and the <a target="_blank" rel="noopener noreferrer" href="https://gymnasium.farama.org/environments/classic_control/cart_pole/">environment specification</a>. We do not use its rod inertia, angle cutoff, integrator or rewards.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://underactuated.mit.edu/acrobot.html">MIT Underactuated Robotics · Cart-Pole system</a>. Point mass, energy, manipulator equations and linearization. Our angle is π minus the angle in the notes. The impulse law follows by integrating the momentum equations over the hit.</li>
+        <li><a target="_blank" rel="noopener noreferrer" href="https://underactuated.mit.edu/lqr.html">MIT Underactuated Robotics · Linear quadratic regulators</a>. Cost, continuous Riccati equation, feedback and local use for a nonlinear system.</li>
+      </ol>
+      <h3>Experiment settings, not physical constants</h3>
+      <p>The public source for these choices is this MIT-0 page itself. In View Source, see <b>cart-physics</b> (C, lqr, advance, tick and mapCell), <b>physics-tests</b> and the labeled range inputs. The settings define this experiment; they are not claims about a real machine.</p>
+      <ul>
+        <li>Default Q = diag(25, 1, 25, 1) and R = 0.1, in the SI state order above. Equal unit cost for a 0.2 m error, 1 m/s, 0.2 rad, 1 rad/s or √10 N. In [3] the designer chooses these prices. Q<sub>x</sub> and Q<sub>θ</sub> span 1–400; R spans 0.01–4. Steps are powers of ten in tenths, rounded to two significant figures.</li>
+        <li>Impulse 0.005–0.400 N·s in 0.001 N·s steps. The 0.060 N·s start gives 0.60 rad/s upright. The largest setting gives 4 rad/s, inside the map’s ±300°/s. The map uses 1° and 5°/s spacing. Start sliders use 1° and 1°/s; the first example leans 12° at rest.</li>
+        <li>Horizontal is the fall event, not the small-angle threshold. The 6 s deadline, 0.5 s hold and final bands in Model are scoring conventions. Four solver steps per 60 Hz frame at normal speed give a step of 1/240 s; a half-step check tests convergence. Playback options: ¼, ½, 1 and 2 times normal.</li>
+        <li>The requested 0.1% drift and 5% model comparison are acceptance criteria. Other solver tolerances, test starts and time windows are numerical checks stated in the test code, not fitted parameters.</li>
+      </ul>
+      <h3>Free and open source · <a target="_blank" rel="noopener noreferrer" href="https://opensource.org/license/mit-0">MIT-0</a></h3>
+      <p>This license covers the simulation and both original card images. No account, analytics or downloads. Only the shared theme preference is saved. Runs and scores live in memory.</p>
+      <p class="license">MIT No Attribution<br>Copyright 2026 The Angry Pendulum contributors</p>
+      <p class="license">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+      <p class="license">THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+    </section>
+  </div>
+</dialog>
+<script id="cart-physics">
+/* SI units. This module is also used unchanged in the optional map worker.
+   No DOM, clock, randomness, rendering or animation parameters here. */
+const CartPole = (() => {
+  'use strict';
+  const rad = Math.PI / 180;
+  const C = Object.freeze({
+    // Physical data and model choices: Model & tests → Sources.
+    M: 1, m: 0.1, L: 1, g: 9.8, force: 10, rail: 2.4,
+    fall: Math.PI / 2, hz: 240, duration: 6, dwell: 0.5,
+    band: Object.freeze([0.05, 0.1, 2 * rad, 5 * rad]),
+    defaultWeights: Object.freeze([25, 1, 25, 1, 0.1]),
+    map: Object.freeze({nx: 181, ny: 121, angle: 90, speed: 300})
+  });
+  const {M, m, L, g, force, rail, fall, hz, band} = C;
+  const h = 1 / hz, steps = C.duration * hz, hold = C.dwell * hz;
+  const clip = f => Math.max(-force, Math.min(force, f));
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3];
+  // State: x, v, clockwise tilt from upright, angular velocity. Positive x is right.
+  const initial = (angle = 0, speed = 0, x = 0, v = 0) => new Float64Array([x, v, angle, speed]);
+  const A = [[0,1,0,0], [0,0,-m*g/M,0], [0,0,0,1], [0,0,(M+m)*g/(M*L),0]];
+  const B = [0, 1/M, 0, -1/(M*L)];
+  function command(z, gains, hand = 0) {
+    return gains ? -dot(gains, z) : hand;
+  }
+  // Evaluate feedback and saturation at every RK stage, not just at screen refresh.
+  function derivative(z, gains, hand, linear, out) {
+    const F = clip(command(z, gains, hand));
+    const t = z[2], w = z[3];
+    out[0] = z[1];
+    out[2] = w;
+    if (linear) {
+      out[1] = A[1][2]*t + B[1]*F;
+      out[3] = A[3][2]*t + B[3]*F;
+    } else {
+      const s = Math.sin(t), c = Math.cos(t);
+      const a = (F + m*s*(L*w*w - g*c)) / (M + m*s*s);
+      out[1] = a;
+      out[3] = (g*s - c*a) / L;
+    }
+    return out;
+  }
+  const slope = (z, K = null, F = 0, linear = false) => derivative(z, K, F, linear, new Float64Array(4));
+  // Sequential calls use five fixed scratch buffers; no allocations in a rollout.
+  const k1 = initial(), k2 = initial(), k3 = initial(), k4 = initial(), mid = initial();
+  function advance(z, gains = null, hand = 0, linear = false, dt = h) {
+    derivative(z, gains, hand, linear, k1);
+    for (let i = 0; i < 4; i++) mid[i] = z[i] + dt*k1[i]/2;
+    derivative(mid, gains, hand, linear, k2);
+    for (let i = 0; i < 4; i++) mid[i] = z[i] + dt*k2[i]/2;
+    derivative(mid, gains, hand, linear, k3);
+    for (let i = 0; i < 4; i++) mid[i] = z[i] + dt*k3[i];
+    derivative(mid, gains, hand, linear, k4);
+    for (let i = 0; i < 4; i++) z[i] += dt*(k1[i] + 2*k2[i] + 2*k3[i] + k4[i])/6;
+    return z;
+  }
+  function energy([x, v, t, w]) {
+    const vx = v + L*w*Math.cos(t), vy = -L*w*Math.sin(t);
+    return (M*v*v + m*(vx*vx + vy*vy))/2 + m*g*L*(1 + Math.cos(t));
+  }
+  function momentum([x, v, t, w]) {
+    return [(M+m)*v + m*L*w*Math.cos(t), m*L*(v*Math.cos(t) + L*w)];
+  }
+  // Instantaneous horizontal impulse J at the tip. Generalized impulse [J, J L cos(t)].
+  function push(z, J, linear = false) {
+    const s = linear ? 0 : Math.sin(z[2]);
+    const c = linear ? 1 : Math.cos(z[2]);
+    const D = M + m*s*s;
+    z[1] += J*s*s / D;
+    z[3] += J*M*c / (m*L*D);
+    return z;
+  }
+  // For a release from rest with F = 0. Relative to the full angular acceleration.
+  function accelerationError(t) {
+    if (t === 0) return 0;
+    const at = initial(t);
+    const actual = slope(at)[3], approximate = slope(at, null, 0, true)[3];
+    return Math.abs((approximate - actual) / actual);
+  }
+  function fivePercent() {
+    let a = 0, b = Math.PI/2;
+    for (let i = 0; i < 56; i++) {
+      const t = (a + b)/2;
+      if (accelerationError(t) < 0.05) a = t;
+      else b = t;
+    }
+    return (a + b)/2;
+  }
+
+  // A small dense linear solver with partial pivoting; rows contain the RHS last.
+  function solve(rows) {
+    const n = rows.length;
+    for (let j = 0; j < n; j++) {
+      let p = j;
+      for (let i = j + 1; i < n; i++) {
+        if (Math.abs(rows[i][j]) > Math.abs(rows[p][j])) p = i;
+      }
+      [rows[p], rows[j]] = [rows[j], rows[p]];
+      const r = rows[j];
+      if (Math.abs(r[j]) < 1e-14) throw Error('Singular policy equation');
+      for (let i = j + 1; i < n; i++) {
+        const row = rows[i], f = row[j] / r[j];
+        for (let k = j; k <= n; k++) row[k] -= f*r[k];
+      }
+    }
+    const solution = new Float64Array(n);
+    for (let j = n - 1; j >= 0; j--) {
+      let v = rows[j][n];
+      for (let k = j + 1; k < n; k++) v -= rows[j][k]*solution[k];
+      solution[j] = v / rows[j][j];
+    }
+    return solution;
+  }
+  const matrix = fn => A.map((row, i) => row.map((_, j) => fn(i, j)));
+  const sum4 = fn => fn(0) + fn(1) + fn(2) + fn(3);
+  // Policy evaluation: (A-BK)'P + P(A-BK) = -Q - K'RK.
+  function evaluate(K, Q, R) {
+    const closed = matrix((i,j) => A[i][j] - B[i]*K[j]);
+    const rows = [];
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        const row = new Float64Array(17);
+        for (let k = 0; k < 4; k++) {
+          row[4*k+j] += closed[k][i];
+          row[4*i+k] += closed[k][j];
+        }
+        row[16] = -(i === j ? Q[i] : 0) - R*K[i]*K[j];
+        rows.push(row);
+      }
+    }
+    const flat = solve(rows);
+    return matrix((i,j) => (flat[4*i+j] + flat[4*j+i])/2);
+  }
+  // Infinity norm: maximum absolute row sum, without scaling by Q or P.
+  function residual(P, Q, R) {
+    const E = matrix((i,j) => {
+      const linear = sum4(k => A[k][i]*P[k][j] + P[i][k]*A[k][j]);
+      const quadratic = dot(P[i], B)*sum4(k => B[k]*P[k][j])/R;
+      return linear - quadratic + (i === j ? Q[i] : 0);
+    });
+    return Math.max(...E.map(row => sum4(j => Math.abs(row[j]))));
+  }
+  function stable([kx, kv, kt, kw]) {
+    // Stability conditions on det(sI-A+BK), a monic quartic.
+    const a = (L*kv-kw)/(M*L), b = (L*kx-kt-(M+m)*g)/(M*L);
+    const c = -kv*g/(M*L), d = -kx*g/(M*L);
+    return a > 0 && b > 0 && c > 0 && d > 0 && a*b > c && a*b*c > c*c + a*a*d;
+  }
+  function lqr(weights = C.defaultWeights) {
+    if (weights.length !== 5 || !weights.every(x => Number.isFinite(x) && x > 0)) {
+      throw RangeError('Expected four positive state costs and one positive force cost');
+    }
+    const Q = weights.slice(0,4), R = weights[4];
+    // Stable seed from det(sI-A+BK) = (s + sqrt(g/L))^4. No fitted gains.
+    const r = Math.sqrt(g/L), kx = -M*L*r**4/g, kv = -4*M*L*r**3/g;
+    let K = [kx, kv, L*kx-(M+m)*g-6*M*L*r*r, L*kv-4*M*L*r];
+    for (let n = 1; n <= 48; n++) {
+      const P = evaluate(K,Q,R);
+      const next = B.map((_,j) => sum4(i => B[i]*P[i][j])/R);
+      const change = Math.max(...K.map((old,i) => Math.abs(next[i]-old)/(1+Math.abs(old))));
+      K = next;
+      if (change < 2e-12) {
+        const error = residual(P,Q,R);
+        if (!stable(K) || !(error < 1e-7)) throw Error('No validated stabilizing solution');
+        return {K, P, Q, R, error, iterations:n};
+      }
+    }
+    throw Error('Policy iteration did not converge');
+  }
+
+  // A single rule for the actual trial, preview, recovery map and tests.
+  function inBand(z) {
+    return Math.abs(z[0]) <= band[0] && Math.abs(z[1]) <= band[1] &&
+           Math.abs(z[2]) <= band[2] && Math.abs(z[3]) <= band[3];
+  }
+  function limit(z) {
+    if (Math.abs(z[2]) >= fall) return 'fell';
+    if (Math.abs(z[0]) >= rail) return 'rail';
+    return '';
+  }
+  // Stop at a physical event, not one animation frame past a stop. For an
+  // on-screen trial, refine the first crossing inside the last step. This only
+  // locates the endpoint; the pass/fail decision is identical on the grid.
+  function locate(start, z, K, F) {
+    let lo = 0, hi = h;
+    for (let n = 0; n < 32; n++) {
+      const dt = (lo + hi)/2;
+      z.set(start);
+      advance(z, K, F, false, dt);
+      if (limit(z)) hi = dt;
+      else lo = dt;
+    }
+    z.set(start);
+    advance(z, K, F, false, hi);
+    return hi;
+  }
+  function trial(z, gains, compare = false) {
+    const f = command(z, gains);
+    return {
+      z: z.slice(), K: gains, reference: compare ? z.slice() : null,
+      prior: initial(), tick: 0, t: 0, held: 0, result: limit(z),
+      peakForce: Math.abs(clip(f)), peakAsk: Math.abs(f),
+      peakTilt: Math.abs(z[2]), peakTravel: Math.abs(z[0]), peakGap: 0
+    };
+  }
+  function tick(run, hand = 0) {
+    if (run.result) return run.result;
+    const {z, K, prior, reference} = run;
+    const first = command(z, K, hand);
+    prior.set(z);
+    advance(z,K,hand);
+    let dt = h;
+    if (limit(z)) dt = locate(prior, z, K, hand);
+    if (reference) {
+      advance(reference, K, hand, true, dt);
+      run.peakGap = Math.max(run.peakGap, Math.abs(z[2] - reference[2]));
+    }
+    run.peakAsk = Math.max(run.peakAsk, Math.abs(first), Math.abs(command(z,K,hand)));
+    run.peakForce = clip(run.peakAsk);
+    run.peakTravel = Math.max(run.peakTravel, Math.abs(z[0]));
+    run.peakTilt = Math.max(run.peakTilt, Math.abs(z[2]));
+    run.t = run.tick*h + dt;
+    run.tick++;
+    run.held = inBand(z) ? run.held+1 : 0;
+    run.result = limit(z);
+    if (!run.result && K && run.tick >= steps) run.result = run.held >= hold ? 'caught' : 'timeout';
+    return run.result;
+  }
+  // Fast classification: same dynamics, steps, inequalities and last 120 samples.
+  function recovers(z, K) {
+    if (limit(z)) return false;
+    for (let i = 1; i <= steps; i++) {
+      advance(z, K);
+      if (limit(z) || (i > steps-hold && !inBand(z))) return false;
+    }
+    return true;
+  }
+  function mapCell(index, K) {
+    const {nx, ny, angle, speed} = C.map;
+    const t = (2*(index%nx)/(nx-1) - 1)*angle;
+    const w = (1 - 2*Math.floor(index/nx)/(ny-1))*speed;
+    return Number(recovers(initial(t*rad, w*rad), K));
+  }
+  return Object.freeze({C, A, B, rad, h, steps, hold, clip, initial, command, slope, advance,
+    energy, momentum, push, accelerationError, fivePercent, residual, stable, lqr, inBand,
+    limit, trial, tick, recovers, mapCell});
+})();
+</script>
+<script id="physics-tests">
+/* Reproducible checks, independent of the page and safe to run during a pause. */
+const CartTests = (() => {
+  'use strict';
+  const {C, A, B, rad, h, initial, energy, advance, momentum, push, slope, lqr, command, clip,
+         stable, residual, fivePercent, accelerationError, trial, tick, recovers, mapCell} = CartPole;
+  const exp = x => x.toExponential(3).replace('e-', 'e−');
+  function run(weights = C.defaultWeights) {
+    const results = [];
+    function check(title, fn) {
+      try {
+        const [pass, message] = fn();
+        results.push({title, pass: Boolean(pass), message});
+      } catch (e) {
+        results.push({title, pass: false, message: String(e)});
+      }
+    }
+    check('Free motion · energy', () => {
+      // Track and angle termination are trial rules, not in the free ODE.
+      // The last two starts have zero total horizontal momentum as well.
+      const states = [initial(0.4), initial(2), initial(Math.PI, 3, 0, 3*C.m*C.L/(C.M+C.m))];
+      let max = 0;
+      for (const z of states) {
+        const E = energy(z);
+        for (let i = 0; i < 60*C.hz; i++) {
+          advance(z);
+          max = Math.max(max, Math.abs(energy(z) - E)/E);
+        }
+      }
+      return [max < 0.001, `Worst drift ${exp(100*max)}% over three 60 s swings. Limit 0.1%. No motor or friction.`];
+    });
+    check('Free motion · horizontal momentum', () => {
+      const z = initial(-0.82, 0.79, 0, 0.01), p0 = momentum(z)[0];
+      let max = 0;
+      for (let i = 0; i < 10*C.hz; i++) {
+        advance(z);
+        max = Math.max(max, Math.abs(momentum(z)[0] - p0));
+      }
+      return [max < 1e-8, `Maximum change ${exp(max)} kg·m/s in 10 s. Limit 1e−8.`];
+    });
+    check('Impulse at a tilted tip', () => {
+      let worst = 0;
+      for (const angle of [-1.1, 0, 0.45]) {
+        const z = initial(angle, 0.4, 0, -0.2), old = momentum(z), J = 0.071;
+        const p = momentum(push(z,J));
+        worst = Math.max(worst, Math.abs(p[0]-old[0]-J), Math.abs(p[1]-old[1]-J*C.L*Math.cos(angle)));
+      }
+      return [worst < 1e-12, `Both generalized momentum jumps checked. Largest absolute SI error ${exp(worst)}.`];
+    });
+    check('Linearization · all columns', () => {
+      let worst = 0;
+      const e = 1e-6;
+      for (let j = 0; j < 5; j++) {
+        const pair = [-e,e].map(value => {
+          const z = initial();
+          if (j < 4) z[j] = value;
+          return slope(z, null, j === 4 ? value : 0);
+        });
+        for (let i = 0; i < 4; i++) {
+          const d = (pair[1][i] - pair[0][i])/(2*e);
+          worst = Math.max(worst, Math.abs(d - (j === 4 ? B[i] : A[i][j])));
+        }
+      }
+      return [worst < 1e-8, `Central differences of nonlinear motion vs A and B: maximum entry error ${exp(worst)}.`];
+    });
+    check('Small-angle trajectories', () => {
+      const K = lqr().K, z = initial(rad), ref = z.slice();
+      let gap = 0;
+      for (let i = 0; i < 3*C.hz; i++) {
+        advance(z, K);
+        advance(ref, K, 0, true);
+        gap = Math.max(gap, Math.abs(z[2] - ref[2])/rad);
+      }
+      return [gap < 0.01, `1° release, default feedback, 3 s: peak angle gap ${exp(gap)}° (less than 1% of the initial tilt).`];
+    });
+    check('First 5% acceleration error', () => {
+      const a = fivePercent(), ratio = t => t*(C.M + C.m*Math.sin(t)**2)/(C.M*Math.sin(t));
+      const pass = Math.abs(ratio(a) - 1.05) < 1e-12 && accelerationError(a-1e-6) < 0.05 &&
+                   accelerationError(a+1e-6) > 0.05 && accelerationError(rad) < 0.0001;
+      return [pass, `${(a/rad).toFixed(5)}° from upright. Unforced, at rest; denominator is the full angular acceleration. At 1°: ${(100*accelerationError(rad)).toFixed(5)}%.`];
+    });
+    check('Riccati equation · selected weights', () => {
+      const {K,P,Q,R} = lqr(weights);
+      const error = residual(P,Q,R);
+      const feedback = K.every((k,j) => Math.abs(k - B.reduce((s,b,i) => s + b*P[i][j], 0)/R) < 1e-10);
+      return [feedback && stable(K) && error < 1e-7, `CARE residual ‖E‖∞ = ${exp(error)}. K = R⁻¹BᵀP and the closed loop is stable. Limit 1e−7.`];
+    });
+    check('Weight range · all eight corners', () => {
+      let worst = 0, ok = true;
+      for (const qx of [1,400]) {
+        for (const qa of [1,400]) {
+          for (const r of [0.01,4]) {
+            const d = lqr([qx,1,qa,1,r]);
+            ok = ok && stable(d.K);
+            worst = Math.max(worst,d.error);
+          }
+        }
+      }
+      return [ok && worst < 1e-7, `Worst CARE residual ${exp(worst)} across the slider extremes. Limit 1e−7.`];
+    });
+    check('Force and physical stops', () => {
+      const K = lqr().K;
+      const z = initial(1), force = clip(command(z, K));
+      const end = trial(initial(0, 0, C.rail - 0.001, 1), null);
+      const falling = trial(initial(89.99*rad, 2), null);
+      const pass = force === C.force && clip(-2*C.force) === -C.force &&
+        tick(end) === 'rail' && Math.abs(end.z[0] - C.rail) < 1e-8 &&
+        tick(falling) === 'fell' && Math.abs(falling.z[2] - C.fall) < 1e-8;
+      return [pass, 'Both motor signs, a track crossing and a horizontal crossing checked against their limits.'];
+    });
+    check('Half-step convergence', () => {
+      const z = initial(0.08, 0.1), half = z.slice(), K = lqr().K;
+      let gap = 0;
+      for (let i = 0; i < C.hz; i++) {
+        advance(z,K);
+        advance(half,K,0,false,h/2);
+        advance(half,K,0,false,h/2);
+        gap = Math.max(gap, Math.abs(z[2] - half[2])/rad);
+      }
+      return [gap < 0.001, `240 vs 480 steps/s, default feedback, 1 s: largest tilt difference ${exp(gap)}°.`];
+    });
+    check('Recovery map vs live trial', () => {
+      const {nx,ny,angle,speed} = C.map, K = lqr(weights).K;
+      let count = 0, agrees = true;
+      for (let y = 0; y < ny; y += (ny-1)/6) {
+        for (let x = 0; x < nx; x += (nx-1)/6) {
+          const i = y*nx + x;
+          const z = initial((2*x/(nx-1)-1)*angle*rad, (1-2*y/(ny-1))*speed*rad);
+          const run = trial(z,K,true);
+          while (!run.result) tick(run);
+          const wins = Number(run.result === 'caught');
+          agrees = agrees && mapCell(i,K) === wins && mapCell(nx*ny-1-i,K) === wins;
+          count++;
+        }
+      }
+      return [agrees, `${count} grid starts and their reflections, using the selected controller.`];
+    });
+    check('Outcome and time window', () => {
+      const K = lqr().K;
+      const center = trial(initial(),K);
+      for (let i = 0; i < CartPole.steps - 1; i++) tick(center);
+      const pass = !center.result && tick(center) === 'caught' &&
+        !recovers(initial(70*rad,4),K) && recovers(initial(rad),K);
+      return [pass, 'A small lean recovers, an outward fall fails, and no run earns a score before the deadline.'];
+    });
+    return results;
+  }
+  return Object.freeze({run});
+})();
+</script>
+<script id="plots">
+/* A quick preview, then every point of the published grid. Reflection through
+   (0,0) is exact for this plant, these symmetric stops and the linear feedback.
+   When a worker is unavailable, yield to input between short batches. */
+function sampleMap(K, publish, inPage = false, obsolete = () => false) {
+  const {nx, ny} = CartPole.C.map;
+  function grid(stride, preview) {
+    const cols = (nx-1)/stride+1, rows = (ny-1)/stride+1;
+    const data = new Uint8Array(cols*rows);
+    let i = 0;
+    function batch() {
+      if (obsolete()) return;
+      const end = performance.now() + 5;
+      while (i <= (data.length-1)/2) {
+        const col = i%cols, row = Math.floor(i/cols);
+        const known = preview && col%4 === 0 && row%4 === 0;
+        const hit = known ? preview.data[(row/4)*preview.cols+col/4]
+                          : CartPole.mapCell((row*nx+col)*stride,K);
+        data[i] = data[data.length-i-1] = hit;
+        i++;
+        if (inPage && performance.now() >= end) {
+          setTimeout(batch,0);
+          return;
+        }
+      }
+      const result = {cols, rows, data, final:stride === 1};
+      publish(result);
+      if (!result.final) grid(1,result);
+    }
+    batch();
+  }
+  grid(4,null);
+}
+const Plots = (() => {
+  'use strict';
+  const {C, rad} = CartPole;
+  const byId = id => document.getElementById(id);
+  const canvas = byId('chart');
+  const ctx = canvas.getContext('2d');
+  const hint = byId('mapTip'), progress = byId('computing');
+  const cache = new Map();
+  let worker, job = 0, timer, key, grid, shapes, refresh;
+  let canUseWorker = typeof Worker === 'function';
+  let x0, x1, y0, y1, w, h, small, colors;
+  const mapToX = t => x0+(x1-x0)*(t+C.map.angle)/(2*C.map.angle);
+  const mapToY = s => y0+(y1-y0)*(C.map.speed-s)/(2*C.map.speed);
+  const sign = v => String(v).replace('-', '−');
+
+  function compute(K, redraw) {
+    const token = K.join(',');
+    refresh = redraw;
+    if (key === token) return;
+    key = token;
+    const id = ++job;
+    clearTimeout(timer);
+    if (worker) worker.terminate();
+    worker = null;
+    grid = null;
+    shapes = null;
+    function receive(result) {
+      if (id !== job) return;
+      grid = result;
+      shapes = null;
+      if (result.final) {
+        cache.set(key,result);
+        if (cache.size > 5) cache.delete(cache.keys().next().value);
+        if (worker) worker.terminate();
+        worker = null;
+      }
+      refresh();
+    }
+    if (cache.has(key)) {
+      receive(cache.get(key));
+      return;
+    }
+    function local() {
+      if (job !== id) return;
+      canUseWorker = false;
+      if (worker) worker.terminate();
+      worker = null;
+      sampleMap(K,receive,true,() => job !== id);
+    }
+    function start() {
+      if (!canUseWorker) return local();
+      let url;
+      try {
+        const code = byId('cart-physics').textContent + '\n' + sampleMap.toString() +
+          '\nself.onmessage = e => sampleMap(e.data, result => self.postMessage(result));';
+        url = URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+        worker = new Worker(url);
+        worker.onmessage = e => receive(e.data);
+        worker.onerror = event => { event.preventDefault(); local(); };
+        worker.postMessage(K);
+      } catch (e) {
+        local();
+      } finally {
+        if (url) URL.revokeObjectURL(url);
+      }
+    }
+    // Coalesce changes while a weight slider is being dragged.
+    if (id === 1) start();
+    else timer = setTimeout(start,125);
+  }
+
+  function setup() {
+    const r = canvas.getBoundingClientRect();
+    w = r.width;
+    h = r.height;
+    if (!w || !h) return false;
+    const dpr = Math.min(2,window.devicePixelRatio || 1);
+    const pixels = Math.round(w*dpr), lines = Math.round(h*dpr);
+    if (canvas.width !== pixels || canvas.height !== lines) {
+      canvas.width = pixels;
+      canvas.height = lines;
+    }
+    ctx.setTransform(pixels/w,0,0,lines/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    small = w < 460;
+    const style = getComputedStyle(canvas);
+    const color = name => style.getPropertyValue('--'+name).trim();
+    colors = {text:color('chart-text'), grid:color('plot-grid'), axis:color('map-zero'),
+      win:color('map-win'), loss:color('map-loss'), rim:color('map-rim'),
+      point:color('mark'), ring:color('markrim'), full:color('chart-actual'),
+      lin:color('chart-linear'), pale:color('chart-faint')};
+    x0 = small ? 48 : 56;
+    x1 = w-(small ? 14 : 20);
+    y0 = 10;
+    y1 = h-(h < 147 ? 32 : 37);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.font = `500 ${small || h < 145 ? 11 : 12}px system-ui, sans-serif`;
+    ctx.textBaseline = 'middle';
+    return true;
+  }
+  function line(x,y,X,Y,ink,width=1) {
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(X,Y);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+  }
+  function label(t,x,y,align='center') {
+    ctx.fillStyle = colors.text;
+    ctx.textAlign = align;
+    ctx.fillText(t,x,y);
+  }
+  function axes(xs, ys, X, Y, horizontal, vertical, centerLine) {
+    for (const v of xs) {
+      const x = X(v), mid = centerLine && v === 0;
+      line(x,y0,x,y1,mid ? colors.axis : colors.grid,mid ? 1.45 : 0.8);
+      label(sign(v),x,y1+11);
+    }
+    for (const v of ys) {
+      const y = Y(v);
+      line(x0,y,x1,y,v === 0 ? colors.axis : colors.grid,v === 0 ? 1.4 : 0.8);
+      label(sign(v),x0 - 6,y,'right');
+    }
+    ctx.save();
+    ctx.font = `600 ${small || h < 145 ? 11 : 12}px system-ui, sans-serif`;
+    label(horizontal,(x0+x1)/2,h-6.5);
+    ctx.translate(7,(y0+y1)/2);
+    ctx.rotate(-Math.PI/2);
+    label(vertical,0,0);
+    ctx.restore();
+  }
+  function dot(x,y,r=5.5) {
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,2*Math.PI);
+    ctx.fillStyle = colors.point;
+    ctx.strokeStyle = colors.point;
+    ctx.lineWidth = 3.7;
+    ctx.stroke();
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = colors.ring;
+    ctx.stroke();
+  }
+  // Draw the binary samples with boundaries halfway between unlike neighbors.
+  // Separate diagonal islands rather than spanning an untested saddle.
+  function contours({cols,rows,data}) {
+    const area = new Path2D(), edge = new Path2D();
+    const offsets = [[0,0],[.5,0],[1,0],[1,.5],[1,1],[.5,1],[0,1],[0,.5]];
+    for (let r = 0; r < rows-1; r++) {
+      for (let c = 0; c < cols-1; c++) {
+        const i = r*cols+c;
+        const bits = [data[i],data[i+1],data[i+cols+1],data[i+cols]];
+        if (!bits.some(Boolean)) continue;
+        const move = (path,j,start) => {
+          const [dx,dy] = offsets[j];
+          if (start) path.moveTo(c+dx,r+dy);
+          else path.lineTo(c+dx,r+dy);
+        };
+        if (bits[0] === bits[2] && bits[1] === bits[3] && bits[0] !== bits[1]) {
+          for (let j = 0; j < 4; j++) {
+            if (!bits[j]) continue;
+            const left = (2*j+7)%8, right = 2*j+1;
+            move(area,left,true);
+            move(area,2*j);
+            move(area,right);
+            area.closePath();
+            move(edge,left,true);
+            move(edge,right);
+          }
+          continue;
+        }
+        let first = true, firstEdge = true;
+        for (let j = 0; j < 4; j++) {
+          if (bits[j]) {
+            move(area,2*j,first);
+            first = false;
+          }
+          if (bits[j] !== bits[(j+1)%4]) {
+            move(area,2*j+1,first);
+            move(edge,2*j+1,firstEdge);
+            firstEdge = first = false;
+          }
+        }
+        area.closePath();
+      }
+    }
+    return {area,edge};
+  }
+  function drawMap(angle,speed,interactive) {
+    if (!setup()) return;
+    canvas.classList.toggle('interactive',interactive);
+    progress.hidden = Boolean(grid && grid.final);
+    ctx.fillStyle = grid ? colors.loss : colors.pale;
+    ctx.fillRect(x0,y0,x1-x0,y1-y0);
+    if (grid) {
+      if (!shapes) shapes = contours(grid);
+      const transform = new DOMMatrix([(x1-x0)/(grid.cols-1),0,0,(y1-y0)/(grid.rows-1),x0,y0]);
+      const fill = new Path2D(), edge = new Path2D();
+      fill.addPath(shapes.area,transform);
+      edge.addPath(shapes.edge,transform);
+      ctx.fillStyle = colors.win;
+      ctx.fill(fill);
+      ctx.strokeStyle = colors.rim;
+      ctx.lineWidth = grid.final ? 1.9 : 1;
+      ctx.stroke(edge);
+    }
+    const T = C.map.angle, W = C.map.speed;
+    axes(small ? [-T,-T/2,0,T/2,T] : [-T,-2*T/3,-T/3,0,T/3,2*T/3,T],
+         y1-y0 < 71 ? [-W,0,W] : [-W,-W/2,0,W/2,W],
+         mapToX,mapToY,'Angle (°)','Speed (°/s)',true);
+    if (angle !== null) dot(mapToX(angle),mapToY(speed));
+    const detail = angle === null ? 'This run started while moving.' :
+      `Proposed start: ${angle} degrees, ${Math.round(speed)} degrees per second.`;
+    canvas.setAttribute('aria-label', 'Recovery for a centered, still cart with LQR. ' + detail +
+      ' Try a different state using Starting angle and Turn speed in Understand.');
+  }
+  function point(event) {
+    const r = canvas.getBoundingClientRect();
+    const px = event.clientX-r.left, py = event.clientY-r.top;
+    if (px < x0 || px > x1 || py < y0 || py > y1) return null;
+    const a = Math.round(C.map.angle*(2*(px-x0)/(x1-x0)-1));
+    const s = Math.round(C.map.speed*(1-2*(py-y0)/(y1-y0)));
+    return {a,s,px,py};
+  }
+  function hover(event) {
+    const pos = point(event);
+    if (!pos || event.pointerType === 'touch') return hideHover();
+    hint.textContent = `${sign(pos.a)}° · ${sign(pos.s)}°/s`;
+    hint.hidden = false;
+    hint.style.left = Math.min(w - hint.offsetWidth, pos.px+9) + 'px';
+    hint.style.top = (pos.py < 36 ? pos.py+10 : pos.py-32) + 'px';
+  }
+  function hideHover() { hint.hidden = true; }
+  function drawTrace(samples) {
+    if (!setup()) return;
+    hideHover();
+    progress.hidden = true;
+    canvas.classList.remove('interactive');
+    let peak = 0;
+    for (const p of samples) peak = Math.max(peak,Math.abs(p[1]),Math.abs(p[2]));
+    const scale = [2,5,10,15,20,30,45,60,90,120,180].find(v => v >= peak) || 180;
+    const last = samples[samples.length-1][0];
+    const end = Math.max(1,Math.ceil(last*2)/2), begin = Math.max(0,end-C.duration);
+    const X = t => x0+(t-begin)/(end-begin)*(x1-x0);
+    const Y = a => y0+(scale-a)/(2*scale)*(y1-y0);
+    const step = end-begin > 3 ? (small ? 2 : 1) : end-begin > 1 ? .5 : .25;
+    const times = [];
+    for (let time = begin; time <= end; time += step) times.push(time);
+    axes(times,[-scale,0,scale],X,Y,'Time (s)','Angle (°)',false);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0,y0-2,x1-x0,y1-y0+4);
+    ctx.clip();
+    for (const column of [1,2]) {
+      ctx.beginPath();
+      for (let i = 0; i < samples.length; i++) {
+        const p = samples[i], y = Y(Math.max(-500,Math.min(500,p[column])));
+        if (i === 0) ctx.moveTo(X(p[0]),y);
+        else ctx.lineTo(X(p[0]),y);
+      }
+      ctx.lineWidth = column === 1 ? 3.2 : 2.1;
+      ctx.strokeStyle = column === 1 ? colors.full : colors.lin;
+      if (column === 2) ctx.setLineDash([6,5]);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const finish = samples[samples.length-1];
+    dot(X(last),Y(finish[1]),3.7);
+    canvas.setAttribute('aria-label',`Angle versus simulated time. Solid: nonlinear. Dashed: linear. At ${last.toFixed(2)} seconds, nonlinear angle ${finish[1].toFixed(2)} degrees.`);
+  }
+  return {compute,drawMap,drawTrace,point,hover,hideHover};
+})();
+</script>
+<script id="display">
+(() => {
+  'use strict';
+  const {C, rad, h, initial, push, trial, tick, clip, command, accelerationError, fivePercent, lqr} = CartPole;
+  const $ = id => document.getElementById(id);
+  const all = query => Array.from(document.querySelectorAll(query));
+  const write = (id, value) => {
+    const element = $(id);
+    if (element.textContent !== value) element.textContent = value;
+  };
+  const icon = (id, name) => $(id).querySelector('use').setAttribute('href','#i-'+name);
+  const visible = (id, yes) => { $(id).hidden = !yes; };
+  const pressed = (id, yes) => $(id).setAttribute('aria-pressed', String(yes));
+  const describe = (id, text) => {
+    $(id).title = text;
+    $(id).setAttribute('aria-label',text);
+  };
+  const fixed = (n,k) => (Math.abs(n) < .5*10**(-k) ? 0 : n).toFixed(k).replace('-', '−');
+  const sci = n => n.toExponential(3).replace('e-', 'e−');
+  const formatJ = J => fixed(J,3) + ' N·s';
+  const focusKeys = new Set(['ArrowLeft','ArrowRight','KeyA','KeyD']);
+  const speeds = [0.25,0.5,1,2], speedLabels = ['¼×','½×','1×','2×'];
+  const failNames = {rail:'Hit the post', fell:'Pole fell', timeout:'Still moving', caught:'Caught!'};
+  const weightIds = ['cartWeight','poleWeight','effortWeight'];
+  const cutoff = fivePercent()/rad;
+  const notes = $('notes');
+  const themeSwitch = $('themeSwitch');
+  const showTheme = () => themeSwitch.setAttribute('aria-pressed',String(Theme.get() === 'dark'));
+  themeSwitch.addEventListener('click', () => {
+    Theme.set(Theme.get() === 'dark' ? 'light' : 'dark');
+    showTheme();
+    drawPlot();
+  });
+  showTheme();
+
+  let mode = 'play', driver = 'manual', view = 'map';
+  let run, ready = true, paused = false, frame = 0, lastFrame = 0, remainder = 0;
+  let displayRate = 0, history = [], preview, mixed = false, kick = false, drawTime = 0;
+  let settings = C.defaultWeights.slice(), design = lqr(settings);
+  let launchSettings, launchImpulse, best = 0;
+  const attempts = [], rates = {manual:0,auto:2};
+  const byHand = () => mode === 'play' && driver === 'manual';
+  const explore = () => mode === 'understand' || mode === 'mathematics';
+  const running = () => !ready && !paused && !run.result;
+  const impulse = () => Number($('impulse').value)/1000;
+  const angle = () => Number($('startAngle').value);
+  const speed = () => Number($('startSpeed').value);
+  const tuned = () => settings.some((x,i) => x !== C.defaultWeights[i]);
+  const weight = id => Number((10**(Number($(id).value)/10)).toPrecision(2));
+  const down = new Map();
+  let tap = 0;
+  function handForce() {
+    if (!byHand()) return 0;
+    let value = 0;
+    for (const dir of down.values()) value += dir;
+    return C.force*(down.size ? Math.sign(value) : tap);
+  }
+  function handStyle() {
+    const F = handForce();
+    $('driveLeft').classList.toggle('held', F < 0);
+    $('driveRight').classList.toggle('held', F > 0);
+  }
+  function releaseAll() {
+    down.clear();
+    tap = 0;
+    handStyle();
+  }
+  function tuneSliders() {
+    for (const input of all('input[type=range]')) {
+      const {min,max,value} = input;
+      input.style.setProperty('--fill',`${100*(value-min)/(max-min)}%`);
+    }
+    write('impulseValue',fixed(impulse(),3));
+    $('impulse').setAttribute('aria-valuetext', `${impulse().toFixed(3)} newton seconds`);
+    write('aValue',fixed(angle(),0)+'°');
+    write('wValue',fixed(speed(),0));
+    $('startAngle').setAttribute('aria-valuetext', `${angle()} degrees from upright`);
+    $('startSpeed').setAttribute('aria-valuetext', `${speed()} degrees per second`);
+    for (const [i, output] of ['qxValue','qaValue','rValue'].entries()) {
+      const value = String(weight(weightIds[i]));
+      $(weightIds[i]).setAttribute('aria-valuetext', value);
+      write(output,value);
+    }
+    const ratio = accelerationError(angle()*rad)*100;
+    write('angleError',`At ${fixed(angle(),0)}° from rest: ${fixed(ratio,ratio < 0.1 ? 4 : 2)}% error`);
+  }
+  function updateDesign() {
+    settings = [weight('cartWeight'),1,weight('poleWeight'),1,weight('effortWeight')];
+    design = lqr(settings);
+    write('residual',sci(design.error));
+    write('fiveDegrees',fixed(cutoff,3)+'°');
+    write('gainText','K = ['+design.K.map(x => fixed(x,3)).join(', ')+']');
+    write('costText',`Q = diag(${design.Q.join(', ')}), R = ${design.R}`);
+    Plots.compute(design.K,() => { if (run && view === 'map') drawPlot(); });
+    $('testResults').replaceChildren();
+    write('testSummary','');
+  }
+  function setSpeed(i) {
+    displayRate = i;
+    rates[byHand() ? 'manual' : 'auto'] = i;
+    write('speed',speedLabels[i]);
+    describe('speed', `Playback speed: ${speeds[i]}×. Change to ${speeds[(i+1)%speeds.length]}×`);
+  }
+  function syncLayout() {
+    const play = mode === 'play', hand = byHand(), challenge = mode === 'challenge';
+    document.body.dataset.mode = mode;
+    for (const el of all('.mode-nav button')) el.setAttribute('aria-pressed',String(mode === el.dataset.mode));
+    pressed('manual',hand);
+    pressed('automatic',!hand);
+    visible('controlType',play);
+    visible('arrows',hand);
+    visible('autoLine',play && !hand);
+    visible('pushBlock',!explore());
+    visible('tuners',challenge);
+    visible('defaults',challenge);
+    visible('startFields',explore());
+    visible('limitsPanel',play);
+    visible('feedbackPanel',mode === 'understand');
+    visible('checkedPanel',mode === 'mathematics');
+    visible('scorePanel',challenge);
+    visible('understandMore',mode === 'understand');
+    visible('mathMore',mode === 'mathematics');
+    visible('challengeMore',challenge);
+    const config = {
+      play: hand ? ['tune','Balance the pole','Push the pole. Hold the arrows to drive the cart under it. Then try LQR.'] :
+        ['robot','Let LQR drive','LQR is built for small tilts. Try the same push, then a bigger one. Can you beat it?'],
+      understand: ['bulb','Can it recover?','Pick a start on the map or use the sliders. Positive values lean or turn to the right. LQR drives the cart.'],
+      mathematics: ['math','Compare models','Release both models with the same tilt and speed. How long do their angle traces match?'],
+      challenge: ['cup','Tune the LQR','Change the weights. How big a push can you catch?']
+    }[mode];
+    icon('controlHeading',config[0]);
+    write('controlTitle',config[1]);
+    write('prompt',config[2]);
+    setSpeed(rates[hand ? 'manual' : 'auto']);
+    view = mode === 'mathematics' ? 'trace' : 'map';
+    syncView();
+  }
+  function syncView() {
+    const map = view === 'map';
+    icon('plotHeading',map ? 'map' : 'graph');
+    write('chartTitle',map ? 'LQR recovery map' : 'Pole angle');
+    icon('changeView',map ? 'graph' : 'map');
+    $('changeView').querySelector('span').textContent = map ? 'Angle trace' : 'Recovery map';
+    visible('mapKey',map);
+    visible('traceKey',!map);
+    Plots.hideHover();
+  }
+  function freshState(hit) {
+    if (explore()) return initial(angle()*rad,speed()*rad);
+    return hit ? push(initial(),impulse()) : initial();
+  }
+  function sample(buf, data) {
+    const ref = data.reference[2]/rad;
+    buf.push([data.t,data.z[2]/rad,ref]);
+    if (buf.length > 730) buf.splice(0,buf.length-730);
+  }
+  function forecast() {
+    if (preview) return preview;
+    const result = trial(freshState(true),byHand() ? null : design.K,true);
+    const points = [];
+    sample(points,result);
+    while (!result.result && result.tick < CartPole.steps) {
+      tick(result);
+      if (result.tick%2 === 0 || result.result) sample(points,result);
+    }
+    preview = {points,result};
+    return preview;
+  }
+  function drawPlot() {
+    if (view === 'map') {
+      const startA = explore() ? angle() : 0;
+      const startW = explore() ? speed() : impulse()/(C.m*C.L*rad);
+      Plots.drawMap(mixed ? null : startA,startW,mode !== 'challenge');
+      let description = 'Still cart at center. ';
+      if (mode === 'play') description += 'Pick a point to try that start in Understand.';
+      else if (explore()) description += 'Tap a point to set the angle and turn speed.';
+      else description += 'The circle marks your push. Each color is a 6 s trial result.';
+      if (mixed) description = 'The map assumes a still, centered cart. This attempt began in motion.';
+      write('chartNote',description);
+    } else {
+      const points = ready ? forecast().points : history;
+      Plots.drawTrace(points);
+      const prefix = ready ? 'Preview' : (run.result ? 'Result' : 'Live');
+      let message = byHand() ? (ready ? 'No hand input yet.' : 'Both models get the same hand inputs.') :
+        'Same LQR and force limit. Each model follows its own motion.';
+      if (points.some(p => Math.abs(p[2]) > 180)) message = 'The dashed linear prediction leaves the ±180° plot.';
+      write('chartNote',`${prefix} · ${message}`);
+    }
+  }
+  function updateProgress() {
+    const result = run.result;
+    let text;
+    if (ready) text = explore() ? 'Ready to release' : 'Ready to push';
+    else if (result) text = failNames[result];
+    else if (paused) text = 'Paused';
+    else text = byHand() ? 'By hand' : 'LQR driving';
+    write('status',text);
+    $('statusTag').dataset.state = paused ? 'paused' : result && result !== 'caught' ? 'unstable' : 'normal';
+    icon('pause',running() ? 'pause' : 'play');
+    describe('pause',`${running() ? 'Pause' : paused ? 'Resume' : ready ? 'Start' : 'Try again'} (P)`);
+    const action = mode === 'challenge' ? 'Run trial' : explore() ? 'Release pole' : ready ? 'Push pole' : 'Push again';
+    write('launchText',action);
+    icon('launch',mode === 'challenge' ? 'cup' : explore() ? 'play' : 'push');
+    for (const [id,show] of [['faceWin',result === 'caught'],['faceRegular',!result],['faceFell',result && result !== 'caught']]) {
+      $(id).setAttribute('display',show ? 'inline' : 'none');
+    }
+    let explanation;
+    if (result === 'fell') explanation = byHand() ? 'The pole reached horizontal. Try the same push with LQR.' :
+      'The pole reached horizontal before the cart could get under it.';
+    else if (result === 'rail') explanation = 'Out of track! The cart reached a striped post, 2.4 m from center.';
+    else if (result === 'timeout') explanation = 'No crash, but not back in balance at 6 s.';
+    else if (result === 'caught') explanation = 'Caught! Try a stronger push from the center.';
+    else if (byHand()) explanation = 'Hold Left or Right for full force. Release to coast.';
+    else explanation = 'LQR balances small errors against motor effort. The posts and motor still set hard limits.';
+    write('limitText',explanation);
+    const feedback = result ? (result === 'caught' ? 'Back in balance. Keep the same lean and try a different turn speed.' : explanation) :
+      'LQR can ask for any force. The motor can only give 10 N in either direction.';
+    write('feedbackText',feedback);
+    if (mode === 'challenge') {
+      write('verdict',ready ? 'Ready' : result ? failNames[result] : paused ? 'Paused' : 'Testing');
+      $('verdict').className = 'verdict' + (result ? result === 'caught' ? ' positive' : ' negative' : '');
+      write('outcome',result ? (result === 'caught' ? `Caught ${formatJ(launchImpulse)}. Can you beat your best?` : explanation) :
+        'Stay on the track. Finish centered and upright for the last half second of 6 s.');
+    }
+  }
+
+  // The moving parts share one world scale: 154 original SVG units per metre.
+  // The camera can follow the tip at the very edge; it never changes a state.
+  let sw = 1000, sh = 540, zoom = 1;
+  const setTransform = (id,value) => $(id).setAttribute('transform',value);
+  function layoutScene() {
+    const box = $('scene').getBoundingClientRect();
+    sw = box.width;
+    sh = box.height;
+    if (!sw || !sh) return;
+    $('rig').setAttribute('viewBox',`0 0 ${sw} ${sh}`);
+    zoom = Math.min(sw/1000,sh/479);
+    const skyShift = sh < 275 ? 55 : sh < 365 ? 21 : 0;
+    const ratio = (sw/sh)/(1000/540);
+    // Keep the sky discs round at nonstandard aspect ratios.
+    for (const disc of all('#countryside .night > circle[cx="247"], #countryside .day > circle, #countryside .night > path[fill="#fff4c9"]')) {
+      disc.setAttribute('transform',`translate(247 ${100 + skyShift}) scale(${1/Math.sqrt(ratio)} ${Math.sqrt(ratio)}) translate(-247 -100)`);
+    }
+    const lamp = $('countryside').querySelector('use[href="#balloon"]');
+    const size = Math.sqrt(Math.max(.72,ratio));
+    lamp.setAttribute('transform',`translate(812 ${134 + .68*skyShift}) scale(${.87/size} ${.87*size})`);
+  }
+  function paintCart() {
+    const [x,v,a,w] = run.z, tilt = a/rad, px = 154*x;
+    const tipX = C.L*154*Math.sin(a), tipY = -C.L*154*Math.cos(a);
+    const margin = Math.max(0,(Math.abs(px+tipX)+70)*zoom - sw/2);
+    setTransform('camera',`translate(${sw/2 - Math.sign(px+tipX)*margin} ${sh*.687}) scale(${zoom})`);
+    setTransform('balance',`translate(${px} -72)`);
+    setTransform('rod',`rotate(${tilt})`);
+    const wheel = `rotate(${px/22/rad})`;
+    setTransform('wheelL',wheel);
+    setTransform('wheelR',wheel);
+    const showGuide = Math.abs(tilt) > 2 && (explore() || mode === 'challenge');
+    $('angleGuide').setAttribute('visibility',showGuide ? 'visible' : 'hidden');
+    if (showGuide) {
+      $('angleSweep').setAttribute('d',`M0 -72A72 72 0 0 ${tilt > 0 ? 1 : 0} ${72*Math.sin(a)} ${-72*Math.cos(a)}`);
+    }
+    const flash = kick && run.t < 0.16 && !run.result;
+    $('kick').setAttribute('visibility',flash ? 'visible' : 'hidden');
+    if (flash) {
+      setTransform('kick',`translate(${tipX} ${tipY})`);
+      $('kick').setAttribute('opacity',Math.min(1,(.16-run.t)/.08));
+    }
+    write('angle',fixed(tilt,1)+'°');
+    write('spin',fixed(w/rad,0));
+    write('cartX',fixed(x,2));
+    write('clock',fixed(run.t,2)+' s');
+  }
+  function meter(id,magnitude,limit) {
+    const el = $(id);
+    el.style.transform = `scaleX(${Math.min(1,magnitude/limit)})`;
+    el.classList.toggle('max', magnitude >= limit - 1e-8);
+  }
+  function readouts() {
+    const demand = ready ? 0 : command(run.z,run.K,handForce());
+    const actual = clip(demand);
+    if (mode === 'play') {
+      write('askLabel',run.result ? 'Peak request' : 'Requested');
+      write('forceLabel',run.result ? 'Peak force' : 'Applied');
+      const motor = run.result ? run.peakForce : Math.abs(actual);
+      const distance = run.result ? run.peakTravel : Math.abs(run.z[0]);
+      meter('motorBar',motor,C.force);
+      meter('travelBar',distance,C.rail);
+      write('motorValue',fixed(motor,1));
+      write('travelValue',fixed(distance,2));
+      write('limitNote',run.result ? 'Peaks' : motor >= C.force ? 'Full force' : 'Live');
+      $('limitNote').classList.toggle('limited',motor >= C.force);
+      write('request',fixed(run.result ? run.peakAsk : demand,1)+' N');
+      write('applied',fixed(run.result ? run.peakForce : actual,1)+' N');
+      $('autoLine').classList.toggle('limited',motor >= C.force);
+    }
+    if (mode === 'understand') {
+      write('askTitle',ready ? 'First request' : 'Peak request');
+      write('givenTitle',ready ? 'First force' : 'Peak force');
+      write('askPeak',fixed(run.peakAsk,1)+' N');
+      write('givenPeak',fixed(run.peakForce,1)+' N');
+    }
+    if (mode === 'mathematics') {
+      const gap = ready ? forecast().result.peakGap/rad : run.peakGap/rad;
+      const digits = gap > 0 && gap < .0005 ? sci(gap) : fixed(gap,3);
+      write('gapValue', digits+'°');
+    }
+    if (mode === 'challenge') {
+      write('bestForce',(ready ? '—' : fixed(run.peakForce,1))+' / 10 N');
+      write('bestCart',(ready ? '—' : fixed(run.peakTravel,2))+' / 2.40 m');
+    }
+  }
+  function score() {
+    if (mode !== 'challenge') return;
+    if (run.result === 'caught') best = Math.max(best, launchImpulse);
+    write('best',best ? formatJ(best) : 'No catch yet');
+    attempts.unshift([fixed(launchImpulse,3), ...[0,2,4].map(i => launchSettings[i]), failNames[run.result]]);
+    if (attempts.length > 5) attempts.pop();
+    $('attempts').replaceChildren();
+    for (const entry of attempts) {
+      const tr = $('attempts').insertRow();
+      for (const col of entry) tr.insertCell().textContent = String(col);
+      tr.lastElementChild.className = entry[4] === failNames.caught ? 'positive' : 'negative';
+    }
+    visible('history',true);
+  }
+
+  function stopFrames() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = lastFrame = 0;
+    remainder = 0;
+  }
+  function schedule() {
+    if (running() && !notes.open && !document.hidden && !frame) {
+      lastFrame = performance.now();
+      frame = requestAnimationFrame(animate);
+    }
+  }
+  function animate(now) {
+    frame = 0;
+    if (!running() || notes.open || document.hidden) return;
+    // The wall clock only schedules whole fixed steps. Drop excessive wall lag on
+    // slow hardware rather than lengthening a step or skipping physical states.
+    remainder += Math.max(0,Math.min(.125,(now-lastFrame)/1000))*speeds[displayRate];
+    lastFrame = now;
+    let moved = false;
+    while (remainder >= h && !run.result) {
+      tick(run,handForce());
+      if (tap) {
+        tap = 0;
+        handStyle();
+      }
+      if (run.tick%2 === 0 || run.result) sample(history,run);
+      remainder -= h;
+      moved = true;
+    }
+    if (run.result) {
+      releaseAll();
+      score();
+      updateProgress();
+    }
+    if (moved) {
+      paintCart();
+      if (now - drawTime > 32 || run.result) {
+        readouts();
+        if (view === 'trace') drawPlot();
+        drawTime = now;
+      }
+    }
+    if (running()) frame = requestAnimationFrame(animate);
+  }
+  function showState() {
+    updateProgress();
+    paintCart();
+    readouts();
+    drawPlot();
+    schedule();
+  }
+  function reset() {
+    stopFrames();
+    releaseAll();
+    paused = mixed = kick = false;
+    ready = true;
+    history = [];
+    preview = null;
+    run = trial(freshState(false),byHand() ? null : design.K,true);
+    showState();
+  }
+  function launch(hit = true) {
+    if (hit && innerWidth <= 860 && $('scene').getBoundingClientRect().top < -10) {
+      $('scene').scrollIntoView({block:'start'});
+    }
+    stopFrames();
+    const repeat = mode === 'play' && !ready && !run.result;
+    launchImpulse = impulse();
+    launchSettings = settings.slice();
+    const state = repeat ? push(run.z.slice(),launchImpulse) : freshState(hit);
+    const oldModel = repeat ? push(run.reference.slice(),launchImpulse,true) : null;
+    run = trial(state,byHand() ? null : design.K,true);
+    if (oldModel) {
+      run.reference = oldModel;
+      run.peakGap = Math.abs(run.z[2]-run.reference[2]);
+    }
+    mixed = repeat || !hit;
+    kick = !explore() && hit;
+    paused = ready = false;
+    history = [];
+    sample(history,run);
+    showState();
+  }
+  function pause() {
+    if (ready || run.result) return launch();
+    paused = !paused;
+    if (paused) {
+      stopFrames();
+      releaseAll();
+    }
+    showState();
+  }
+  function drive(key, dir) {
+    if (!byHand() || down.has(key)) return;
+    if (ready || run.result) launch(false);
+    else if (paused) pause();
+    down.set(key,dir);
+    // A tap shorter than one solver interval is sampled for exactly one step.
+    tap = dir;
+    handStyle();
+    readouts();
+  }
+  function coast(key) {
+    if (!down.delete(key)) return;
+    handStyle();
+    readouts();
+  }
+  for (const [id,dir] of [['driveLeft',-1],['driveRight',1]]) {
+    const button = $(id);
+    button.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      button.setPointerCapture(e.pointerId);
+      drive(e.pointerId,dir);
+    });
+    for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+      button.addEventListener(event,e => coast(e.pointerId));
+    }
+    button.addEventListener('contextmenu',e => e.preventDefault());
+    // Enter, Space and non-pointer accessibility activation.
+    button.addEventListener('click', e => {
+      if (e.detail === 0) {
+        drive(id,dir);
+        coast(id);
+      }
+    });
+  }
+  window.addEventListener('keydown',e => {
+    if (notes.open || e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+    const code = e.code;
+    const slider = e.target.matches('input[type=range]');
+    if (byHand() && focusKeys.has(code) && !(slider && code.startsWith('Arrow'))) {
+      e.preventDefault();
+      if (!e.repeat) drive(code,code === 'KeyA' || code === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
+    if (code === 'Space' && e.target.closest('button') && e.target.id !== 'launch') return;
+    if (!['Space','KeyP','KeyR'].includes(code)) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (code === 'Space') {
+      if (slider) $('launch').focus({preventScroll:true});
+      launch();
+    }
+    else if (code === 'KeyP') pause();
+    else reset();
+  });
+  window.addEventListener('keyup', e => coast(e.code));
+  window.addEventListener('blur',releaseAll);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      releaseAll();
+      stopFrames();
+    } else schedule();
+  });
+  function changeMode(next) {
+    if (mode === next) return;
+    mode = next;
+    syncLayout();
+    reset();
+  }
+  function chooseDriver(next) {
+    if (driver === next) return;
+    driver = next;
+    syncLayout();
+    reset();
+  }
+  for (const el of all('.mode-nav button')) el.addEventListener('click',() => changeMode(el.dataset.mode));
+  $('manual').addEventListener('click',() => chooseDriver('manual'));
+  $('automatic').addEventListener('click',() => chooseDriver('auto'));
+  $('speed').addEventListener('click',() => setSpeed((displayRate+1)%speeds.length));
+  $('pause').addEventListener('click',pause);
+  $('reset').addEventListener('click',reset);
+  $('launch').addEventListener('click',() => launch());
+  $('defaults').addEventListener('click',() => {
+    for (const id of weightIds) $(id).value = $(id).defaultValue;
+    tuneSliders();
+    updateDesign();
+    reset();
+  });
+  for (const slider of all('input[type=range]')) {
+    slider.addEventListener('input',() => {
+      tuneSliders();
+      if (weightIds.includes(slider.id)) updateDesign();
+      reset();
+    });
+  }
+  $('changeView').addEventListener('click',() => {
+    view = view === 'map' ? 'trace' : 'map';
+    syncView();
+    drawPlot();
+  });
+  $('chart').addEventListener('pointermove',e => {
+    if (view === 'map') Plots.hover(e);
+  });
+  $('chart').addEventListener('pointerleave',Plots.hideHover);
+  $('chart').addEventListener('click',e => {
+    if (view !== 'map' || mode === 'challenge') return;
+    const pos = Plots.point(e);
+    if (!pos) return;
+    $('startAngle').value = pos.a;
+    $('startSpeed').value = pos.s;
+    tuneSliders();
+    if (mode === 'play') changeMode('understand');
+    else reset();
+    if ($('scene').getBoundingClientRect().top < -40) $('scene').scrollIntoView({block:'start'});
+  });
+
+  // Notebook: freeze the simulation clock while the modal is up.
+  function sheet(which) {
+    for (const b of all('.sheet-nav button')) {
+      const on = b.dataset.page === which;
+      b.setAttribute('aria-pressed',String(on));
+      visible(b.dataset.page+'Sheet',on);
+    }
+    $('sheetBody').scrollTop = 0;
+  }
+  function openSheet(which) {
+    releaseAll();
+    stopFrames();
+    const row = values => values.map(v => fixed(v,6).padStart(13)).join('');
+    write('matrixBox',[
+      'Q = diag('+design.Q.join(', ')+')    R = '+design.R,
+      'K ='+row(design.K), 'P =', ...design.P.map(row), '',
+      '‖E‖∞ = '+sci(design.error)+'   ·   '+design.iterations+' iterations'
+    ].join('\n'));
+    write('testWeights',`Q = diag(${design.Q.join(', ')}), R = ${design.R} · ${tuned() ? 'your tuning' : 'defaults'}`);
+    sheet(which);
+    notes.showModal();
+  }
+  function runTests() {
+    const results = CartTests.run(settings);
+    const count = results.filter(test => test.pass).length;
+    $('testResults').replaceChildren();
+    for (const {pass,title,message} of results) {
+      const item = document.createElement('div');
+      item.className = 'test-line';
+      const status = pass ? 'Pass' : 'Fail';
+      const stamp = document.createElement('strong');
+      stamp.className = pass ? 'positive' : 'negative';
+      stamp.textContent = status;
+      const body = document.createElement('div');
+      const label = document.createElement('strong');
+      label.textContent = title;
+      const detail = document.createElement('p');
+      detail.textContent = message;
+      body.append(label,detail);
+      item.append(stamp,body);
+      $('testResults').append(item);
+    }
+    write('testSummary',`${count} / ${results.length} passed`);
+    $('testSummary').className = count === results.length ? 'positive' : 'negative';
+  }
+  $('openNotes').addEventListener('click',() => openSheet('model'));
+  $('closeNotes').addEventListener('click',() => notes.close());
+  $('proofTests').addEventListener('click',() => {
+    openSheet('tests');
+    runTests();
+  });
+  $('runTests').addEventListener('click',runTests);
+  for (const el of all('.sheet-nav button')) el.addEventListener('click',() => sheet(el.dataset.page));
+  notes.addEventListener('close',() => {
+    readouts();
+    schedule();
+  });
+  notes.addEventListener('click',e => {
+    if (e.target !== notes) return;
+    const box = notes.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) notes.close();
+  });
+  function resize() {
+    layoutScene();
+    paintCart();
+    drawPlot();
+  }
+  tuneSliders();
+  updateDesign();
+  syncLayout();
+  layoutScene();
+  reset();
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(resize);
+    observer.observe($('scene'));
+    observer.observe($('chartWrap'));
+  }
+  window.addEventListener('resize',resize);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2915 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0
+     The Dancing Bridge • complete source, tests, drawings and license in one page.
+     Sections: beam-physics (SI, no DOM), physics-tests, bridge-art, bridge-display.
+     No packages, network requests or accounts. Storage is optional and only for the theme. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Shake a footbridge, discover its three bending modes and tune a mass damper. An offline experiment about resonance.">
+<title>The Dancing Bridge</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23163542'/%3E%3Cpath d='M6 25Q20 5 34 25M6 19v10m28-10v10' stroke='%23ff8846' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3Cpath d='M6 32q4-3 7 0t7 0t7 0t7 0' stroke='%235adfcd' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --teal: #047f83;
+  --ink-teal: #096369;
+  --orange: #ff783d;
+  --rust: #bd440e;
+  --danger: #b83329;
+  --green: #13754f;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(382px, min(52vh, 38vw), 536px);
+  --data-height: clamp(214px, min(29vh, 23vw), 292px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background: #f4f6f6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 3px solid #05799b;
+  outline-offset: 4px;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+[hidden] { display: none !important; }
+::selection { background: #b6ece6; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+sub { font-size: .73em; vertical-align: -.23em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: #fff; border-bottom: 1px solid var(--faint); }
+.top-inner { min-height: var(--top-height); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(19px, 1.62vw, 24px); font-weight: 750; letter-spacing: -.043em; line-height: 1.1; white-space: nowrap; }
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: #f0f4f5; }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  letter-spacing: -.015em;
+  font-weight: 590;
+  color: #435b68;
+  min-height: 40px;
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  border-radius: 10px;
+}
+.mode-nav button:hover, .notes-launch:hover, #closeNotes:hover { background: #e5edef; color: #0a4656; }
+.mode-nav [aria-pressed="true"] { color: #fff; background: #163945; box-shadow: 0 2px 4px #11293720; }
+.mode-nav [aria-pressed="true"]:hover { background: #224d5a; color: #fff; }
+.mode-nav button:first-child .icon { width: 1.13em; fill: currentColor; stroke-width: 1.25; }
+.notes-launch { font-size: 14px; font-weight: 610; color: #304d5a; border: 1px solid #d4dfe3; border-radius: 11px; padding: 0 15px; min-height: 41px; }
+.notes-launch .icon { width: 19px; height: 19px; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene { border-radius: var(--radius); min-width: 0; box-shadow: 0 2px 5px #1a354307, 0 1px 1px #1a354305; }
+.panel { background: #fff; border: 1px solid #dfe6e8; padding: var(--pad); }
+h2 { display: flex; align-items: center; gap: .54em; font-weight: 710; font-size: clamp(18px, 1.39vw, 21px); line-height: 1.3; letter-spacing: -.032em; }
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+p { color: var(--muted); line-height: 1.55; font-size: 15px; }
+.panel-title, .field-line, .limit-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scene {
+  grid-area: scene;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #a4d8ed;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.scene-bar { position: absolute; top: 21px; right: 21px; left: 21px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+.bridge-state, .transport button { background: #fffefaed; box-shadow: 0 2px 5px #0b314512; }
+.bridge-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.15;
+  border-radius: 999px;
+  padding: 10px 15px 10px 14px;
+  color: #185540;
+  pointer-events: auto;
+}
+.light { width: 9px; height: 9px; border-radius: 50%; background: #15a775; box-shadow: 0 0 0 3px #18ad7818; }
+.bridge-state[data-state="resonance"] { color: #94241c; background: #fff5ee; }
+.bridge-state[data-state="resonance"] .light { background: #e85536; box-shadow: 0 0 0 3px #e555361c; }
+.bridge-state[data-state="paused"] { color: #284c60; }
+.bridge-state[data-state="paused"] .light { background: #557889; box-shadow: none; }
+.transport { display: flex; gap: 9px; pointer-events: auto; }
+.transport button { width: 39px; height: 39px; border-radius: 11px; }
+.transport button:hover:enabled { background: #fff; box-shadow: 0 2px 10px #163b4c22; }
+.transport .icon { width: 20px; height: 20px; stroke-width: 2.3; }
+.telemetry { position: absolute; left: var(--pad); right: var(--pad); bottom: 5%; display: flex; align-items: center; color: #fff; text-shadow: 0 1px 4px #041f2b6b; pointer-events: none; }
+.reading { display: grid; gap: 3px; line-height: 1.14; min-width: 6.15em; }
+.reading + .reading { padding-left: 25px; margin-left: 6px; border-left: 1px solid #e2f7fd65; }
+.reading > span { font-size: 13px; font-weight: 520; color: #e0eff3; }
+.reading strong { font-size: clamp(22px, 1.85vw, 28px); letter-spacing: -.035em; font-weight: 670; }
+.reading small { font-size: .78em; font-weight: 560; margin-left: 2px; }
+/* Main controls */
+.controls { grid-area: controls; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.intro p { margin-top: 11px; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.52; }
+#controlHeading { font-size: clamp(21px, 1.67vw, 25px); }
+#controlHeading .icon { width: 1.06em; height: 1.06em; }
+.field-line label { font-size: 16px; font-weight: 630; letter-spacing: -.014em; }
+.field-line output { font-weight: 700; font-size: clamp(30px, 2.45vw, 37px); color: var(--rust); line-height: 1.16; letter-spacing: -.05em; white-space: nowrap; }
+.field-line output small { font-size: .58em; font-weight: 600; letter-spacing: -.016em; }
+.slider { --thumb: 24px; margin-top: 7px; }
+input[type="range"] {
+  display: block;
+  --fill: 0%;
+  --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #dfe7e9 var(--fill) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 36px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  accent-color: var(--orange);
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(4px - var(--thumb) / 2);
+  background: #ff7436;
+  border: 3px solid white;
+  box-shadow: 0 1px 5px #25364240, 0 0 0 1px #1934450d;
+  border-radius: 50%;
+}
+input[type="range"]::-moz-range-thumb { width: calc(var(--thumb) - 6px); height: calc(var(--thumb) - 6px); background: #ff7436; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px #25364240; }
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+.ticks { display: flex; justify-content: space-between; margin-inline: 0; font-size: 13px; color: var(--muted); }
+.ticks span { width: var(--thumb); text-align: center; }
+.ticks span::before { content: ""; display: block; width: 1px; height: 5px; background: #bacbd0; margin: 0 auto 4px; }
+.cta {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: clamp(52px, 6.55vh, 60px);
+  border-radius: 13px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  font-weight: 720;
+  color: #291909;
+  background: var(--orange);
+  box-shadow: inset 0 -2px 0 #ac39092e, 0 3px 6px #cf541015;
+}
+.cta:hover { background: #ff8a51; box-shadow: inset 0 -2px 0 #ac39092e, 0 4px 9px #d8682724; }
+.cta:active { background: #fa692a; box-shadow: inset 0 1px 2px #ac39094a; }
+.action-label { display: inline-flex; gap: 10px; align-items: center; }
+.cta .icon { width: 24px; height: 24px; stroke-width: 2.15; }
+kbd { padding: 2px 6px; border-radius: 6px; background: #f1f5f6; border: 1px solid #d6e0e4; font: 560 12px/1.4 system-ui, sans-serif; letter-spacing: 0; }
+.cta kbd { position: absolute; right: 16px; color: #502209; border-color: #8c380743; background: #fff2; }
+.tuning { display: grid; gap: 8px; --thumb: 22px; }
+.tuning output { font-size: 21px; letter-spacing: -.025em; }
+.gain label { font-size: 15px; }
+.gain label i { font-weight: 500; color: var(--muted); font-style: normal; margin-left: 4px; }
+/* Measurement panels */
+.plot { grid-area: plot; display: flex; flex-direction: column; gap: 18px; padding-bottom: 21px; }
+.chart-wrap { position: relative; flex: 1; min-height: 96px; }
+.chart-wrap canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.legend, .legend span { display: flex; align-items: center; }
+.legend { gap: 22px; font-size: 13px; color: #465d6b; font-weight: 530; }
+.legend span { gap: 7px; }
+.actual, .seen { display: inline-block; width: 23px; height: 3px; border-radius: 3px; }
+.actual { background: var(--teal); }
+.seen { background: repeating-linear-gradient(to right, #f3722e 0 6px, transparent 6px 9px); }
+.insights { grid-area: insights; display: flex; }
+.mode-panel { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 14px; min-width: 0; }
+.note { color: var(--muted); font-size: 13px; font-weight: 500; }
+.mode-panel p { font-size: 14px; line-height: 1.45; }
+.positive { color: var(--green); }
+.negative { color: var(--danger); }
+.limit-line { font-size: 14px; color: var(--muted); }
+.limit-line b { font-size: 16px; font-weight: 660; color: var(--ink); }
+.limit-line .positive { color: var(--green); }
+.limit-line .negative { color: var(--danger); }
+.score-metrics { display: grid; gap: 6px; }
+.verdict { font-size: 13px; background: #eaf1f3; border-radius: 24px; padding: 5px 12px; color: #3b5b66; font-weight: 600; }
+.verdict.positive { color: var(--green); background: #e2f6ee; }
+.verdict.negative { color: var(--danger); background: #ffede9; }
+/* Mode explanations */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pad); margin-top: 23px; }
+.columns > article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+h3 { font-size: 17px; letter-spacing: -.024em; font-weight: 660; line-height: 1.4; }
+article p { margin-top: 8px; }
+.explain h3 { display: flex; align-items: center; gap: 9px; }
+.explain h3 span { flex: 0 0 25px; text-align: center; line-height: 25px; background: #e3f4f3; border-radius: 50%; color: var(--ink-teal); font-size: 14px; }
+.equation { display: flex; align-items: center; min-height: 64px; margin: 10px 0; font-size: 18px; }
+math { font-family: "Cambria Math", math; }
+.equation math, .formula-list math { math-style: normal; }
+.live-equation { margin-top: 12px; font-size: 18px; color: var(--ink-teal); }
+.text-link { font-size: 14px; color: var(--ink-teal); }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* Model notebook */
+body:has(dialog[open]) { overflow: hidden; }
+dialog { width: min(740px, calc(100% - 32px)); max-width: none; height: min(800px, 89vh); max-height: none; color: var(--ink); border: 0; border-radius: 20px; box-shadow: 0 24px 85px #0018244d; padding: 0; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #09263587; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 27px 10px; }
+.dialog-head h2 { font-size: 23px; }
+#closeNotes { background: #f1f5f6; width: 36px; height: 36px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 26px; padding-inline: 28px; border-bottom: 1px solid var(--faint); }
+.sheet-nav button { min-height: 44px; font-size: 14px; color: #5e737e; border-bottom: 3px solid transparent; }
+.sheet-nav [aria-pressed="true"] { border-color: var(--teal); color: var(--ink-teal); }
+.sheet-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 36px; scrollbar-gutter: stable; }
+.sheet-body:focus-visible { outline: 2px solid #188887; outline-offset: -2px; }
+.sheet-body h3 { margin: 24px 0 10px; font-size: 18px; }
+.sheet-body h3:first-child { margin-top: 0; }
+.sheet-body p, .sheet-body li { font-size: 14.5px; margin-top: 10px; color: #405762; line-height: 1.58; }
+.sheet-body ul, .sheet-body ol { padding-left: 20px; margin-top: 8px; }
+.sheet-body .license { font-size: 12px; color: var(--muted); }
+.sheet-body .quiet { background: #fff3e9; color: #833712; padding: 14px; border-radius: 9px; }
+.formula-list { display: grid; gap: 16px; justify-items: center; overflow-x: auto; padding: 16px; margin: 14px 0; background: #f1f6f7; border-radius: 9px; font-size: 18px; }
+.source-table { margin-top: 18px; overflow-x: auto; }
+table { width: 100%; border-spacing: 0; text-align: left; font-size: 13.5px; }
+td, th { padding: 9px; border-bottom: 1px solid var(--faint); }
+th { font-weight: 630; background: #eef4f4; }
+.test-actions { display: flex; align-items: center; gap: 18px; margin: 18px 0 22px; font-size: 15px; flex-wrap: wrap; }
+.run-tests { border-radius: 10px; background: var(--ink-teal); color: #fff; min-height: 45px; padding: 0 18px; }
+.run-tests:hover { background: #124653; }
+.test-line { display: flex; align-items: start; gap: 9px; padding: 11px 0; border-top: 1px solid var(--faint); font-size: 14.5px; }
+.test-line strong { font-weight: 640; }
+.test-line .icon { margin-top: 2px; stroke-width: 2.6; }
+.test-line p { margin: 3px 0 0; font-size: 13.5px; }
+details { border: 1px solid var(--faint); padding: 13px; border-radius: 10px; margin-top: 14px; }
+summary { cursor: pointer; font-size: 15px; font-weight: 620; }
+/* Light or dark switch */
+.tools { display: flex; gap: 8px; }
+.theme-switch { width: 41px; min-height: 41px; border: 1px solid #d4dfe3; border-radius: 11px; color: #304d5a; }
+.theme-switch:hover { background: #e5edef; }
+.theme-switch .icon { width: 20px; height: 20px; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+/* Chart colors, read by the drawing code */
+:root {
+  --soft: #f1f6f7; --card-ink: #185557; --card-fill: #e7f8f6;
+  --chart-text: #536c78; --chart-zero: #b7c8ce; --chart-line: #e1e9ec; --chart-faint: #f0f4f5;
+  --chart-actual: #047f83; --chart-selected: #e76a2f; --chart-dot: #fff;
+}
+
+/* Dark: the same page at dusk */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f0f5; --muted: #a5b5c2; --faint: #2b3a49;
+  --teal: #3fc9c3; --ink-teal: #74dcd5; --orange: #ff7f47; --rust: #ffa273; --danger: #ff9385; --green: #63dba7;
+  --soft: #223040; --card-ink: #9eece5; --card-fill: #14383d;
+  --chart-text: #a5b5c2; --chart-zero: #5a6e80; --chart-line: #2d3d4c; --chart-faint: #223040;
+  --chart-actual: #3fc9c3; --chart-selected: #ff8d57; --chart-dot: #18222f;
+  background: #0f1722;
+}
+[data-theme="dark"] ::selection { background: #17605f; }
+[data-theme="dark"] :is(button, input, a, summary):focus-visible { outline-color: #6fd3f2; }
+[data-theme="dark"] :is(.top, .panel, dialog) { background: #18222f; }
+[data-theme="dark"] .panel { border-color: #263442; }
+[data-theme="dark"] .mode-nav { background: #0f1722; }
+[data-theme="dark"] .mode-nav button { color: #b3c3cf; }
+[data-theme="dark"] :is(.notes-launch, .theme-switch) { color: #cfdbe3; border-color: #364859; }
+[data-theme="dark"] :is(.mode-nav button, .notes-launch, .theme-switch):hover { background: #26364a; color: #fff; }
+[data-theme="dark"] #closeNotes:hover { background: #34475c; color: #fff; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"] { background: #d9f3f0; color: #0d2c33; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"]:hover { background: #fff; color: #0d2c33; }
+[data-theme="dark"] #closeNotes { background: #243243; color: #cfdbe3; }
+[data-theme="dark"] input[type="range"] { --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #33455a var(--fill) 100%); }
+[data-theme="dark"] input[type="range"]::-webkit-slider-thumb { border-color: #fff3ea; }
+[data-theme="dark"] .ticks span::before { background: #506374; }
+[data-theme="dark"] .legend { color: var(--muted); }
+[data-theme="dark"] .verdict { background: #263647; color: #cfdbe3; }
+[data-theme="dark"] .verdict.positive { background: #173c33; color: var(--green); }
+[data-theme="dark"] .verdict.negative { background: #46262a; color: var(--danger); }
+[data-theme="dark"] .explain h3 span { background: #1d4448; }
+[data-theme="dark"] .sheet-nav button { color: #a5b5c2; }
+[data-theme="dark"] .sheet-nav [aria-pressed="true"] { color: var(--ink-teal); }
+[data-theme="dark"] :is(.sheet-body p, .sheet-body li) { color: #bdcad4; }
+[data-theme="dark"] .sheet-body .quiet { background: #3d2a20; color: #ffc9a8; }
+[data-theme="dark"] :is(.formula-list, th) { background: #212e3d; }
+[data-theme="dark"] .run-tests { background: #74dcd5; color: #0d2c33; }
+[data-theme="dark"] .run-tests:hover { background: #a3ece7; }
+[data-theme="dark"] .bridge-state, [data-theme="dark"] .transport button { background: #141c33e6; color: #e9f0f5; }
+[data-theme="dark"] .transport button:hover:enabled { background: #2a3558; }
+[data-theme="dark"] .bridge-state { color: #8be8c0; }
+[data-theme="dark"] .bridge-state[data-state="resonance"] { background: #43202be6; color: #ffb3a3; }
+[data-theme="dark"] .bridge-state[data-state="paused"] { color: #cfdbe3; }
+
+.sr-only {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+}
+svg.icon { overflow: visible; }
+button { -webkit-user-select: none; user-select: none; }
+.scene { cursor: default; }
+.river-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #03243dee, #03263cbb 11%, transparent 26%);
+  pointer-events: none;
+}
+[data-theme="dark"] .river-shade { background: linear-gradient(to top, #070e25ee, #0b1232b8 12%, transparent 26%); }
+.scene-bar { align-items: center; }
+.bridge-state { max-width: 65%; }
+.bridge-state[data-state="resonance"] { color: #9b3407; background: #fff8e9; }
+.bridge-state[data-state="resonance"] .light { background: #ff7a2e; }
+.transport button:disabled { opacity: .72; }
+.transport button:focus-visible, .scene :focus-visible { outline: 3px solid #fff; box-shadow: 0 0 0 6px #163847; outline-offset: 0; }
+.telemetry { bottom: 5.2%; }
+.reading { min-width: 8.3em; }
+.reading + .reading { min-width: initial; }
+.scales { display: grid; margin-left: auto; text-align: right; font-size: 14px; line-height: 1.35; color: #e2f6ff; gap: 2px; }
+.scales > :first-child { font-weight: 690; font-size: 16px; letter-spacing: -.02em; color: #fff; }
+.scales > :nth-child(2) { font-weight: 630; color: #97f6dd; }
+.slider { position: relative; }
+.extras-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px solid var(--faint);
+  padding-top: 13px;
+  font-size: 14px;
+}
+.force-tag { display: flex; align-items: center; gap: 6px; font-weight: 520; color: var(--muted); white-space: nowrap; }
+.force-tag b { color: var(--ink); margin-left: 2px; font-weight: 650; }
+#dampers { min-height: 42px; gap: 10px; }
+.toggle {
+  width: 43px;
+  height: 25px;
+  background: #95a8b2;
+  padding: 3px;
+  display: block;
+  border-radius: 16px;
+}
+[data-theme="dark"] .toggle { background: #52677c; }
+.toggle::after {
+  content: '';
+  display: block;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px #132d4250;
+  transition: transform .16s;
+}
+#dampers:hover .toggle { box-shadow: 0 0 0 4px #18b4a62b; }
+#dampers[aria-checked="true"] .toggle { background: #078281; }
+[data-theme="dark"] #dampers[aria-checked="true"] .toggle { background: #19a8a1; }
+#dampers[aria-checked="true"] .toggle::after { transform: translateX(18px); }
+#dampers[aria-checked="true"] { color: var(--ink-teal); }
+.controls.design { gap: 13px; }
+.controls.design .intro p { font-size: 15px; line-height: 1.42; margin-top: 6px; }
+.design .cta kbd { display: none; }
+.gain input { height: 32px; }
+.gain input::-webkit-slider-runnable-track { height: 7px; }
+.gain input::-moz-range-track { height: 7px; }
+.chart-wrap canvas { cursor: crosshair; touch-action: pan-y; border-radius: 5px; }
+.chart-wrap canvas:focus-visible { outline: 2px solid var(--teal); outline-offset: 6px; }
+.legend { gap: 15px; font-size: 13px; }
+.legend i { display: block; width: 19px; height: 0; border-bottom: 2px dashed var(--chart-text); }
+.legend .limit-key { border-color: var(--danger); }
+.legend .cursor-key { width: 10px; height: 10px; background: var(--chart-selected); border: none; border-radius: 50%; }
+.shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.shapes button {
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 550;
+  border: 1px solid var(--faint);
+  background: var(--soft);
+  padding: 10px 4px;
+  border-radius: 12px;
+  color: var(--ink);
+  line-height: 1.18;
+}
+.shapes button b { font-weight: 650; }
+.shapes button span { font-size: 13px; color: var(--muted); }
+.shapes button:hover { border-color: var(--teal); }
+.shapes button[aria-pressed="true"] {
+  background: var(--card-fill);
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+.shapes button[aria-pressed="true"] :is(b, span) { color: var(--card-ink); }
+.shapes svg { width: 100%; max-width: 96px; height: clamp(30px, 4.3vh, 42px); }
+.shapes .axis { stroke: var(--chart-zero); stroke-width: 1.6; stroke-dasharray: 4 3; }
+.shapes .wave { stroke: var(--teal); stroke-width: 3.4; stroke-linejoin: round; fill: none; }
+.shapes circle { fill: var(--ink); stroke: var(--soft); stroke-width: 1.3; }
+#shapeHint { line-height: 1.4; }
+#scorePanel { gap: 10px; }
+#scorePanel .text-link { align-self: flex-start; }
+#feedback { font-size: 14px; }
+.score-metrics { gap: 7px; }
+.note { white-space: nowrap; }
+.tip, .sheet-body p.tip { color: var(--ink-teal); font-weight: 570; }
+.math-intro { margin-top: 12px; }
+.live-table { min-width: 470px; font-size: 14px; }
+.live-table td:not(:first-child), .live-table th:not(:first-child) { text-align: right; }
+.live-table caption { text-align: left; padding: 10px 0; font-size: 16px; font-weight: 620; }
+#mathResult { margin-top: 12px; }
+.extra .text-link { min-height: 32px; }
+.tuning output { white-space: nowrap; }
+.sheet-body { min-height: 0; }
+.sheet-body a { overflow-wrap: anywhere; }
+.sheet-nav { display: flex; justify-content: flex-start; align-items: end; }
+.sheet-nav button { flex-shrink: 0; padding: 0 2px; }
+.sheet-body .test-line p { margin-top: 3px; font-size: 13.5px; }
+.sheet-body .license { font-size: 12px; }
+.sheet-body .source-table { overflow: visible; }
+.sheet-body .source-table table { overflow-wrap: anywhere; }
+.sheet-body .source-table td { vertical-align: top; }
+.sheet-body .source-table td:first-child { min-width: 6em; font-weight: 630; }
+.formula-list { justify-items: start; font-family: "Cambria Math", ui-serif, serif; line-height: 1.65; }
+.formula-list sup { font-size: .75em; }
+.formula-list div { white-space: normal; }
+:focus-visible { scroll-margin: 10px; }
+
+@media (max-height: 800px) and (min-width: 861px) {
+  :root { --gutter: 18px; --pad: 23px; --gap: 17px; --top-height: 70px; --scene-height: clamp(356px, 52.6vh, 416px); --data-height: clamp(198px, 28.5vh, 222px); }
+  .controls { gap: 14px; }
+  .intro p { margin-top: 8px; }
+  .extras-row { padding-top: 10px; }
+  .plot { padding-bottom: 17px; gap: 14px; }
+  .mode-panel { gap: 10px; }
+  .shapes button { padding: 8px 4px; }
+  .tuning { gap: 5px; }
+  .controls.design { gap: 10px; }
+}
+@media (max-height: 705px) and (min-width: 861px) {
+  :root { --gutter: 14px; --top-height: 62px; --scene-height: 338px; --data-height: 179px; --gap: 14px; --pad: 18px; }
+  .mode-nav { padding: 4px; }
+  .mode-nav button { min-height: 36px; }
+  .controls { gap: 12px; }
+  .intro p { line-height: 1.42; font-size: 15px; }
+  .cta { min-height: 48px; }
+  .extras-row { padding-top: 6px; }
+  .reading strong { font-size: 21px; }
+  .plot { gap: 10px; padding-bottom: 13px; }
+  .shapes button { padding: 6px 3px; gap: 2px; }
+  .mode-panel, .controls.design { gap: 8px; }
+  .tuning { gap: 3px; }
+}
+@media (max-width: 1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1.94fr) minmax(335px, 1fr); }
+  .slider { margin-top: 4px; }
+  .cta kbd { right: 10px; }
+  .columns { gap: 18px; }
+  .columns > article + article { padding-left: 18px; }
+  .extras-row { font-size: 13px; }
+  .shapes { gap: 7px; }
+  .tuning { gap: 4px; }
+  .shapes button span { font-size: 12px; }
+  .plot .panel-title { flex-wrap: wrap; }
+}
+@media (min-width: 861px) and (max-width: 1030px) {
+  .notes-launch span { display: none; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .legend { gap: 10px; font-size: 12px; }
+  .intro p { font-size: 14.5px; }
+  .cta { font-size: 16px; }
+  .action-label { gap: 7px; }
+  .cta kbd { font-size: 11px; }
+  .equation { font-size: 16px; }
+  .extra h3 { font-size: 16px; }
+  #controlHeading { font-size: 20px; }
+  .scene-bar { inset: 16px 16px auto; }
+  .telemetry { left: 18px; right: 18px; }
+  .reading { min-width: 7em; }
+  .reading + .reading { padding-left: 16px; }
+}
+@media (max-width: 860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; }
+  .wrap { width: min(94%, 720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .notes-launch { min-height: 36px; }
+  .theme-switch { width: 36px; min-height: 36px; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: clamp(255px, 54vw, 385px) auto auto 235px; grid-template-areas: "scene" "controls" "insights" "plot"; }
+  .scene-bar { inset: 15px 15px auto; }
+  .controls { gap: 13px; }
+  .extras-row { padding-top: 0; border: 0; font-size: 14px; }
+  .intro p { margin-top: 6px; line-height: 1.4; }
+  .intro h2 { font-size: 20px; }
+  .cta kbd { display: none; }
+  .cta { min-height: 51px; }
+  .tuning { gap: 6px; }
+  .plot { gap: 13px; padding-bottom: 15px; }
+  .columns { grid-template-columns: 1fr; gap: 20px; margin-top: 19px; }
+  .columns > article + article { border: 0; padding: 0; }
+  .equation { min-height: 50px; }
+  .extra .panel-title { flex-wrap: wrap; gap: 12px; }
+  .shapes button span { font-size: 13px; }
+  .source-table { scrollbar-width: thin; }
+  .live-table { min-width: 0; font-size: 13px; }
+}
+@media (max-width: 580px) {
+  :root { --pad: 18px; --gutter: 12px; --gap: 12px; --radius: 16px; }
+  .wrap { width: calc(100% - 24px); }
+  .workspace { grid-template-rows: clamp(222px, 61vw, 300px) auto auto 226px; }
+  .notes-launch { width: 36px; padding: 0; }
+  .notes-launch span { display: none; }
+  h1 { font-size: 18px; letter-spacing: -.04em; }
+  .top-inner { gap: 10px 6px; padding: 10px 0; }
+  .mode-nav { gap: 0; }
+  .mode-nav .icon { display: none; }
+  .mode-nav button { padding-inline: 4px; font-size: clamp(12px, 3.32vw, 14px); min-height: 36px; letter-spacing: -.025em; }
+  .scene-bar { inset: 10px 11px auto; }
+  .transport { gap: 7px; }
+  .transport button { width: 35px; height: 35px; border-radius: 9px; }
+  .transport .icon { width: 18px; }
+  .bridge-state { padding: 8px 11px; font-size: 12px; gap: 7px; max-width: 57%; }
+  .light { width: 8px; height: 8px; }
+  .telemetry { left: 14px; right: 14px; bottom: 10px; }
+  .reading { gap: 2px; min-width: 6em; }
+  .reading + .reading { padding-left: 12px; margin-left: 4px; }
+  .reading > span { font-size: 11.5px; }
+  .reading strong { font-size: 20px; }
+  .scales { gap: 0; font-size: 11px; }
+  .scales > :first-child { font-size: 12px; }
+  .river-shade { background: linear-gradient(to top, #04253df5, #03283cbb 15%, transparent 28%); }
+  #controlHeading { font-size: 20px; }
+  .controls { gap: 12px; }
+  .intro p, .controls.design .intro p { font-size: 14px; }
+  .field-line label { font-size: 15px; }
+  .field-line output { font-size: 27px; }
+  .tuning output { font-size: 20px; }
+  .slider { margin-top: 1px; }
+  .ticks { font-size: 12px; }
+  .ticks span::before { margin-bottom: 2px; }
+  .plot h2 { font-size: 16px; }
+  .plot h2 .icon { display: none; }
+  .legend { gap: 11px; font-size: 12px; }
+  .legend span { gap: 4px; }
+  .legend i { width: 16px; }
+  .shapes { gap: 8px; }
+  .shapes button { padding: 8px 3px; }
+  .dialog-head { padding: 14px 17px 5px; }
+  .sheet-body { padding: 16px; }
+  .sheet-nav { justify-content: space-between; gap: 5px; padding-inline: 16px; }
+  .sheet-nav button { font-size: 13px; }
+  .formula-list { font-size: 16px; padding: 10px 8px; }
+  .source-table { margin-inline: -4px; }
+  td, th { padding: 7px 5px; font-size: 12px; }
+  .extra .text-link { white-space: normal; }
+  dialog { width: calc(100% - 16px); height: 94vh; height: 94dvh; border-radius: 15px; }
+  .live-table :is(td, th) { font-size: clamp(10.5px, 3vw, 13px); padding: 7px 3px; }
+  .extras-row { font-size: 13.5px; }
+  .mode-panel { gap: 10px; }
+}
+@media (max-width: 370px) {
+  :root { --pad: 14px; }
+  .wrap { width: calc(100% - 18px); }
+  .mode-nav button { font-size: 11.5px; padding: 0 3px; }
+  .legend { gap: 8px; }
+  .formula-list { font-size: 15px; }
+  .sheet-nav { padding-inline: 11px; }
+  .shapes button span { font-size: 12px; }
+  .extras-row { font-size: 12.5px; }
+  .force-tag .icon { display: none; }
+  .telemetry { left: 10px; right: 10px; }
+  .reading { min-width: 5.35em; }
+  .reading strong { font-size: 18px; }
+  .reading + .reading { padding-left: 10px; }
+  .scales > :first-child { font-size: 11px; }
+  .gain label { font-size: 14px; }
+}
+@media (max-width: 580px) and (max-height: 720px) {
+  :root { --gutter: 10px; --pad: 15px; --gap: 10px; }
+  .top-inner { padding-block: 8px; gap: 8px; }
+  .workspace { grid-template-rows: clamp(190px, 33vh, 238px) auto auto 210px; }
+  .controls, .controls.design { gap: 9px; }
+  .intro p { line-height: 1.35; margin-top: 4px; }
+  .cta { min-height: 48px; }
+  .reading > span { font-size: 11px; }
+  .reading strong { font-size: 18px; }
+  .telemetry { bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { button, .toggle::after { transition: none; } }
+
+.plot { container-type: inline-size; }
+@container (max-width: 530px) {
+  .legend .log-key { display: none; }
+}
+@media (max-width: 540px) {
+  .legend .log-key { display: none; }
+}
+@media (max-width: 1020px) {
+  .legend { column-gap: 10px; }
+}
+
+/* Original river valley. The page color and the art change together. */
+.scene {
+  --sky-top: #68c8fa;
+  --sky-mid: #b7ecff;
+  --sky-low: #fff6d1;
+  --sun-core: #fffacf;
+  --sun-glow: #fffac6;
+  --puff: #fffff4;
+  --puff-base: #e0f8fb;
+  --wind: #ffffff;
+  --far-peak: #94c5db;
+  --peak-cut: #70acc8;
+  --ice: #f5fdff;
+  --ice-cut: #cae3f1;
+  --far-ridge: #7ec1c3;
+  --blue-ridge: #49a5af;
+  --pines: #33878d;
+  --grass-far: #98cd78;
+  --grass-cut: #60af77;
+  --shore: #217a72;
+  --shore-lit: #4b9668;
+  --sand: #ffeabd;
+  --pine: #146358;
+  --pine-lit: #258765;
+  --pine-cut: #309b6a;
+  --bark: #52473c;
+  --hut: #fff5d9;
+  --gable: #e0a875;
+  --roof: #da5842;
+  --roof-lit: #ff8e51;
+  --window: #386173;
+  --far-water: #9be7e0;
+  --mid-water: #32bdd0;
+  --deep-water: #087898;
+  --base-water: #073d58;
+  --ripple: #defaf0;
+  --still: #c9f7ed;
+  --water-shadow: #08718c;
+  --light-path: #fffaca;
+  --rock: #647c85;
+  --rock-dark: #344f60;
+  --rock-lit: #aec2b9;
+  --topsoil: #9e7246;
+  --trail: #f7c675;
+  --sod: #9cc844;
+  --sod-light: #d4ee67;
+  --shrub: #399648;
+  --fern: #0f6c52;
+  --fern-tip: #5eb541;
+  --headwall: #e6dcbd;
+  --headwall-face: #c4b698;
+  --joint: #a59176;
+  --stone: #eaf0d7;
+  --cutstone: #8e9993;
+  --bolt: #475565;
+  --beam: #f76b26;
+  --rail: #ffbd40;
+  --rail-cap: #fff3ae;
+  --rail-post: #b44020;
+  --girder-cut: #b33723;
+  --wood: #ffbf54;
+  --outline: #203747;
+}
+[data-theme="dark"] .scene {
+  --sky-top: #0e1643;
+  --sky-mid: #4b4d9b;
+  --sky-low: #f59998;
+  --sun-core: #fff6ce;
+  --sun-glow: #e2f5ff;
+  --puff: #7770bd;
+  --puff-base: #585892;
+  --wind: #a6a7e1;
+  --far-peak: #7469a5;
+  --peak-cut: #534f8f;
+  --ice: #dcaec8;
+  --ice-cut: #a18abc;
+  --far-ridge: #524b86;
+  --blue-ridge: #3b3f78;
+  --pines: #32366b;
+  --grass-far: #6765a1;
+  --grass-cut: #42477f;
+  --shore: #202d59;
+  --shore-lit: #3c437d;
+  --sand: #dd99a8;
+  --pine: #182352;
+  --pine-lit: #2b3e71;
+  --pine-cut: #39477a;
+  --bark: #1d1834;
+  --hut: #8680ad;
+  --gable: #6f5b8e;
+  --roof: #8c4056;
+  --roof-lit: #c2616a;
+  --window: #ffdb7f;
+  --far-water: #d589a7;
+  --mid-water: #5252a3;
+  --deep-water: #213c75;
+  --base-water: #101f46;
+  --ripple: #ffcee0;
+  --still: #e5b3d3;
+  --water-shadow: #212f66;
+  --light-path: #ffd197;
+  --rock: #3a3964;
+  --rock-dark: #1a2448;
+  --rock-lit: #756893;
+  --topsoil: #5d3b53;
+  --trail: #9d6b79;
+  --sod: #6670a4;
+  --sod-light: #9d90bc;
+  --shrub: #293d68;
+  --fern: #162952;
+  --fern-tip: #4c5894;
+  --headwall: #9d8e9e;
+  --headwall-face: #695c7e;
+  --joint: #4a4164;
+  --stone: #c9a0a4;
+  --cutstone: #504a6f;
+  --bolt: #343356;
+  --beam: #ed6328;
+  --rail: #ffac4b;
+  --rail-cap: #fff3b9;
+  --rail-post: #b44730;
+  --girder-cut: #8a2a31;
+  --wood: #f89245;
+  --outline: #151d37;
+}
+[data-theme="dark"] .day, :root:not([data-theme="dark"]) .night { display: none; }
+[data-theme="dark"] .clouds { opacity: .53; }
+[data-theme="dark"] .snow { opacity: .84; }
+[data-theme="dark"] .lamp { fill: #fff4b0; }
+#landscape, #structure, #abutments {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+#structure { contain: layout paint; }
+</style>
+
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden">
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5v17l14-8.5Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8.3 8.3 0 1 1 1.9 6M4 4.5V11h6"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4Zm1 4h4m-2-5v-5m-2-2 2 2 2-2"/></symbol>
+  <symbol id="i-math" viewBox="0 0 24 24"><path d="M19 6V3H5l8 9-8 9h14v-3"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6 4h12v4q0 7-6 7T6 8ZM6 6H2q0 6 5 6m11-6h4q0 6-5 6m-5 3v5m-5 1h10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.6 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.6 14Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2m7-1-2 3m5 6h-2m-1 7-2-2m-5 5v-2M5 19l2-2m-5-5h2m1-7 2 2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q6 3 2 5v14q4-2 10 1 6-3 10-1V5q-4-2-10 1Zm0 0v14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></symbol>
+  <symbol id="i-oscillate" viewBox="0 0 24 24"><path d="m7 6 5-4 5 4m-5-4v8m-5 8 5 4 5-4m-5 4v-8M2 12h20"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-sweep" viewBox="0 0 24 24"><path d="M3 4v16h18M5 15l4-9 4 9 3-5 4 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12q2-12 5-9t5 9 5 9 5-9"/></symbol>
+  <symbol id="i-shape" viewBox="0 0 24 24"><path d="M2 12q5-16 10 0t10 0M2 17v3m20-16v3"/></symbol>
+  <symbol id="i-damper" viewBox="0 0 24 24"><path d="M4 3h16M12 3v5m-4 0h8v9H8Zm4 9v4m-6 0h12"/></symbol>
+  <symbol id="i-ratio" viewBox="0 0 24 24"><path d="M3 8h18m-5-5 5 5-5 5M3 16h18M8 11l-5 5 5 5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M3 5v14l12-7ZM20 5v14"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><path d="M2 12h4m12 0h4M12 2v4m0 12v4"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M2 18h4l2-15 4 15h3l2-9 2 9h3"/></symbol>
+</svg>
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#163542"/>
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 25Q20 5 34 25M6 19v10m28-10v10" stroke="#ff8846" stroke-width="3.3"/>
+          <path d="M6 31q4-3 7 0t7 0t7 0t7 0" stroke="#5adfcd" stroke-width="2.1"/>
+          <path d="M14 16v-5m6 2V7m6 9v-5" stroke="#ffe885" stroke-width="2.4"/>
+        </g>
+      </svg>
+      The Dancing Bridge
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>This simulation needs JavaScript enabled in a modern browser. No network connection is needed.</noscript>
+
+<main class="wrap">
+  <div class="workspace">
+
+    <section class="scene" id="scene" aria-label="Footbridge motion" aria-describedby="sceneText">
+
+      <!-- The hills and river stay still while the deck moves above them. -->
+      <svg id="landscape" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="air" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="var(--sky-top)" offset=".21"/>
+            <stop stop-color="var(--sky-mid)" offset=".62"/>
+            <stop stop-color="var(--sky-low)" offset=".94"/>
+          </linearGradient>
+          <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="var(--far-water)"/>
+            <stop offset=".2" stop-color="var(--mid-water)"/>
+            <stop offset=".49" stop-color="var(--deep-water)"/>
+            <stop offset=".91" stop-color="var(--base-water)"/>
+          </linearGradient>
+          <radialGradient id="glory">
+            <stop stop-color="var(--sun-glow)" stop-opacity=".8"/>
+            <stop offset=".4" stop-color="var(--sun-glow)" stop-opacity=".36"/>
+            <stop offset="1" stop-color="var(--sun-glow)" stop-opacity="0"/>
+          </radialGradient>
+          <path id="twinkle" d="M0-8Q.6-.7 6 0Q1 1 0 8Q-.7.6-6 0Q-.6-.8 0-8Z"/>
+          <g id="cloud">
+            <path fill="var(--puff)" d="M-91 8q3-9 19-10 1-13 25-10 4-21 32-20Q0-50 25-39q11 5 14 22 26-8 34 8Q95-8 96 8Z"/>
+            <path fill="var(--puff-base)" d="M-91 8q13-7 28-5 19-8 38-5 23-16 44 0 16-4 28 2 25-6 49 8Z"/>
+            <path fill="var(--wind)" d="M-105 12h47l-11 2h-37Zm161-1h57l3 2H60Z"/>
+          </g>
+          <path id="firSil" d="M-20 0l10-14h-6l10-16h-5L0-54l11 24H7l10 16h-7L20 0Z"/>
+          <g id="fir">
+            <path fill="var(--bark)" d="M-3 0l2-63h3L4 0Z"/>
+            <path fill="var(--pine)" d="M-1-101l14 33-6-2 12 24-6-2 13 28-9-2 12 14Q10-9 0-13q-16 6-32 6l15-21-10 5 15-28-7 2 13-24-5 3Z"/>
+            <path fill="var(--pine-lit)" d="M-1-101l-1 28-9 3Zm0 23-2 20-16 9 13-24Zm-2 27-5 14-19 14 15-28 9-7Zm0 24-5 15-24 5 15-21 11-7Z"/>
+            <path fill="var(--pine-cut)" d="M0-92l4 21-3-4-2-6Zm4 41 13 5-7-9Zm0 18 17 8-10-12Z"/>
+          </g>
+          <g id="cabin">
+            <path fill="var(--gable)" d="M-25 0v-23L-12-36l18 15V0Z"/>
+            <path fill="var(--hut)" d="M-1 0v-23h30V0Z"/>
+            <path fill="var(--gable)" d="M13-30v-12h5v12Z"/>
+            <path fill="var(--roof)" d="M-30-21l16-17h31l17 17H-3l-11-12-12 12Z"/>
+            <path fill="var(--roof-lit)" d="M-14-38h31l17 17H0Z"/>
+            <path fill="var(--window)" d="M-20 0v-14h6V0zm8-23h5v5h-5Zm16 6h6v8H4Zm12 0h6v8h-6Z"/>
+          </g>
+          <g id="swallow" fill="none" stroke="var(--outline)" stroke-width="3.8" stroke-linecap="round">
+            <path d="M-17-3q12-1 17 8 3-11 15-14"/>
+          </g>
+        </defs>
+        <path fill="url(#air)" d="M0-170h1000v510H0Z"/>
+        <g class="night" fill="#fff8dc">
+          <circle cx="57" cy="-131" r="2" opacity="0.7"/>
+          <circle cx="351" cy="5" r="1.6" opacity="0.86"/>
+          <circle cx="594" cy="162" r="2" opacity="1"/>
+          <circle cx="566" cy="90" r="1.6" opacity="1"/>
+          <circle cx="718" cy="-73" r="2" opacity="0.52"/>
+          <circle cx="902" cy="-134" r="2" opacity="0.86"/>
+          <circle cx="380" cy="186" r="1.3" opacity="0.52"/>
+          <circle cx="804" cy="-7" r="1.3" opacity="0.7"/>
+          <circle cx="639" cy="-60" r="1.3" opacity="0.86"/>
+          <circle cx="925" cy="-93" r="1.6" opacity="0.86"/>
+          <circle cx="784" cy="-54" r="1" opacity="0.52"/>
+          <circle cx="864" cy="47" r="2" opacity="0.86"/>
+          <circle cx="332" cy="45" r="1.6" opacity="1"/>
+          <circle cx="786" cy="186" r="2" opacity="1"/>
+          <circle cx="31" cy="81" r="2" opacity="1"/>
+          <circle cx="518" cy="86" r="1.6" opacity="0.86"/>
+          <circle cx="982" cy="-103" r="1.3" opacity="1"/>
+          <circle cx="124" cy="-15" r="1.3" opacity="1"/>
+          <circle cx="89" cy="-133" r="1" opacity="0.7"/>
+          <circle cx="918" cy="98" r="1.3" opacity="0.52"/>
+          <circle cx="587" cy="-157" r="1" opacity="1"/>
+          <circle cx="471" cy="-158" r="1" opacity="0.86"/>
+          <circle cx="824" cy="-153" r="2" opacity="0.86"/>
+          <circle cx="96" cy="-136" r="2" opacity="1"/>
+          <circle cx="690" cy="-54" r="1" opacity="0.7"/>
+          <circle cx="101" cy="50" r="1.3" opacity="0.7"/>
+          <circle cx="932" cy="171" r="1.6" opacity="0.52"/>
+          <circle cx="5" cy="134" r="2" opacity="1"/>
+          <circle cx="505" cy="-85" r="1.3" opacity="0.86"/>
+          <circle cx="514" cy="-134" r="1.3" opacity="0.52"/>
+          <circle cx="937" cy="138" r="2" opacity="1"/>
+          <circle cx="468" cy="118" r="1.3" opacity="1"/>
+          <circle cx="902" cy="-17" r="1" opacity="0.86"/>
+          <circle cx="823" cy="-62" r="2" opacity="0.7"/>
+          <circle cx="900" cy="-42" r="2" opacity="0.86"/>
+          <circle cx="35" cy="-63" r="2" opacity="1"/>
+          <circle cx="519" cy="-5" r="1.6" opacity="0.52"/>
+          <circle cx="224" cy="-129" r="2" opacity="0.86"/>
+          <circle cx="230" cy="-59" r="1" opacity="0.52"/>
+          <circle cx="125" cy="-34" r="1.6" opacity="0.52"/>
+          <circle cx="957" cy="85" r="1.3" opacity="0.52"/>
+          <circle cx="649" cy="-95" r="1.6" opacity="0.7"/>
+          <circle cx="52" cy="163" r="1.6" opacity="0.7"/>
+          <circle cx="935" cy="138" r="1.3" opacity="0.86"/>
+          <circle cx="884" cy="-60" r="1.6" opacity="1"/>
+          <circle cx="155" cy="-3" r="1" opacity="1"/>
+          <circle cx="739" cy="-90" r="1" opacity="0.52"/>
+          <circle cx="992" cy="27" r="2" opacity="0.52"/>
+          <circle cx="57" cy="-104" r="1.3" opacity="1"/>
+          <circle cx="558" cy="-54" r="1" opacity="0.52"/>
+          <circle cx="204" cy="39" r="1" opacity="0.52"/>
+          <circle cx="846" cy="-95" r="1.3" opacity="0.86"/>
+          <circle cx="814" cy="-17" r="2" opacity="1"/>
+          <circle cx="750" cy="-138" r="1.6" opacity="0.52"/>
+          <circle cx="952" cy="145" r="1.3" opacity="0.52"/>
+          <circle cx="19" cy="-157" r="1" opacity="0.52"/>
+          <circle cx="720" cy="180" r="1.3" opacity="0.7"/>
+          <circle cx="871" cy="-150" r="1.3" opacity="0.52"/>
+          <circle cx="228" cy="48" r="1" opacity="1"/>
+          <circle cx="462" cy="-113" r="1" opacity="0.86"/>
+          <circle cx="562" cy="165" r="1.6" opacity="0.86"/>
+          <circle cx="379" cy="-108" r="1.3" opacity="0.86"/>
+          <circle cx="102" cy="167" r="1.6" opacity="0.86"/>
+          <circle cx="133" cy="12" r="1.6" opacity="0.52"/>
+          <circle cx="308" cy="139" r="1.6" opacity="0.86"/>
+          <circle cx="515" cy="187" r="2" opacity="0.52"/>
+          <circle cx="509" cy="178" r="1.6" opacity="0.52"/>
+          <circle cx="811" cy="169" r="1.6" opacity="0.86"/>
+          <circle cx="610" cy="149" r="1.3" opacity="0.7"/>
+          <circle cx="67" cy="70" r="1.3" opacity="1"/>
+          <circle cx="446" cy="-151" r="1.3" opacity="1"/>
+          <circle cx="160" cy="133" r="1.3" opacity="0.7"/>
+          <circle cx="404" cy="137" r="1.3" opacity="1"/>
+          <circle cx="171" cy="-69" r="1.3" opacity="1"/>
+          <circle cx="705" cy="-64" r="1.6" opacity="1"/>
+          <circle cx="864" cy="-151" r="1.3" opacity="0.7"/>
+          <use href="#twinkle" x="586" y="78"/><use href="#twinkle" x="379" y="39"/>
+          <use href="#twinkle" x="652" y="117"/><use href="#twinkle" x="248" y="105"/>
+          <use href="#twinkle" x="87" y="115"/><use href="#twinkle" x="158" y="-12"/>
+        </g>
+        <g id="sunPosition" transform="translate(725 92)">
+          <circle r="125" fill="url(#glory)" class="day"/>
+          <circle r="63" fill="var(--sun-glow)" opacity=".2" class="day"/>
+          <circle r="50" fill="var(--sun-glow)" opacity=".4" class="day"/>
+          <circle r="38" fill="var(--sun-core)" class="day"/>
+          <g class="night">
+            <circle r="92" fill="url(#glory)" opacity=".46"/>
+            <path fill="#fff5c4" d="M11-36A39 39 0 1 0 35 18A34 34 0 0 1 11-36Z"/>
+            <use href="#twinkle" x="30" y="-12" fill="white"/>
+          </g>
+        </g>
+        <g class="clouds" opacity=".94">
+          <use href="#cloud" transform="translate(149 129) scale(1.13 .96)"/>
+          <use href="#cloud" transform="translate(419 96) scale(.69 .55)"/>
+          <use href="#cloud" transform="translate(895 133) scale(1.23 .87)"/>
+          <use href="#cloud" transform="translate(636 170) scale(-.78 .54)" opacity=".68"/>
+          <path stroke="var(--wind)" stroke-width="3" stroke-linecap="round" opacity=".9" d="M32 141h55m211-75h59m-23 8h43m198 65h67m113-14h51"/>
+        </g>
+        <g class="day" opacity=".78">
+          <use href="#swallow" transform="translate(528 86) scale(.8) rotate(11)"/>
+          <use href="#swallow" transform="translate(562 70) scale(.56) rotate(-2)"/>
+          <use href="#swallow" transform="translate(573 104) scale(.38) rotate(13)"/>
+        </g>
+        <path fill="var(--far-peak)" d="M-5 308V204L37 171l38 4 55-36 46 41 45-13 56 41 72-43 64 38 63-41 32 12 42-34 39 29 11-3 32 36 40-7 99-55 75 33 83-61 83 62v140Z"/>
+        <path fill="var(--peak-cut)" opacity=".56" d="M50 236l80-97-5 42 32 29 18 31Zm279-43 20-28 11 23 36 56Zm150 36 71-89 2 46 40 56Zm219-28 73-61-17 27 37 16 25 60Z"/>
+        <path fill="var(--ice)" opacity=".72" d="M70 178l60-39 43 39-34-12-6 6-11-12-23 15Zm439-4 41-34 39 29-25-8-8 7-9-11-14 14-6-4Zm217-9 45-25 42 20-32-2-7 6-7-9-23 12Z"/>
+        <g class="snow">
+          <path fill="var(--peak-cut)" d="M125 265l46-70 38-12 33-37 13 7 43-53 22 18 46 54 17 2 64 51 38 58Z"/>
+          <path fill="var(--far-peak)" d="m298 100 21 17 46 56 17 1 62 49-30-3-38-23-24-6-11-11-30 2-14 23-24-4 12-38-10 5Zm-56 46-31 38 19-3 15-22 12-1Z"/>
+          <path fill="var(--ice)" d="m207 184 35-38 13 7 43-53 22 18 46 54 17 2 18 15-43-10-17-16-6 6-15-18-5 9-15-21-24 32-3-12-23 8-9-10-15 19Z"/>
+          <path fill="var(--ice-cut)" d="M254 156l44-56-13 38 15 1-24 32-3-12-23 8Zm53-39 13 11 22 32-12-10Z"/>
+          <path fill="var(--peak-cut)" d="M625 246l81-57 30 6 50-46 34-13 22 23 25-4 42 37 43 19v87Z"/>
+          <path fill="var(--far-peak)" d="m820 136 22 23 25-4 42 37-27-11-35 8-9-16-18 8-50 4Z"/>
+          <path fill="var(--ice)" d="m751 181 35-32 34-13 22 23 25-4 26 23-30-10-18 3-28-13-27 1-14 15-4-4Z"/>
+        </g>
+        <path fill="var(--far-ridge)" d="M0 214q93-57 214-11t183 21q45-24 114-11t95-1q78-28 133-3t102-4q82-68 159-52v161H0Z"/>
+        <path fill="var(--blue-ridge)" d="M0 212q62-42 129-14 73 50 143 30 79-17 176 19t213-9q85-30 184-19t155-15v112H0Z"/>
+        <g fill="var(--pines)">
+          <use href="#firSil" transform="translate(3 182) scale(0.498 0.498)"/>
+    <use href="#firSil" transform="translate(15 186) scale(0.59 0.59)"/>
+    <use href="#firSil" transform="translate(26 189) scale(0.391 0.391)"/>
+    <use href="#firSil" transform="translate(35 188) scale(0.706 0.706)"/>
+    <use href="#firSil" transform="translate(43 195) scale(0.759 0.759)"/>
+    <use href="#firSil" transform="translate(54 198) scale(0.579 0.579)"/>
+    <use href="#firSil" transform="translate(63 203) scale(0.781 0.781)"/>
+    <use href="#firSil" transform="translate(77 202) scale(0.792 0.792)"/>
+    <use href="#firSil" transform="translate(83 211) scale(0.419 0.419)"/>
+    <use href="#firSil" transform="translate(96 214) scale(0.583 0.583)"/>
+    <use href="#firSil" transform="translate(107 215) scale(0.53 0.53)"/>
+    <use href="#firSil" transform="translate(117 223) scale(0.611 0.611)"/>
+    <use href="#firSil" transform="translate(127 224) scale(0.736 0.736)"/>
+    <use href="#firSil" transform="translate(136 228) scale(0.49 0.49)"/>
+    <use href="#firSil" transform="translate(143 234) scale(0.624 0.624)"/>
+    <use href="#firSil" transform="translate(156 235) scale(0.723 0.723)"/>
+    <use href="#firSil" transform="translate(166 242) scale(0.527 0.527)"/>
+    <use href="#firSil" transform="translate(174 240) scale(0.36 0.36)"/>
+    <use href="#firSil" transform="translate(186 246) scale(0.795 0.795)"/>
+    <use href="#firSil" transform="translate(193 249) scale(0.373 0.373)"/>
+    <use href="#firSil" transform="translate(204 256) scale(0.835 0.835)"/>
+    <use href="#firSil" transform="translate(214 258) scale(0.687 0.687)"/>
+          <use href="#firSil" transform="translate(618 278) scale(0.586 0.586)"/>
+    <use href="#firSil" transform="translate(630 281) scale(0.557 0.557)"/>
+    <use href="#firSil" transform="translate(642 277) scale(0.343 0.343)"/>
+    <use href="#firSil" transform="translate(653 271) scale(0.489 0.489)"/>
+    <use href="#firSil" transform="translate(666 273) scale(0.631 0.631)"/>
+    <use href="#firSil" transform="translate(673 271) scale(0.441 0.441)"/>
+    <use href="#firSil" transform="translate(685 267) scale(0.539 0.539)"/>
+    <use href="#firSil" transform="translate(699 260) scale(0.407 0.407)"/>
+    <use href="#firSil" transform="translate(709 259) scale(0.51 0.51)"/>
+    <use href="#firSil" transform="translate(721 255) scale(0.374 0.374)"/>
+    <use href="#firSil" transform="translate(732 257) scale(0.623 0.623)"/>
+    <use href="#firSil" transform="translate(742 255) scale(0.482 0.482)"/>
+    <use href="#firSil" transform="translate(750 253) scale(0.543 0.543)"/>
+    <use href="#firSil" transform="translate(763 250) scale(0.438 0.438)"/>
+    <use href="#firSil" transform="translate(775 241) scale(0.594 0.594)"/>
+    <use href="#firSil" transform="translate(783 243) scale(0.344 0.344)"/>
+    <use href="#firSil" transform="translate(794 236) scale(0.645 0.645)"/>
+    <use href="#firSil" transform="translate(805 235) scale(0.376 0.376)"/>
+    <use href="#firSil" transform="translate(818 238) scale(0.28 0.28)"/>
+    <use href="#firSil" transform="translate(829 230) scale(0.44 0.44)"/>
+    <use href="#firSil" transform="translate(841 230) scale(0.466 0.466)"/>
+    <use href="#firSil" transform="translate(851 227) scale(0.65 0.65)"/>
+    <use href="#firSil" transform="translate(864 221) scale(0.345 0.345)"/>
+    <use href="#firSil" transform="translate(872 223) scale(0.397 0.397)"/>
+    <use href="#firSil" transform="translate(883 222) scale(0.375 0.375)"/>
+    <use href="#firSil" transform="translate(893 220) scale(0.506 0.506)"/>
+    <use href="#firSil" transform="translate(907 218) scale(0.527 0.527)"/>
+    <use href="#firSil" transform="translate(916 214) scale(0.406 0.406)"/>
+    <use href="#firSil" transform="translate(927 213) scale(0.536 0.536)"/>
+    <use href="#firSil" transform="translate(937 206) scale(0.644 0.644)"/>
+    <use href="#firSil" transform="translate(950 201) scale(0.379 0.379)"/>
+    <use href="#firSil" transform="translate(962 201) scale(0.369 0.369)"/>
+    <use href="#firSil" transform="translate(972 198) scale(0.325 0.325)"/>
+    <use href="#firSil" transform="translate(982 195) scale(0.396 0.396)"/>
+    <use href="#firSil" transform="translate(996 195) scale(0.359 0.359)"/>
+          <path d="M0 170q52-3 208 75t289 42q137-24 282-49t221-57v135H0Z"/>
+        </g>
+        <path fill="var(--grass-far)" d="M0 225q130-21 292 49t325 1q66-21 125-55t133-23l125-33v153H0Z"/>
+        <path fill="var(--grass-cut)" d="M0 278q139-95 274-6t324 16q157-37 213-67t189-47v145H0Z"/>
+        <g transform="translate(786 217)">
+          <path fill="var(--hut)" d="M-14 0v-28H4v28Zm11-26v-38h13v64H-3Z"/>
+          <path fill="var(--gable)" d="M6-65h6v63H6Z"/>
+          <path fill="var(--roof)" d="m-20-27 12-13 13 12Zm14-35L4-89l10 27Z"/>
+          <path fill="var(--roof-lit)" d="M4-89l10 27H5Z"/>
+          <path fill="var(--window)" d="M1-47v-8a2.2 2.2 0 1 1 4.4 0v8ZM-9-18h5v6h-5Z"/>
+          <use href="#cabin" transform="translate(-33 13) scale(.69)"/>
+          <use href="#cabin" transform="translate(30 -6) scale(.59)"/>
+          <use href="#cabin" transform="translate(69 5) scale(.85)"/>
+        </g>
+        <path fill="var(--shore-lit)" d="M0 258q127-127 253 1 78 54 176 55l-429 5Zm560 57q95-5 168-73 85-70 197-17l75-66v163Z"/>
+        <path fill="var(--shore)" d="M0 188q91-1 135 43t145 57l97 29H0Zm1000 10-37-5q-54-3-152 62t-172 59h361Z"/>
+        <g>
+          <use href="#fir" transform="translate(14 214) scale(0.5 0.5)"/>
+    <use href="#fir" transform="translate(34 217) scale(0.856 0.856)"/>
+    <use href="#fir" transform="translate(56 229) scale(0.555 0.555)"/>
+    <use href="#fir" transform="translate(82 236) scale(0.488 0.488)"/>
+    <use href="#fir" transform="translate(102 245) scale(0.523 0.523)"/>
+    <use href="#fir" transform="translate(128 252) scale(0.729 0.729)"/>
+    <use href="#fir" transform="translate(151 266) scale(0.801 0.801)"/>
+    <use href="#fir" transform="translate(172 272) scale(0.943 0.943)"/>
+    <use href="#fir" transform="translate(197 278) scale(0.538 0.538)"/>
+          <use href="#fir" transform="translate(833 260) scale(0.659 0.659)"/>
+    <use href="#fir" transform="translate(860 249) scale(0.714 0.714)"/>
+    <use href="#fir" transform="translate(883 246) scale(0.408 0.408)"/>
+    <use href="#fir" transform="translate(907 236) scale(0.926 0.926)"/>
+    <use href="#fir" transform="translate(929 233) scale(0.979 0.979)"/>
+    <use href="#fir" transform="translate(955 225) scale(0.902 0.902)"/>
+    <use href="#fir" transform="translate(979 220) scale(0.768 0.768)"/>
+    <use href="#fir" transform="translate(1002 216) scale(0.509 0.509)"/>
+        </g>
+        <path fill="var(--sand)" d="M0 307q131-21 265-4t352 10l199-16 184 9v25H0Z"/>
+
+        <path fill="url(#water)" d="M0 316h1000v420H0Z"/>
+        <path fill="var(--water-shadow)" opacity=".45" d="M0 314h342l-117 16 27 9-78 9 24 10-68 4 37 4 71 13-168 86H0Zm1000 1H656l137 18-56 4 105 21-29 10 113 15-38 17 112 42Z"/>
+        <path fill="var(--water-shadow)" opacity=".16" d="M0 352q282 52 506 17t494-5v19q-286-21-448 10T0 397Z"/>
+        <g fill="var(--light-path)">
+          <path opacity=".28" d="M674 316h96l-18 4 25 4-94 2 24-5Zm0 14h84l-18 4 44 3-81 3-29-2 23-4Zm16 15 53-2 35 4-23 2 16 3h-91l35-4Zm-14 15 60-4 25 6 26 3h-79Zm21 12h84l-21 7-86-3ZM711 387h53l-7 4h-75Zm-26 16 47-2 50 4-74 2Z"/>
+          <path opacity=".74" d="M688 329h72l-15 3h-61Zm20 10h38v3h-38Zm-20 13h47v3h-47Zm38 12h33v3h-33Zm-21 21h41l-4 3h-47Zm54 30h34l-4 3h-40Z"/>
+        </g>
+        <g stroke-width="2.8" stroke-linecap="round">
+          <path stroke="var(--water-shadow)" opacity="0.22" d="M299 686h15"/>
+    <path stroke="var(--still)" opacity="0.14" d="M33 594h15"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M832 442h28"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M465 346h5"/>
+    <path stroke="var(--ripple)" opacity="0.14" d="M122 525h22"/>
+    <path stroke="var(--water-shadow)" opacity="0.22" d="M520 548h14"/>
+    <path stroke="var(--still)" opacity="0.28" d="M520 457h38"/>
+    <path stroke="var(--still)" opacity="0.14" d="M360 642h23"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M865 487h26"/>
+    <path stroke="var(--still)" opacity="0.14" d="M168 618h28"/>
+    <path stroke="var(--still)" opacity="0.22" d="M371 623h20"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M167 604h10"/>
+    <path stroke="var(--water-shadow)" opacity="0.14" d="M698 378h9"/>
+    <path stroke="var(--water-shadow)" opacity="0.22" d="M330 427h37"/>
+    <path stroke="var(--ripple)" opacity="0.22" d="M367 410h36"/>
+    <path stroke="var(--ripple)" opacity="0.22" d="M849 617h58"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M218 453h26"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M390 409h18"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M640 497h35"/>
+    <path stroke="var(--still)" opacity="0.14" d="M604 592h57"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M775 488h38"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M810 596h55"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M837 632h45"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M423 335h15"/>
+    <path stroke="var(--water-shadow)" opacity="0.22" d="M48 427h6"/>
+    <path stroke="var(--ripple)" opacity="0.28" d="M842 636h4"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M457 347h11"/>
+    <path stroke="var(--still)" opacity="0.28" d="M340 574h29"/>
+    <path stroke="var(--ripple)" opacity="0.28" d="M941 679h33"/>
+    <path stroke="var(--ripple)" opacity="0.14" d="M63 456h8"/>
+    <path stroke="var(--ripple)" opacity="0.46" d="M336 586h6"/>
+    <path stroke="var(--still)" opacity="0.14" d="M624 444h14"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M499 541h43"/>
+    <path stroke="var(--ripple)" opacity="0.14" d="M770 537h33"/>
+    <path stroke="var(--still)" opacity="0.22" d="M311 605h52"/>
+    <path stroke="var(--ripple)" opacity="0.22" d="M339 447h40"/>
+    <path stroke="var(--still)" opacity="0.14" d="M419 521h14"/>
+    <path stroke="var(--ripple)" opacity="0.28" d="M682 420h25"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M959 405h37"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M30 561h38"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M1005 675h27"/>
+    <path stroke="var(--ripple)" opacity="0.46" d="M322 351h9"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M8 464h44"/>
+    <path stroke="var(--still)" opacity="0.28" d="M549 531h10"/>
+    <path stroke="var(--still)" opacity="0.14" d="M575 573h55"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M290 562h8"/>
+    <path stroke="var(--ripple)" opacity="0.22" d="M701 420h11"/>
+    <path stroke="var(--water-shadow)" opacity="0.14" d="M30 339h10"/>
+    <path stroke="var(--water-shadow)" opacity="0.14" d="M879 456h15"/>
+    <path stroke="var(--water-shadow)" opacity="0.22" d="M663 458h19"/>
+    <path stroke="var(--still)" opacity="0.14" d="M388 558h22"/>
+    <path stroke="var(--water-shadow)" opacity="0.28" d="M164 568h33"/>
+    <path stroke="var(--still)" opacity="0.28" d="M920 612h15"/>
+    <path stroke="var(--ripple)" opacity="0.22" d="M247 560h4"/>
+    <path stroke="var(--water-shadow)" opacity="0.28" d="M975 671h20"/>
+    <path stroke="var(--water-shadow)" opacity="0.14" d="M1006 535h12"/>
+    <path stroke="var(--water-shadow)" opacity="0.22" d="M878 488h33"/>
+    <path stroke="var(--still)" opacity="0.14" d="M393 400h12"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M544 444h44"/>
+    <path stroke="var(--water-shadow)" opacity="0.28" d="M836 406h32"/>
+    <path stroke="var(--water-shadow)" opacity="0.14" d="M556 420h25"/>
+    <path stroke="var(--still)" opacity="0.38" d="M627 523h9"/>
+    <path stroke="var(--ripple)" opacity="0.22" d="M469 351h18"/>
+    <path stroke="var(--still)" opacity="0.38" d="M347 479h30"/>
+    <path stroke="var(--ripple)" opacity="0.28" d="M766 683h15"/>
+    <path stroke="var(--still)" opacity="0.46" d="M299 366h32"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M-9 358h16"/>
+    <path stroke="var(--water-shadow)" opacity="0.28" d="M576 475h9"/>
+    <path stroke="var(--water-shadow)" opacity="0.38" d="M467 664h56"/>
+    <path stroke="var(--ripple)" opacity="0.46" d="M642 486h47"/>
+    <path stroke="var(--still)" opacity="0.38" d="M125 609h40"/>
+    <path stroke="var(--ripple)" opacity="0.38" d="M575 344h20"/>
+    <path stroke="var(--still)" opacity="0.28" d="M642 386h9"/>
+    <path stroke="var(--water-shadow)" opacity="0.46" d="M479 672h51"/>
+    <path stroke="var(--water-shadow)" opacity="0.14" d="M211 385h3"/>
+        </g>
+        <g fill="var(--ripple)" opacity=".82">
+          <use href="#twinkle" transform="translate(510 360) scale(.71)"/>
+          <use href="#twinkle" x="759" y="375"/>
+          <use href="#twinkle" x="619" y="328"/>
+          <use href="#twinkle" transform="translate(312 417) scale(.72)"/>
+          <use href="#twinkle" x="362" y="373"/>
+          <use href="#twinkle" transform="translate(435 396) scale(.64)"/>
+          <use href="#twinkle" transform="translate(732 422) scale(.75)"/>
+          <use href="#twinkle" x="259" y="388"/>
+        </g>
+        <!-- A family of ducks, well downstream of the bearings. -->
+        <g transform="translate(620 416)" stroke-linejoin="round">
+          <path fill="var(--water-shadow)" d="M-73-1l50-2 31 1 45 2-53 4 29 3-57 2-10-4-34 1Z" opacity=".58"/>
+          <path fill="#fff2c0" d="m-29-20 14 4q17-5 27 0l4-10 14 1-1 12q1 14-20 14h-11q-20 0-27-21Z"/>
+          <path fill="#cc9161" d="M-24-16q23 8 38 0-3 10-12 12-16 1-26-12Z"/>
+          <path fill="#1c6661" d="M11-20Q7-40 22-40q15 1 10 17-9 9-21 3Z"/>
+          <path fill="#3fac83" d="M11-31q6-15 20-4-10-3-15 4Z"/>
+          <path fill="#ffb13f" d="M30-28q2 3 12 4-1 5-13 3Z"/>
+          <circle cx="25" cy="-30" r="2.3" fill="#152433"/><circle cx="25.5" cy="-30.5" r=".95" fill="#fff"/>
+          <path stroke="var(--ripple)" stroke-linecap="round" stroke-width="2.5" d="M-57-1h31M9 1h28m-77 6h13"/>
+          <g id="duckling" transform="translate(-75 10)">
+            <ellipse rx="20" ry="2" fill="var(--water-shadow)"/>
+            <path fill="#ffcc4c" d="M-17-16l15 5Q-4-23 6-23q10-1 10 9 1 15-15 15-15-1-18-17Z"/>
+            <path fill="#ffe786" d="M-2-17q7-9 16-3-9 1-11 5ZM-11-9h12q2 4-5 5Z"/>
+            <circle cx="10" cy="-15" r="1.7" fill="#102836"/>
+            <path fill="#f88437" d="m14-14 8 3-8 2Z"/>
+            <path stroke="var(--ripple)" stroke-width="2" d="M-24 0h11M3 1h11"/>
+          </g>
+          <use href="#duckling" transform="translate(-69 -2) scale(.83)"/>
+        </g>
+        <g fill="#fff5a6" class="night">
+          <use href="#twinkle" x="205" y="355"/><use href="#twinkle" x="822" y="427"/>
+          <use href="#twinkle" x="373" y="179"/>
+        </g>
+      </svg>
+
+      <svg id="abutments" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <g id="weeds">
+            <path fill="var(--fern)" d="M-3 0Q-22 1-31-24q19 0 25 14-18-30-10-47Q0-44 2-13 4-43 28-46q-5 22-23 39 13-12 32-11Q26 3 4 0Z"/>
+            <path fill="var(--fern-tip)" d="M-21-18Q-3-6-3-1l-5-4ZM-12-45q10 15 9 37Zm18 25 13-16L4-12Z"/>
+          </g>
+          <g id="daisy" fill="#fff3c4">
+            <path fill="none" stroke="var(--fern)" stroke-width="2" d="M0 0q-6-7 1-20"/>
+            <circle cy="-24" r="3.3"/><circle cx="4" cy="-20" r="3.3"/>
+            <circle cy="-16" r="3.3"/><circle cx="-4" cy="-20" r="3.3"/>
+            <circle cy="-20" r="3.1" fill="#ffad28"/>
+          </g>
+          <g id="ledge">
+            <path fill="var(--rock-dark)" d="M-30 249h110L75 360l14 27 52 13 19 37-24 82L0 574Z"/>
+            <path fill="var(--rock)" d="M0 264l89-6-9 52-34 8-10 28 9 34 43 9 15 33L0 450Z"/>
+            <path fill="var(--rock-lit)" d="m0 278 77 10 1 20-39-10 4 20-13 14 3-27L0 301Z"/>
+            <path fill="var(--topsoil)" d="M-13 249q53 14 94 5l4 27-16-1-14 13-37-18-22-3Z"/>
+            <path fill="var(--trail)" d="M0 229q43 12 99 21v14H0Z"/>
+            <path fill="var(--sod)" d="M0 213l15 24q47-4 77 11-67-5-92 2Zm0 42q7-12 22 1 26-4 55 10l-25 2 7 8-13-6-8 8-10-7-8 12-18-9Z"/>
+            <path fill="var(--sod-light)" d="M0 256q35-8 72 9L0 262ZM36 240l51 7-14 2Z"/>
+            <path fill="var(--shrub)" d="M-12 252q-5-46 13-49 11 1 15 15 13-12 23 2 6 2 7 11l14-4-8 12Z"/>
+            <path fill="var(--fern)" d="M-2 198q8 13 13 32l7-14 4 15 13-1 2 7-37 6Z"/>
+            <path fill="var(--stone)" d="M75 244h25v16l-4 5 2 33H72Z"/>
+            <path fill="var(--headwall-face)" d="M80 247h18v19l-18 5Zm-6 25h19v21H74Z"/>
+            <path fill="var(--cutstone)" d="M46 379l16-74 58-2 6 85Z"/>
+            <path fill="var(--headwall-face)" d="M71 310h52l5 18-5 3 7 27-5 2 10 33H59l8-30-3-4Z"/>
+            <path fill="var(--headwall)" d="M74 318h45l2 9-50 1Zm-4 13h52l4 25H66Zm-3 30h57l2 10H65Z"/>
+            <path fill="var(--joint)" d="M69 326h58v4H68Zm-4 29h62l2 5H65Zm26-27h4l-1 29h-5Z"/>
+            <path fill="var(--stone)" d="M61 297h78v15l-15 4H66Z"/>
+            <path fill="var(--headwall-face)" d="M62 303h76v9l-15 4H66Z"/>
+            <path stroke="var(--joint)" stroke-width="2.5" d="M91 307h20m5 0h4M73 317h44M72 348h7"/>
+            <path fill="var(--bolt)" d="M76 291h58v6H76Z"/>
+            <path fill="var(--rock)" d="M-5 459V335l46 6 27 28 48-6 27 20 38 10 39 63 32 23H-5Z"/>
+            <path fill="var(--rock-dark)" d="m28 375 36 3 15 18-1-25 58 14 34 28 10-8 42 53 18 8-52 26H0Z"/>
+            <path fill="var(--rock-lit)" d="m-4 338 52 4 20 24-36-11Zm72 31 51-6 19 19-39-7-20 16Zm69 12 40 10 4 14-11 7Z"/>
+            <path fill="var(--shrub)" d="M0 306q25 6 33 26l6-11 10 17 13-4 1 20 26 14-51-10L0 361Z"/>
+            <path fill="var(--fern)" d="M-2 413q44-34 88 23 48-18 74 15l62 7 9 35-104-5-48 34H0Z"/>
+            <use href="#weeds" transform="translate(25 360) scale(1.23)"/>
+            <use href="#weeds" transform="translate(79 381) scale(.77)"/>
+            <use href="#weeds" transform="translate(137 391) scale(-.54 .54)"/>
+            <use href="#weeds" transform="translate(30 455) scale(1.52)"/>
+            <use href="#weeds" transform="translate(140 463) scale(.93)"/>
+            <use href="#weeds" transform="translate(180 469) scale(-.7 .7)"/>
+            <use href="#daisy" transform="translate(39 245) scale(.81)"/>
+            <use href="#daisy" transform="translate(17 241) scale(1.08)"/>
+            <use href="#daisy" transform="translate(45 356) scale(.93)"/>
+            <use href="#daisy" transform="translate(107 437) scale(.84)"/>
+            <use href="#daisy" transform="translate(85 436) scale(1.42)"/>
+            <path fill="var(--rock-dark)" d="M-5 425l59 29 30 16 55-11 30 15 49-8 106 103H-5Z"/>
+            <path stroke="var(--still)" opacity=".64" fill="none" stroke-width="3" d="M190 417h31m-23 12h51m-38 24h16"/>
+          </g>
+        </defs>
+        <use href="#fir" transform="translate(13 255) scale(1.7)"/>
+        <use href="#fir" transform="translate(65 236) scale(.9)"/>
+        <use href="#fir" transform="translate(977 235) scale(-1.45 1.45)"/>
+        <use href="#ledge"/><use href="#ledge" transform="translate(1000 0) scale(-1 1)"/>
+        <!-- Left pin and a right rolling bearing; simply supported, no suspended cables. -->
+        <g fill="#54727c" stroke="var(--outline)" stroke-width="3.4" stroke-linejoin="round">
+          <path d="M86 291l20-18 19 18Z"/>
+          <circle cx="106" cy="277" r="7.5" fill="#b1c6ca"/>
+          <path d="M871 275h46v4h-46Z"/>
+          <circle cx="882" cy="285" r="6.3" fill="#c2d6db"/>
+          <circle cx="906" cy="285" r="6.3" fill="#c2d6db"/>
+        </g>
+      </svg>
+
+      <svg id="structure" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="helmet" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="#fff294"/><stop offset=".42" stop-color="#ffd73b"/>
+            <stop offset="1" stop-color="#ff9d19"/>
+          </linearGradient>
+          <linearGradient id="toyBody" x1="0" y1="0" x2="1" y2=".4">
+            <stop stop-color="#f0fff4"/><stop offset=".52" stop-color="#f9f8d7"/>
+            <stop offset="1" stop-color="#b5c7c8"/>
+          </linearGradient>
+          <linearGradient id="visor" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="#324f67"/><stop offset="1" stop-color="#0f2433"/>
+          </linearGradient>
+          <linearGradient id="turquoise">
+            <stop stop-color="#26bcb9"/><stop offset=".36" stop-color="#56f8dc"/>
+            <stop offset="1" stop-color="#018697"/>
+          </linearGradient>
+          <path id="track" d="M106 264H894"/>
+          <path id="posts"/>
+          <path id="braces"/>
+          <g id="bearingLamp">
+            <path fill="#a54326" stroke="var(--outline)" stroke-width="3.5" d="M-7 1v-51H7V1Z"/>
+            <path stroke="#ffb747" stroke-width="6" d="M-2-48V-3"/>
+            <path fill="#ffe681" stroke="var(--outline)" stroke-width="3.4" d="M-8-47v-16H8v16Z"/>
+            <path class="lamp" fill="#fff8c8" d="M-5-61h7v11h-7Z"/>
+            <path fill="var(--outline)" d="M-13-62v-3l11-8h4l11 8v3Z"/>
+            <path fill="#f58843" d="M-9-66l8-5h2l6 5Z"/>
+            <circle class="night" cy="-55" r="27" fill="url(#glory)"/>
+          </g>
+          <g id="shock" stroke-linejoin="round" stroke="#16394b">
+            <path d="M-25 0h50l-7 9h-36Z" fill="#446678" stroke-width="3"/>
+            <rect x="-7" y="7" width="14" height="28" rx="3" fill="#e1f4e7" stroke-width="3"/>
+            <rect x="-15" y="16" width="30" height="25" rx="5" fill="url(#turquoise)" stroke-width="3.5"/>
+            <path d="m-8 25 8 6 8-6" fill="none" stroke-width="4" stroke-linecap="round"/>
+            <path d="M-11 41h22" stroke-width="5"/>
+          </g>
+        </defs>
+        <g id="baseline" visibility="hidden">
+          <path d="M106 264H894" fill="none" stroke="#043446" stroke-width="4" stroke-opacity=".5"/>
+          <path d="M106 264H894" fill="none" stroke="#fffff6" stroke-width="2.8" stroke-dasharray="10 9"/>
+        </g>
+        <g id="absorbers" visibility="hidden">
+          <use id="shock0" href="#shock"/><use id="shock1" href="#shock"/><use id="shock2" href="#shock"/>
+        </g>
+        <g id="tmdArt" visibility="hidden" stroke="#192f43" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M-40-3h80v9h-80Z" fill="#a1b2b0" stroke-width="3.6"/>
+          <path id="coilShade" fill="none" stroke-width="6"/>
+          <path id="coil" fill="none" stroke="#ffd655" stroke-width="2.7"/>
+          <path stroke-width="8" d="M17 8V48"/>
+          <path stroke="#b3dae5" stroke-width="4" d="M17 8V48"/>
+          <g id="movingMass">
+            <rect x="8" y="-20" width="18" height="25" rx="3" stroke-width="3.4" fill="url(#turquoise)"/>
+            <rect x="-42" y="0" width="84" height="31" rx="6" stroke-width="4.5" fill="url(#turquoise)"/>
+            <path d="M-33 7h66" stroke="#b5fff3" stroke-width="3"/>
+            <path d="M-29 21h58" stroke-width="6" stroke-dasharray="7 6" stroke-linecap="butt"/>
+          </g>
+        </g>
+        <g id="deck" fill="none" stroke-linejoin="round">
+          <use href="#track" y="-16" stroke="var(--outline)" stroke-width="12"/>
+          <use href="#track" y="-16" stroke="var(--wood)" stroke-width="7"/>
+          <use href="#track" y="-15" stroke="#aa462c" stroke-dasharray="2 15" stroke-width="7"/>
+          <use href="#track" y="-35" stroke="var(--outline)" stroke-width="3.5"/>
+          <use href="#track" y="-34" stroke="var(--rail)" stroke-width="1.7"/>
+          <use href="#posts" stroke="var(--outline)" stroke-width="6.5"/>
+          <use href="#posts" x="-.75" stroke="var(--rail-post)" stroke-width="3.4"/>
+          <use href="#posts" x="-1.5" stroke="var(--rail)" stroke-width="1.6"/>
+          <use href="#track" y="-51" stroke="var(--outline)" stroke-width="8.3"/>
+          <use href="#track" y="-51" stroke="var(--rail)" stroke-width="4.7"/>
+          <use href="#track" y="-52.5" stroke="var(--rail-cap)" stroke-width="1.8"/>
+          <use href="#track" stroke="var(--outline)" stroke-width="28"/>
+          <use href="#track" stroke="var(--girder-cut)" stroke-width="22"/>
+          <use href="#track" y="-2" stroke="var(--beam)" stroke-width="18"/>
+          <use href="#braces" stroke="var(--girder-cut)" stroke-width="4.5"/>
+          <use href="#braces" y="-1.7" stroke="var(--wood)" stroke-width="2.3"/>
+          <use href="#track" y="-10.5" stroke="var(--rail)" stroke-width="4.2"/>
+          <use href="#track" y="-12" stroke="var(--rail-cap)" stroke-width="1.6"/>
+          <use href="#track" y="8" stroke="var(--beam)" stroke-width="3.6"/>
+          <use href="#track" y="6.5" stroke="var(--rail)" stroke-width="1.5"/>
+          <path id="plates" stroke="var(--girder-cut)" stroke-width="7"/>
+          <path id="rivets" stroke="#ffeaa6" stroke-width="3.2" stroke-linecap="round"/>
+          <use href="#bearingLamp" x="106" y="264"/><use href="#bearingLamp" x="894" y="264"/>
+        </g>
+        <g id="shakerToy" stroke="#142e41" stroke-linejoin="round" stroke-linecap="round">
+          <g id="shoe">
+          <ellipse cx="1" cy="-1" rx="44" ry="3" fill="#6d2925" stroke="none" opacity=".74"/>
+          <path fill="#526b7a" stroke-width="4" d="M-31-12h62l6 6v6h-74v-7Z"/>
+          <path stroke="#ffe8a3" stroke-width="3.5" d="M-28-6h4m50 0h4"/>
+          </g>
+          <path stroke-width="6" fill="none" d="M-15-12h-4l32-7-28-6 30-7-28-5"/>
+          <path stroke="#d8f6f0" stroke-width="2.4" fill="none" d="m-17-12 30-7-28-6 30-7-28-5"/>
+          <g id="bobble">
+            <path fill="#385c75" stroke-width="3" d="M-21-47h42v18l-7 6h-28l-7-6Z"/>
+            <path fill="url(#helmet)" stroke-width="3.5" d="M-28-47h56v11l-11 8h-34l-11-8Z"/>
+            <path fill="#2d4151" stroke="none" d="M-15-36h30v4h-30Z"/>
+            <rect x="-42" y="-73" width="84" height="25" rx="8" fill="url(#turquoise)" stroke-width="4"/>
+            <rect x="-34" y="-85" width="68" height="45" rx="16" fill="url(#toyBody)" stroke-width="4.2"/>
+            <rect x="-25" y="-74" width="53" height="27" rx="11" fill="url(#visor)" stroke-width="2.4"/>
+            <path d="m-18-66 4-4h18" fill="none" stroke="#7198aa" stroke-width="2.5"/>
+            <g stroke="#87ffec" stroke-width="5.5">
+              <path d="M-10-62v4m24-4v4"/>
+              <path d="M-2-56q4 4 8 0" fill="none" stroke-width="2.7"/>
+            </g>
+            <path fill="url(#helmet)" stroke-width="4" d="M-34-80q2-26 33-26t33 26l7 2v5h-78v-5Z"/>
+            <path fill="#ffc331" stroke-width="3.3" d="M-6-89v-15q0-5 5-5h4q5 0 5 5v15"/>
+            <path fill="none" stroke="#fff9c0" stroke-width="4.7" d="M-25-87q2-7 12-11m11-6v12"/>
+            <path d="M-30-79h59" stroke="#f18b17" stroke-width="3.5"/>
+            <path d="M-34-76h46" stroke="#ffe460" stroke-width="2.2"/>
+          </g>
+          <g id="pushSign" transform="translate(66 -61)">
+            <path id="forceArrow" d="M-7-24H7V4h12L0 25-19 4h12Z" fill="#ff6126" stroke="#fffced" stroke-width="5.5"/>
+          </g>
+        </g>
+      </svg>
+
+      <div class="river-shade"></div>
+      <div class="scene-bar">
+        <div class="bridge-state" id="statusTag">
+          <span class="light"></span><span id="status" role="status">Ready</span>
+        </div>
+        <div class="transport">
+          <button id="skip" title="Skip to steady motion" aria-label="Skip to steady motion" hidden><svg class="icon" aria-hidden="true"><use href="#i-skip"/></svg></button>
+          <button id="pause" title="Pause animation (P)" aria-label="Pause animation" aria-keyshortcuts="P" disabled>
+            <svg class="icon" aria-hidden="true"><use id="pauseIcon" href="#i-pause"/></svg>
+          </button>
+          <button id="reset" title="Reset this experiment (R)" aria-label="Reset this experiment" aria-keyshortcuts="R"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div class="telemetry">
+        <div class="reading"><span id="measureLabel">Peak motion</span><strong><span id="motion">0.000</span><small> mm</small></strong></div>
+        <div class="reading"><span id="rhythmLabel">Rhythm</span><strong><span id="rhythmReading">3.65</span><small id="rhythmUnit"> Hz</small></strong></div>
+        <div class="scales">
+          <span title="Exaggeration of vertical deck displacement relative to the span" id="mag">Deck ×1,350</span>
+          <span id="strokeMag" title="Relative travel of the attached mass" hidden></span>
+          <span id="speed">¼ speed</span>
+        </div>
+      </div>
+      <p id="sceneText" class="sr-only">A little shaker stands a quarter of the way across a bridge over a river. The bearings at both ends stay still.</p>
+    </section>
+
+    <section class="panel controls" id="controls" aria-labelledby="controlHeading">
+      <div class="intro">
+        <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use id="headingIcon" href="#i-sliders"/></svg><span id="controlTitle">Shaker controls</span></h2>
+        <p id="prompt">Can a small push move a 23-tonne bridge? Start the shaker, then change its rhythm.</p>
+      </div>
+      <div id="rhythmBlock">
+        <div class="field-line">
+          <label for="rhythm">Rhythm</label>
+          <output for="rhythm"><span id="freqValue">3.65</span> <small>Hz</small></output>
+        </div>
+        <div class="slider">
+          <input id="rhythm" type="range" min="0" max="36" step="0.01" value="3.65" aria-describedby="rhythmTip">
+          <div class="ticks" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span><span>30</span><span>36</span></div>
+          <span id="rhythmTip" class="sr-only">Hertz means cycles per second. Arrow keys move in steps of 0.01 Hz. Mode buttons select the three natural rhythms.</span>
+        </div>
+      </div>
+      <div class="extras-row" id="extraControls">
+        <span class="force-tag" title="Peak of the alternating vertical force"><svg class="icon" aria-hidden="true"><use href="#i-oscillate"/></svg> <span>Force <b>280 N</b></span></span>
+        <button id="dampers" role="switch" aria-checked="false" title="Switch extra damping on or off">
+          <span>Extra dampers</span><span class="toggle" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="tuning" id="tuning" hidden>
+        <div class="gain">
+          <div class="field-line"><label for="mass">Damper mass</label><output for="mass" id="massValue">40 kg</output></div>
+          <input id="mass" type="range" min="10" max="230" value="40" step="10">
+        </div>
+        <div class="gain">
+          <div class="field-line"><label for="tune">Tuning frequency</label><output for="tune" id="tuneValue">2.00 Hz</output></div>
+          <input id="tune" type="range" min="0.5" max="7.5" value="2" step="0.05">
+        </div>
+        <div class="gain">
+          <div class="field-line"><label for="loss">Damping ratio</label><output for="loss" id="lossValue">5%</output></div>
+          <input id="loss" type="range" min="2" max="25" value="5" step="1">
+        </div>
+      </div>
+      <button class="cta" id="action" aria-keyshortcuts="Space">
+        <span class="action-label"><svg class="icon" aria-hidden="true"><use id="actionIcon" href="#i-oscillate"/></svg><span id="actionText">Shake bridge</span></span><kbd>Space</kbd>
+      </button>
+    </section>
+
+    <section class="panel plot" aria-labelledby="plotHeading">
+      <div class="panel-title">
+        <h2 id="plotHeading"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg> Peak motion by rhythm</h2>
+        <div class="legend" aria-hidden="true">
+          <span class="log-key">Log scale</span>
+          <span id="bareKey" hidden><i class="bare-key"></i>Bare</span>
+          <span id="limitKey" hidden><i class="limit-key"></i>Limit</span>
+          <span id="cursorKey"><i class="cursor-key"></i>Selected</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chartBox">
+        <canvas id="responsePlot" title="Tap or drag to set the rhythm. Each step up the graph means ten times the motion." role="slider" tabindex="0" aria-label="Steady peak in millimetres versus rhythm in hertz, logarithmic vertical scale" aria-valuemin="0" aria-valuemax="36" aria-valuenow="3.65" aria-describedby="chartSummary"></canvas>
+      </div>
+      <p class="sr-only" id="chartSummary"></p>
+    </section>
+
+    <section class="panel insights" aria-label="Bridge modes and challenge feedback">
+      <div class="mode-panel" id="shapePanel">
+        <div class="panel-title">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-shape"/></svg> Bridge modes</h2>
+          <span class="note" id="shapeTip">Tap to try</span>
+        </div>
+        <div class="shapes" id="choices" role="group" aria-label="Play a natural rhythm">
+          <button id="mode1" data-shape="1" aria-pressed="false"><b>Mode 1</b><svg viewBox="0 0 88 40" aria-hidden="true"></svg><span>3.65 Hz</span></button>
+          <button id="mode2" data-shape="2" aria-pressed="false"><b>Mode 2</b><svg viewBox="0 0 88 40" aria-hidden="true"></svg><span>14.60 Hz</span></button>
+          <button id="mode3" data-shape="3" aria-pressed="false"><b>Mode 3</b><svg viewBox="0 0 88 40" aria-hidden="true"></svg><span>32.85 Hz</span></button>
+        </div>
+        <p id="shapeHint">Each shape has its own rhythm. Try all three.</p>
+      </div>
+      <div class="mode-panel" id="scorePanel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> All rhythms</h2><span class="verdict" id="verdict">Not tested</span></div>
+        <div class="score-metrics">
+          <div class="limit-line">Largest peak <b id="worstPeak">—</b></div>
+          <div class="limit-line">Limit <b id="targetValue">0.40 mm</b></div>
+          <div class="limit-line">Worst rhythm <b id="worstRhythm">—</b></div>
+        </div>
+        <p id="feedback" role="status">Your test covers the whole deck, including the gaps between plotted rhythms.</p>
+        <button id="watchWorst" class="text-link" hidden><svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg> Show worst rhythm</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel extra explain" id="ideas" aria-labelledby="ideasHeading" hidden>
+    <div class="panel-title">
+      <h2 id="ideasHeading"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Why does it dance?</h2>
+      <button class="text-link" data-notes="model">See the model <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></button>
+    </div>
+    <div class="columns">
+      <article>
+        <h3><span>1</span> Match the beat</h3>
+        <p>Think of a swing. A little push at the right time adds energy on each trip. When the rhythm is close to a natural frequency, the motion grows. That’s <b>resonance</b>.</p>
+        <p id="beatNote" class="tip"></p>
+      </article>
+      <article>
+        <h3><span>2</span> Find the still spots</h3>
+        <p>A <b>mode</b> is one way the deck can bend. The dots in the small drawings are <b>nodes</b>: still points in that shape. The real motion mixes all three shapes.</p>
+        <p class="tip">Try Mode 2. Do both halves go up together?</p>
+      </article>
+      <article>
+        <h3><span>3</span> Take energy out</h3>
+        <p>Stop the shaker. The bridge keeps moving, but it loses energy every cycle. Turn on the extra dampers and watch it settle faster. The lost energy becomes heat.</p>
+        <p id="decayNote" class="tip"></p>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel extra" id="maths" aria-labelledby="equationsHeading" hidden>
+    <div class="panel-title">
+      <h2 id="equationsHeading"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Inside the calculation</h2>
+      <button class="text-link" data-notes="equations">Full equations <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></button>
+    </div>
+    <p class="math-intro">Steady response to a 280 N harmonic force, even while the shaker is off. The three modal motions add with their phases, not just their sizes.</p>
+    <div class="columns">
+      <article>
+        <h3>Simply supported beam</h3>
+        <div class="equation"><math aria-label="Natural frequency equals n squared pi over twice length squared times the square root of flexural rigidity over line mass">
+          <msub><mi>f</mi><mi>n</mi></msub><mo>=</mo>
+          <mfrac><mrow><msup><mi>n</mi><mn>2</mn></msup><mi>π</mi></mrow><mrow><mn>2</mn><msup><mi>L</mi><mn>2</mn></msup></mrow></mfrac>
+          <msqrt><mfrac><mrow><mi>E</mi><mi>I</mi></mrow><mi>μ</mi></mfrac></msqrt>
+        </math></div>
+        <p>Length <i>L</i> = 30 m, mass per length <i>μ</i> = 772.79 kg/m, flexural rigidity <i>EI</i> ≈ 3.380 GN·m². The frequencies are in the ratio 1 : 4 : 9.</p>
+      </article>
+      <article>
+        <h3>Mode shapes</h3>
+        <div class="equation"><math aria-label="Mode n equals the sine of n pi x over L">
+          <msub><mi>φ</mi><mi>n</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mi>sin</mi><mo>(</mo>
+          <mfrac><mrow><mi>n</mi><mi>π</mi><mi>x</mi></mrow><mi>L</mi></mfrac><mo>)</mo>
+        </math></div>
+        <p>Different sines are orthogonal under the mass integral. Each has modal mass <i>M</i> = <i>μL</i>/2. The force acts at <i>x</i> = <i>L</i>/4, away from the nodes of all three.</p>
+      </article>
+      <article>
+        <h3>Single-mode gain</h3>
+        <div class="equation"><math aria-label="Gain equals one over the square root of the sum of one minus r squared, squared, and two zeta r, squared">
+          <mi>G</mi><mo>=</mo><mfrac><mn>1</mn><msqrt>
+          <msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><msup><mi>r</mi><mn>2</mn></msup><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo>
+          <msup><mrow><mo>(</mo><mn>2</mn><mi>ζ</mi><mi>r</mi><mo>)</mo></mrow><mn>2</mn></msup>
+          </msqrt></mfrac></math></div>
+        <p>For <i>r</i> = <i>f</i>/<i>f</i><sub>n</sub>, gain compares modal amplitude to its static value. At <i>r</i> = 1 it is 1/(2<i>ζ</i>). The exact maximum is slightly below that frequency.</p>
+      </article>
+    </div>
+    <div class="source-table">
+      <table class="live-table">
+        <caption id="liveCaption"></caption>
+        <thead><tr><th>Mode</th><th>Natural Hz</th><th>Ratio <i>r</i></th><th>Gain</th><th>Size (mm)</th><th>Lag</th></tr></thead>
+        <tbody id="modalRows"></tbody>
+      </table>
+    </div>
+    <p id="mathResult" class="tip"></p>
+  </section>
+
+  <section class="panel extra" id="engineering" aria-labelledby="challengeHeading" hidden>
+    <div class="panel-title">
+      <h2 id="challengeHeading"><svg class="icon" aria-hidden="true"><use href="#i-damper"/></svg> One tuned mass damper</h2>
+      <button class="text-link" data-notes="equations">How the test works <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></button>
+    </div>
+    <div class="columns">
+      <article><h3>What can you change?</h3>
+        <p>Hang one mass under the middle of the deck. Choose its mass, the frequency it would bounce at on its own spring, and the damping ratio of its dashpot. The three extra dampers from Play aren’t available here.</p>
+      </article>
+      <article><h3>What does it do?</h3>
+        <p>The moving mass pulls back on the bridge. The dashpot turns some of their relative motion into heat. A single peak can split into two. Tap the graph to inspect any rhythm.</p>
+      </article>
+      <article><h3>What counts?</h3>
+        <p>The strongest settled motion anywhere on the deck must be below the line, not just the motion at the shaker. Each test uses the same force. The limit is a game rule, not a safety standard.</p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<dialog id="notebook" aria-labelledby="notesTitle">
+  <div class="dialog-head">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" aria-label="Close model and tests" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Notebook pages">
+    <button data-sheet="model" aria-pressed="true">Model</button>
+    <button data-sheet="equations" aria-pressed="false">Equations</button>
+    <button data-sheet="tests" aria-pressed="false">Tests</button>
+    <button data-sheet="sources" aria-pressed="false">Sources</button>
+  </nav>
+  <div class="sheet-body" tabindex="0" id="notesBody">
+    <section id="sheet-model">
+      <h3>How to play</h3>
+      <p>Switch on the shaker, then try a different rhythm. One hertz (Hz) means one cycle per second. The shaker alternates between pushing down and pulling up. Its peak force stays the same. At 0 Hz it holds a constant downward force.</p>
+      <p>Tap a mode to set its rhythm exactly. The small drawings show pure, normalized modes. The large deck shows their <b>sum</b>. The broken line marks the unmoving deck. Compare millimetres, not pixels: the higher modes need more zoom.</p>
+      <ul>
+        <li><b>Play and Mathematics</b> show the motion after many cycles. Peak motion is the greatest distance from rest at any point over one settled cycle, not the up-to-down range. Stopping ends that trial.</li>
+        <li><b>Understand</b> starts a fresh time history at each new rhythm. Motion now is the largest absolute displacement at this instant. The clock is simulated time. Stop the shaker to see free decay. Skip advances to steady motion.</li>
+        <li><b>Challenge</b> adds one physical mass to the bare beam. Adjust its properties and test the settled response at every rhythm. The scene then plays the largest peak found. You can still tap the graph to inspect other rhythms.</li>
+      </ul>
+      <p>The graph always predicts <b>settled peak displacement</b>, even when the shaker is off. Its vertical scale is logarithmic: one grid step is a factor of ten. Drag or tap to select a rhythm. The muted dashed trace is the bare bridge when extra damping or the mass is installed.</p>
+      <p><b>Keys:</b> Space operates the main button, P pauses or resumes and R resets this experiment. Focus a slider or graph and use the arrow keys to make small changes. Esc closes this notebook.</p>
+
+      <h3>Assumptions and boundaries</h3>
+      <ul>
+        <li>Uniform, straight, slender beam with a pin and a roller. Both ends have zero deflection and zero bending moment. The supports are rigid; their rotations are free. Linear elastic, small vertical deflections about the dead-load equilibrium. Constant mass per length and bending rigidity.</li>
+        <li>Only the first three vertical bending modes are retained. No shear deformation, rotary inertia of the section, axial motion, torsion, lateral motion, material nonlinearity, wind, aeroelastic effects, soil flexibility, moving crowds, pedestrian feedback, fatigue or failure model.</li>
+        <li>The little machine is an ideal external force at a fixed quarter-span point. Its drawing does not add inertia. Its amplitude is comparable to a walking force harmonic, but a person does not walk at all these frequencies. No person’s static weight is applied.</li>
+        <li>Linear viscous loss in each bare mode. The three extra-damper icons stand for an ideal increase of <em>all</em> modal damping ratios, without a mass or stiffness change. They are not three calculated mounting positions. Challenge instead keeps the original loss and couples a single spring, dashpot and translating mass at midspan. No travel stops, friction or spring mass; static sag is excluded.</li>
+        <li>Changing rhythm in Understand resets displacement and velocity. Switching damping or stopping there preserves both. The animation uses exact damped solutions evaluated at the displayed time, not a frame-by-frame integration. A tiny residual below the display precision is treated as rest.</li>
+        <li>Zoom is constant within each of three bands, not fitted to the measured response. The displayed number multiplies vertical displacement relative to the drawn span, with a wide-screen fit correction. Spring travel relative to the deck has its own displayed factor. Speed denotes simulation time per display time. Railing thickness, shaker, arrows, shock icons and scenery are illustrative.</li>
+      </ul>
+      <p class="quiet">A teaching model, not a safety assessment. The challenge limit is a game rule. Real serviceability checks also consider accelerations, loading patterns, unmodelled modes, actual supports and uncertainty.</p>
+    </section>
+
+    <section id="sheet-equations" hidden>
+      <h3>1 · Project the uniform beam</h3>
+      <p>Let <i>x</i> be distance from the left support, <i>y</i> the downward displacement, <i>μ</i> line mass and <i>EI</i> flexural rigidity. With no damping or load, the bending equation and simple supports are</p>
+      <div class="formula-list">
+        <div>μ y<sub>tt</sub> + EI y<sub>xxxx</sub> = 0</div>
+        <div>y = y<sub>xx</sub> = 0 &nbsp; at x = 0, L</div>
+      </div>
+      <p>The unit-antinode sines satisfy both conditions. Use <i>n</i> = 1, 2, 3. Each coordinate <i>q</i><sub>n</sub> has units of metres.</p>
+      <div class="formula-list">
+        <div>φ<sub>n</sub>(x) = sin(nπx/L), &nbsp; y(x,t) = ∑ φ<sub>n</sub>(x) q<sub>n</sub>(t)</div>
+        <div>∫<sub>0</sub><sup>L</sup> μ φ<sub>i</sub> φ<sub>j</sub> dx = M δ<sub>ij</sub>, &nbsp; M = μL/2</div>
+        <div>K<sub>n</sub> = EI (L/2)(nπ/L)<sup>4</sup></div>
+        <div>ω<sub>n</sub> = √(K<sub>n</sub>/M), &nbsp; f<sub>n</sub> = ω<sub>n</sub>/(2π)</div>
+      </div>
+      <p>The integral vanishes for unequal modes. The stiffness integral uses their second derivatives and is diagonal too. Frequencies here are undamped natural frequencies of the <b>bare</b> beam.</p>
+
+      <h3>2 · Force and response</h3>
+      <p>Use a fixed force point <i>x</i><sub>p</sub> = <i>L</i>/4, an attachment point <i>x</i><sub>a</sub> = <i>L</i>/2, and circular drive frequency Ω = 2π<i>f</i>. Write <i>p</i><sub>n</sub> = φ<sub>n</sub>(<i>x</i><sub>p</sub>), <i>a</i><sub>n</sub> = φ<sub>n</sub>(<i>x</i><sub>a</sub>). The attachment force <i>R</i> is zero without a tuned mass.</p>
+      <div class="formula-list">
+        <div>M q̈<sub>n</sub> + 2ζMω<sub>n</sub> q̇<sub>n</sub> + K<sub>n</sub> q<sub>n</sub> = p<sub>n</sub> F cos(Ωt) + a<sub>n</sub> R</div>
+        <div>D<sub>n</sub> = K<sub>n</sub> − MΩ² + i 2ζMω<sub>n</sub>Ω</div>
+        <div>Q<sub>n</sub> = (p<sub>n</sub> F + a<sub>n</sub> R̂)/D<sub>n</sub></div>
+        <div>A(f) = max<sub>0 ≤ x ≤ L</sub> |∑ φ<sub>n</sub>(x) Q<sub>n</sub>|</div>
+      </div>
+      <p>Hats and capitals denote complex amplitudes for the convention Re{Q e<sup>iΩt</sup>}. For one undisturbed mode the static amplitude is |<i>p</i><sub>n</sub><i>F</i>|/<i>K</i><sub>n</sub>. At Ω = ω<sub>n</sub> the real terms in <i>D</i><sub>n</sub> cancel, giving a gain of 1/(2ζ). The frequency of the exact displacement maximum for that mode is ω<sub>n</sub>√(1 − 2ζ²) in rad/s.</p>
+      <p>Understand adds the free solution to the harmonic one. With α = ζω<sub>n</sub>, β = ω<sub>n</sub>√(1 − ζ²), it is e<sup>−αt</sup>[C cos(βt) + S sin(βt)]. The two coefficients match displacement and velocity at the switch. When the force is removed only this free part remains.</p>
+
+      <h3>3 · Couple a single tuned mass</h3>
+      <p>The attachment has absolute vertical displacement <i>u</i>, mass <i>m</i>, undamped frequency <i>f</i><sub>d</sub> and viscous damping ratio ζ<sub>d</sub>. Its spring and dashpot experience relative motion. Both act on the <em>sum</em> of the beam modes.</p>
+      <div class="formula-list">
+        <div>ω<sub>d</sub> = 2πf<sub>d</sub>, &nbsp; k = mω<sub>d</sub>², &nbsp; c = 2ζ<sub>d</sub>mω<sub>d</sub></div>
+        <div>y<sub>a</sub> = ∑ a<sub>n</sub> q<sub>n</sub></div>
+        <div>R = k(u − y<sub>a</sub>) + c(u̇ − ẏ<sub>a</sub>), &nbsp; m ü = −R</div>
+        <div>R̂ = mΩ² U = (k + iΩc)(U − ∑ a<sub>n</sub>Q<sub>n</sub>)</div>
+      </div>
+      <p>These four equations are solved together by elimination. A value of zero in a mode at the mount means the mass cannot directly act on that mode. Changing mass while keeping tuning and loss fixed also changes the implied spring and dashpot.</p>
+
+      <h3>4 · How the challenge checks the gaps</h3>
+      <p>The plotted curve samples 1,441 frequencies from 0 to 36 Hz. Local spatial maxima are refined from 24 subintervals of the span, then frequency peaks are refined. The reported peak and its location are numerical estimates. A single violating point is enough to fail. A pass additionally requires the following continuous upper bounds, not just the plotted samples.</p>
+      <ol>
+        <li>Use mass-normalized coordinates <i>z</i> = (Q₁, Q₂, Q₃, √(m/M) U), frequency <i>r</i> = <i>f</i>/<i>f</i>₁, and normalized dynamic stiffness <i>D</i>(<i>r</i>) = <i>K</i> − <i>r</i>²<i>I</i> + i<i>rC</i>. Forces are divided by Mω₁².</li>
+        <li>For a frequency interval of half-width <i>h</i> about <i>r</i>, bound the product of the inverse stiffness and its change by <i>B</i> = ‖D⁻¹‖<sub>∞</sub> h(2r + h + ‖C‖<sub>∞</sub>). If <i>B</i> &lt; 1 the motion change anywhere is at most 3‖z‖<sub>∞</sub>B/(1 − B). Bisect when necessary.</li>
+        <li>Between <i>N</i> equal spatial intervals, bound interpolation error in the complex displacement by ∑(nπ)² |Q<sub>n</sub>|/(8N²). The modulus of a linear interpolant cannot exceed its largest endpoint modulus. Double the resolution near the limit.</li>
+        <li>For frequencies beyond the graph use the negative definite real part of <i>D</i>. With <i>g</i> the normalized drive vector, a conservative bound is √3 ‖g‖₂/(r² − κ), where κ = 81 + (f<sub>d</sub>/f₁)²(1 + 2m/M) bounds the largest stiffness eigenvalue. It decreases above 36 Hz for the allowed controls.</li>
+      </ol>
+      <p>The test uses ordinary double precision with a small margin. It declines to pass an unresolved case. It covers all nonnegative forcing frequencies <b>in this three-mode model</b>, not all the modes of a real structure.</p>
+    </section>
+
+    <section id="sheet-tests" hidden>
+      <h3>Check the physics</h3>
+      <p>These offline tests exercise the same independent beam code used on screen. They do not change the experiment. The frequency check also estimates stiffness from sampled curvatures rather than relying only on the closed form.</p>
+      <div class="test-actions">
+        <button class="run-tests" id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Run tests</button>
+        <strong id="summary" role="status">Not run yet</strong>
+      </div>
+      <div id="testResults"></div>
+    </section>
+
+    <section id="sheet-sources" hidden>
+      <h3>Numbers and public sources</h3>
+      <p>This is an idealized experiment. The references below identify the data and methods. You only need an internet connection if you choose to open an external reference.</p>
+      <div class="source-table">
+        <table>
+          <thead><tr><th>Input</th><th>Value and origin</th></tr></thead>
+          <tbody>
+            <tr><td>Span and mass</td><td>30 m and 772.79 kg/m, bridge 1 in [1], Table 10. Total mass 23,183.70 kg; unit-antinode modal mass 11,591.85 kg, both calculated.</td></tr>
+            <tr><td>Rigidity</td><td>3,379,830,806 N·m² in [1], Table 10. No separate material modulus or section dimension is assumed.</td></tr>
+            <tr><td>Bare loss</td><td>0.8% of critical for bridge 1, [1], Results, p. 9. Applied here to all three modes as a simplifying assumption.</td></tr>
+            <tr><td>Frequency check</td><td>3.65, 14.60 and 32.85 Hz in [1], Table 11. They are check values, not inputs to the beam solver.</td></tr>
+            <tr><td>Peak force</td><td>280 N from [2], Table 4-7, vertical harmonic amplitude for a single pedestrian. Only the force amplitude is borrowed, not the traffic model or the walking range.</td></tr>
+            <tr><td>Extra damping</td><td>5% total, an illustration within the 3–6% range of a vertical retrofit in [2], Table 6-1. Not a measured property of this beam.</td></tr>
+            <tr><td>Mass budget</td><td>2% of the bare modal mass, rounded down to a 10 kg step: 230 kg. Classroom choice using the low end of the preliminary range in [1], p. 9, and the example fraction in [4], Example 4.1.</td></tr>
+            <tr><td>Drive and mount</td><td>Quarter span excites all three sines. Midspan is fixed for the one mass. Both are experiment choices, using the mode and coupling formulas in [3].</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Design choices, not empirical constants</h3>
+      <p>The task sets three modes. The 0.40 mm objective is a round teaching target, about one fifth of the calculated bare first-mode peak, not a published comfort criterion. The shaker control covers 0–36 Hz (0.01 Hz steps), extending beyond mode 3. The mass runs from 10 to 230 kg in 10 kg steps. The tuning interval is 0.50–7.50 Hz (0.05 Hz steps); the damping interval is 2–25% (1 percentage point steps). Starting values are trial settings, not data.</p>
+      <p>Zoom bands change at 9 and 23 Hz, roughly between the natural frequencies. Nominal factors 1,350, 14,500 and 100,000 put each bare resonance peak near a tenth of the drawn span. These, the playback divisors, numerical resolutions and test tolerances are display, computation or lesson settings. They do not enter the beam properties. Unit conversions use SI; π comes from the browser’s math library.</p>
+      <h3>References</h3>
+      <ol>
+        <li><a href="https://www.scielo.org.mx/pdf/iit/v21n2/1405-7743-iit-21-02-e1640.pdf" target="_blank" rel="noopener noreferrer">Passive control of human-induced vertical vibrations on footbridges</a>. <i>Ingeniería Investigación y Tecnología</i>, 2020, pp. 9–10, Tables 10–11. DOI 10.22201/fi.25940732e.2020.21n2.017.</li>
+        <li><a href="https://repositorio-aberto.up.pt/bitstream/10216/67114/3/9312.pdf" target="_blank" rel="noopener noreferrer">HiVoSS · Design of Footbridges Guideline</a>, 2008. Tables 4-7, 6-1 and §6.4.3.</li>
+        <li><a href="https://structuraldynamics.ulb.be/Vibrations/0-lecture_notes.pdf" target="_blank" rel="noopener noreferrer">ULB · Dynamics of Structures</a>. §§3.3, 5.3, 6.1.8–11 and 6.2.2: harmonic response, bending modes, orthogonality, projection and coupled dampers.</li>
+        <li><a href="https://engineering.purdue.edu/~ce573/Documents/Intro%20to%20Structural%20Motion%20Control_Chapter4.pdf" target="_blank" rel="noopener noreferrer">Tuned Mass Damper Systems</a>, chapter 4, §§4.1–2. Spring and damping relations and a worked mass-fraction example.</li>
+      </ol>
+      <h3>Open source · MIT-0</h3>
+      <p>Everything runs locally. View the page source to see the beam-physics, physics-tests, bridge-art and bridge-display sections. No account, telemetry or remote assets. Only the shared light/dark choice uses optional local storage.</p>
+      <p class="license">MIT No Attribution · Copyright 2026 The Dancing Bridge contributors. This license applies to the simulation, the tests and the original artwork, including the two card images.</p>
+      <p class="license">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+      <p class="license">THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+    </section>
+  </div>
+</dialog>
+
+<script id="beam-physics">
+'use strict';
+// SI throughout. Displacement is positive down. No clock, DOM or pixels in this module.
+// Sources and deliberately chosen experiment settings are documented in the notebook.
+const Beam = (() => {
+  const pi = Math.PI;
+  const tau = 2 * pi;
+  const length = 30;
+  const density = 772.79;            // line mass, kg/m
+  const EI = 3379830806;             // N m²
+  const zeta = 0.008;
+  const retrofitted = 0.05;          // total modal damping ratio in the extra-dampers demo
+  const force = 280;                 // peak dynamic force, N
+  const shaker = 1 / 4;              // fractions of span, measured from left pin
+  const mount = 1 / 2;
+  const M = density * length / 2;    // modal mass for unit-antinode sines
+  const massCap = 10 * Math.floor(0.02 * M / 10);
+  const limit = 0.0004;              // game objective, not a design code
+  const band = 36;                   // visible spectrum; the challenge also bounds its tail
+  const modes = [1, 2, 3];
+  const K = modes.map(n => EI * length / 2 * (n * pi / length) ** 4);
+  const omega = K.map(k => Math.sqrt(k / M));
+  const hz = omega.map(w => w / tau);
+  const ratio = omega.map(w => w / omega[0]);
+
+  function phi(n, fraction) {
+    const turns = n * fraction;
+    return Number.isInteger(turns) ? 0 : Math.sin(pi * turns);
+  }
+  const atLoad = modes.map(n => phi(n, shaker));
+  const atMass = modes.map(n => phi(n, mount));
+  const drive = atLoad.map(p => p * force / K[0]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const value = (q, x) => q[0] * phi(1, x) + q[1] * phi(2, x) + q[2] * phi(3, x);
+  const norm = (re, im) => Math.sqrt(re * re + im * im);
+
+  function system(damping = zeta, attachment = null) {
+    const r = attachment ? attachment.tuning / hz[0] : 0;
+    const mu = attachment ? attachment.mass / M : 0;
+    const c = attachment ? 2 * attachment.loss * r : 0;
+    return {
+      damping, attachment, mu, r, c,
+      // Bounds for mass-normalized stiffness (spectral) and damping (max row sum).
+      kBound: ratio[2] ** 2 + r * r * (1 + 2 * mu),
+      cBound: 2 * damping * ratio[2] + c * (1 + 2 * Math.sqrt(mu))
+    };
+  }
+  const bare = system();
+  const padded = system(retrofitted);
+
+  // Complex harmonic solution; actual displacement = Re{Q exp(i Ω t)}.
+  // Frequencies in this solve are divided by ω₁. Using separate real/imaginary
+  // arrays avoids allocating complex numbers for every operation in the sweep.
+  function response(sys, frequency, needBound = false) {
+    const r = frequency / hz[0];
+    const r2 = r * r;
+    const re = [0, 0, 0], im = [0, 0, 0];
+    const hr = [0, 0, 0], hi = [0, 0, 0];
+    for (let j = 0; j < 3; ++j) {
+      const real = ratio[j] ** 2 - r2;
+      const imag = 2 * sys.damping * ratio[j] * r;
+      const den = real * real + imag * imag;
+      hr[j] = real / den;
+      hi[j] = -imag / den;
+      re[j] = drive[j] * hr[j];
+      im[j] = drive[j] * hi[j];
+    }
+
+    let ur = 0, ui = 0, inverse = 0;
+    if (sys.mu > 0) {
+      // Eliminate one physical mass, NOT three independent tuned absorbers.
+      // a = [1,0,-1] at midspan, H = Σ aⱼ² hⱼ, Z = (k + i Ω c)/(m ω₁²).
+      const hR = hr[0] + hr[2], hI = hi[0] + hi[2];
+      const zR = sys.r * sys.r, zI = sys.c * r;
+      const gR = 1 + sys.mu * (zR * hR - zI * hI);
+      const gI = sys.mu * (zR * hI + zI * hR);
+      const dR = zR - r2 * gR, dI = zI - r2 * gI;
+      const det = dR * dR + dI * dI;
+      const tR = (zR * dR + zI * dI) / det;
+      const tI = (zI * dR - zR * dI) / det;
+      const yR = dot(atMass, re), yI = dot(atMass, im);
+      ur = tR * yR - tI * yI;
+      ui = tR * yI + tI * yR;
+      for (let j = 0; j < 3; ++j) {
+        const scale = atMass[j] * sys.mu * r2;
+        re[j] += scale * (hr[j] * ur - hi[j] * ui);
+        im[j] += scale * (hr[j] * ui + hi[j] * ur);
+      }
+      if (needBound) {
+        // Row-sum majorant of the inverse 4×4 dynamic stiffness for [q, √μ u].
+        const size = hr.map((h, j) => norm(h, hi[j]));
+        const hSum = size[0] + size[2];
+        const t = norm(tR, tI), root = Math.sqrt(sys.mu);
+        const row = 1 + t * (sys.mu * r2 * hSum + root);
+        inverse = Math.max(size[0] * row, size[1], size[2] * row,
+          root * hSum * t + norm(gR, gI) / Math.sqrt(det));
+      }
+    } else if (needBound) {
+      inverse = Math.max(...hr.map((h, j) => norm(h, hi[j])));
+    }
+    return {re, im, ur, ui, inverse, frequency};
+  }
+
+  // Exact time history of an uncoupled damped mode = particular + homogeneous.
+  // A restart accepts displacement AND velocity, including during free decay.
+  function history(sys, frequency, on, initial = null, phase = 0) {
+    if (sys.mu) throw new Error('The coupled damper uses the harmonic solver.');
+    const forced = response(sys, frequency);
+    const speed = tau * frequency;
+    const coeff = omega.map((w, j) => {
+      const alpha = sys.damping * w;
+      const wd = Math.sqrt(w * w - alpha * alpha);
+      const fr = on ? forced.re[j] : 0;
+      const fi = on ? forced.im[j] : 0;
+      const x = initial ? initial.q[j] : 0;
+      const v = initial ? initial.v[j] : 0;
+      const A = x - fr * Math.cos(phase) + fi * Math.sin(phase);
+      const B = (v + speed * (fr * Math.sin(phase) + fi * Math.cos(phase)) + alpha * A) / wd;
+      return {alpha, wd, A, B, fr, fi};
+    });
+    function sample(time) {
+      const angle = phase + speed * time;
+      const cs = Math.cos(angle), sn = Math.sin(angle);
+      const q = [], v = [];
+      let remainder = 0;
+      for (const term of coeff) {
+        const {alpha, wd, A, B, fr, fi} = term;
+        const c = Math.cos(wd * time), s = Math.sin(wd * time);
+        const env = Math.exp(-alpha * time);
+        const free = env * (A * c + B * s);
+        q.push(free + fr * cs - fi * sn);
+        v.push(env * wd * (B * c - A * s) - alpha * free - speed * (fr * sn + fi * cs));
+        remainder += env * norm(A, B);
+      }
+      return {q, v, angle, remainder};
+    }
+    return {sample};
+  }
+
+  function harmonic(sol, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return {
+      q: sol.re.map((x, j) => x * c - sol.im[j] * s),
+      u: sol.ur * c - sol.ui * s, angle
+    };
+  }
+
+  // Look for maxima of the displacement modulus, not the displacement at
+  // midspan, which would entirely miss the second mode. Refine all local peaks.
+  const divisions = 24;
+  const stations = Array.from({length: divisions + 1}, (_, k) =>
+    modes.map(n => phi(n, k / divisions)));
+
+  function maximize(fn, a, b, steps) {
+    const part = (Math.sqrt(5) - 1) / 2;
+    let c = b - part * (b - a), d = a + part * (b - a);
+    let left = fn(c), right = fn(d);
+    for (let j = 0; j < steps; ++j) {
+      if (left < right) {
+        a = c;
+        c = d;
+        left = right;
+        d = a + part * (b - a);
+        right = fn(d);
+      } else {
+        b = d;
+        d = c;
+        right = left;
+        c = b - part * (b - a);
+        left = fn(c);
+      }
+    }
+    return left > right ? {x: c, y: left} : {x: d, y: right};
+  }
+
+  function envelope(sol, iterations = 14) {
+    const {re, im} = sol;
+    const square = x => value(re, x) ** 2 + value(im, x) ** 2;
+    let best = 0, x = 0, left = 0, mid = 0;
+    for (let i = 1; i <= divisions; ++i) {
+      const right = dot(stations[i], re) ** 2 + dot(stations[i], im) ** 2;
+      if (mid > left && mid >= right) {
+        if (mid > best) {
+          x = (i - 1) / divisions;
+          best = mid;
+        }
+        const peak = maximize(square, (i - 2) / divisions, i / divisions, iterations);
+        if (peak.y > best) {
+          best = peak.y;
+          x = peak.x;
+        }
+      }
+      left = mid;
+      mid = right;
+    }
+    return {amplitude: Math.sqrt(best), x};
+  }
+
+  function spectrum(sys, steps = 1440) {
+    const samples = new Float64Array(steps + 1);
+    const step = band / steps;
+    const amplitude = f => envelope(response(sys, f), 10).amplitude;
+    let frequency = 0, worst = 0;
+    for (let i = 0; i <= steps; ++i) {
+      const y = samples[i] = amplitude(i * step);
+      if (y > worst) {
+        frequency = i * step;
+        worst = y;
+      }
+      if (i >= 2 && samples[i - 1] >= y && samples[i - 1] > samples[i - 2]) {
+        const peak = maximize(amplitude, (i - 2) * step, i * step, 23);
+        if (peak.y > worst) {
+          frequency = peak.x;
+          worst = peak.y;
+        }
+      }
+    }
+    const peak = envelope(response(sys, frequency), 26);
+    return {samples, frequency, peak: peak.amplitude, x: peak.x};
+  }
+
+  // A plotted grid alone cannot certify the gaps between frequencies or stations.
+  // Linear interpolation of a complex curve has error at most max|w''| h² / 8.
+  function spatialBound(sol, allowed) {
+    const {re, im} = sol;
+    let curvature = 0, lower = 0;
+    for (let j = 0; j < 3; ++j) {
+      curvature += (pi * modes[j]) ** 2 * norm(re[j], im[j]);
+    }
+    for (const row of stations) {
+      lower = Math.max(lower, norm(dot(re, row), dot(im, row)));
+    }
+    let n = divisions;
+    while (lower < allowed && lower + curvature / (8 * n * n) >= allowed && n < 6144) {
+      n *= 2;
+      for (let j = 1; j < n; j += 2) {
+        lower = Math.max(lower, norm(value(re, j / n), value(im, j / n)));
+      }
+    }
+    return lower + curvature / (8 * n * n);
+  }
+
+  // Above the chart, the real part of the dynamic stiffness is negative definite.
+  function tailBound(sys) {
+    const gap = (band / hz[0]) ** 2 - sys.kBound;
+    return gap > 0 ? Math.sqrt(3 * dot(drive, drive)) / gap : Infinity;
+  }
+
+  // Adaptive resolvent bound on continuous frequency intervals. If B < 1,
+  // |Δstate|∞ ≤ B |state|∞/(1−B). Three sine terms cost at most 3× that.
+  // A numerical resource limit must never become a pass.
+  function verify(sys, threshold) {
+    const safe = threshold * (1 - 1e-10);
+    const tail = tailBound(sys);
+    if (tail >= safe) return {status: 'unresolved', tail, boxes: 0};
+    const queue = [[0, band / hz[0]]];
+    let boxes = 0;
+    while (queue.length) {
+      const [a, b] = queue.pop();
+      const r = (a + b) / 2, h = (b - a) / 2;
+      const sol = response(sys, r * hz[0], true);
+      const B = sol.inverse * (h * (2 * r + h + sys.cBound));
+      ++boxes;
+      let state = Math.sqrt(sys.mu) * norm(sol.ur, sol.ui);
+      for (let j = 0; j < 3; ++j) {
+        state = Math.max(state, norm(sol.re[j], sol.im[j]));
+      }
+      if (B < 1) {
+        const available = safe - 3 * state * B / (1 - B);
+        if (available > 0 && spatialBound(sol, available) < available) continue;
+      }
+      if (envelope(sol).amplitude >= threshold) {
+        return {status: 'above', frequency: sol.frequency, boxes, tail};
+      }
+      if (h < 1e-11 || boxes > 60000) return {status: 'unresolved', boxes, tail};
+      queue.push([r, b], [a, r]);
+    }
+    return {status: 'below', boxes, tail};
+  }
+
+  function assess(sys, scan = spectrum(sys)) {
+    const report = scan.peak >= limit
+      ? {status: 'above', frequency: scan.frequency, boxes: 0, tail: tailBound(sys)}
+      : verify(sys, limit);
+    const installed = sys.attachment && sys.attachment.mass > 0 && sys.attachment.mass <= massCap;
+    return {...report, passed: !!installed && report.status === 'below', scan};
+  }
+
+  return Object.freeze({length, density, EI, force, zeta, retrofitted, shaker, mount,
+    M, K, omega, hz, modes, phi, value, atLoad, atMass, dot, system, bare, padded,
+    history, response, harmonic, envelope, spectrum, verify, assess, tailBound, band, limit, massCap});
+})();
+</script>
+
+<script id="physics-tests">
+'use strict';
+// These checks run independently of the renderer, with the same public model it uses.
+function runBeamTests(B = Beam) {
+  const results = [];
+  const check = (name, ok, detail) => results.push({name, ok, detail});
+  const size = (s, j) => Math.hypot(s.re[j], s.im[j]);
+  const percent = x => (100 * x).toPrecision(3) + '%';
+  const exp = x => x.toExponential(2);
+  const pi = Math.PI;
+  const published = [3.65, 14.60, 32.85];
+  const N = 256;
+  for (const n of B.modes) {
+    const j = n - 1;
+    const exact = n ** 2 * pi / (2 * B.length ** 2) * Math.sqrt(B.EI / B.density);
+    // Independent finite-difference check: bending energy from sampled curvatures.
+    let kinetic = 0, strain = 0;
+    const dx = B.length / N;
+    for (let k = 1; k < N; ++k) {
+      const y = B.phi(n, k / N);
+      const curvature = (B.phi(n, (k - 1) / N) - 2 * y + B.phi(n, (k + 1) / N)) / dx ** 2;
+      kinetic += B.density * y ** 2 * dx;
+      strain += B.EI * curvature ** 2 * dx;
+    }
+    const numerical = Math.sqrt(strain / kinetic) / (2 * pi);
+    const err = Math.abs(B.hz[j] / exact - 1);
+    const fdErr = Math.abs(numerical / exact - 1);
+    check(`Frequency · mode ${n}`, err < .01 && fdErr < .01 && Math.abs(B.hz[j] / published[j] - 1) < .01,
+      `${B.hz[j].toFixed(6)} Hz. Equation error ${percent(err)}; sampled curvature error ${percent(fdErr)}. Tolerance 1%.`);
+  }
+
+  let cross = 0, massError = 0, supportError = 0;
+  for (const n of B.modes) {
+    for (const m of B.modes) {
+      let product = 0;
+      for (let k = 1; k < N; ++k) product += B.phi(n, k / N) * B.phi(m, k / N);
+      const scaled = product * B.density * B.length / (N * B.M);
+      if (n === m) massError = Math.max(massError, Math.abs(scaled - 1));
+      else cross = Math.max(cross, Math.abs(scaled));
+    }
+    for (const support of [0, 1]) {
+      const y = B.phi(n, support);
+      const d2 = (B.phi(n, support - 1/N) - 2*y + B.phi(n, support + 1/N)) * N * N;
+      supportError = Math.max(supportError, Math.abs(y), Math.abs(d2));
+    }
+  }
+  check('Mass orthogonality', cross < 1e-12 && massError < 1e-12,
+    `Largest normalized cross term ${exp(cross)}. Relative modal mass error ${exp(massError)}.`);
+  check('Pin and roller', supportError < 1e-8,
+    `Largest endpoint displacement or dimensionless curvature residual ${exp(supportError)}.`);
+
+  const staticMode = B.force * B.atLoad[0] / B.K[0];
+  const resonant = B.response(B.bare, B.hz[0]);
+  const gain = size(resonant, 0) / staticMode;
+  const expected = 1 / (2 * B.zeta);
+  const gainError = Math.abs(gain / expected - 1);
+  check('Single-mode resonance', gainError < .05 && Math.abs(resonant.re[0]) < 1e-12,
+    `Mode 1 gain ${gain.toFixed(5)} vs ${expected.toFixed(5)}. Relative error ${percent(gainError)}. Tolerance 5%.`);
+
+  const trial = B.history(B.bare, B.hz[0], true);
+  const rest = trial.sample(0);
+  const late = trial.sample(100.07);
+  const settled = B.harmonic(resonant, late.angle);
+  const diff = Math.max(...late.q.map((q, i) => Math.abs(q - settled.q[i])));
+  check('Build-up from rest', Math.max(...[...rest.q, ...rest.v].map(Math.abs)) < 1e-12 && diff < 1e-9,
+    `Zero initial motion. After 100.07 s the time and frequency solvers differ by at most ${exp(diff)} m.`);
+  const state = trial.sample(2.17);
+  const free = B.history(B.padded, 0, false, state);
+  const joined = free.sample(0);
+  const continuous = state.q.every((q, j) => Math.abs(q - joined.q[j]) < 1e-12 && Math.abs(state.v[j] - joined.v[j]) < 1e-12);
+  const decay = free.sample(5).remainder / free.sample(0).remainder;
+  check('Switching and ring-down', continuous && decay < .01,
+    `Displacement and velocity are continuous. Free envelope remaining with extra damping after 5 s: ${percent(decay)}.`);
+
+  const second = B.envelope(B.response(B.bare, B.hz[1]));
+  check('Nodes cannot hide a peak', B.atMass[1] === 0 && Math.abs(Math.sin(2*pi*second.x)) > .99,
+    `Mode 2 vanishes at the middle. Its combined response peaks near ${(second.x*100).toFixed(1)}% of the span.`);
+
+  // Check the complex equations directly using dimensional forces, including
+  // equal and opposite action on the beam and the secondary mass.
+  const fixture = {mass: 40, tuning: 2, loss: .05};
+  const attached = B.system(B.zeta, fixture);
+  const d = 2 * pi * fixture.tuning;
+  const k = fixture.mass * d ** 2;
+  const c = 2 * fixture.loss * fixture.mass * d;
+  let error = 0;
+  for (const f of [0, 1.67, 2, ...B.hz, B.band]) {
+    const s = B.response(attached, f);
+    const w = 2 * pi * f;
+    const dr = s.ur - B.dot(s.re, B.atMass);
+    const di = s.ui - B.dot(s.im, B.atMass);
+    const rr = k*dr - w*c*di, ri = k*di + w*c*dr;
+    error = Math.max(error, Math.hypot(rr - fixture.mass*w*w*s.ur, ri - fixture.mass*w*w*s.ui));
+    for (let j = 0; j < 3; ++j) {
+      const a = B.K[j] - w*w*B.M;
+      const b = 2*B.zeta*B.M*B.omega[j]*w;
+      error = Math.max(error, Math.hypot(
+        a*s.re[j] - b*s.im[j] - B.force*B.atLoad[j] - B.atMass[j]*rr,
+        a*s.im[j] + b*s.re[j] - B.atMass[j]*ri
+      ));
+    }
+  }
+  check('One coupled mass · force balance', error / B.force < 1e-9,
+    `Largest force residual across four equations and seven frequencies: ${exp(error)} N.`);
+
+  const baseline = B.spectrum(B.bare);
+  const loose = B.verify(B.bare, baseline.peak * 1.1);
+  const tight = B.verify(B.bare, baseline.peak * .99);
+  const rejected = B.assess(attached);
+  check('Sweep and continuous bounds', loose.status === 'below' && tight.status === 'above' &&
+    !rejected.passed && rejected.status === 'above' && B.tailBound(attached) < B.limit,
+    `Independent loose and tight limits bracket the bare peak. Off-tune fixture rejected. High-frequency tail bounded.`);
+  return results;
+}
+</script>
+
+<script id="bridge-art">
+'use strict';
+// Renderer only. Coordinates of the illustration are 1000 by 560.
+const BridgeArt = (() => {
+  const $ = id => document.getElementById(id);
+  const stage = $('scene');
+  const left = 106, span = 788, base = 264;
+  const panels = 24, divisions = 4 * panels;
+  const locations = Array.from({length: divisions + 1}, (_, i) => ({
+    x: +(left + span * i / divisions).toFixed(2),
+    phi: Beam.modes.map(n => Beam.phi(n, i / divisions))
+  }));
+  const nodes = new Map();
+  const first = id => {
+    if (!nodes.has(id)) nodes.set(id, $(id));
+    return nodes.get(id);
+  };
+  function attr(id, name, value) {
+    const element = first(id);
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+  }
+  const move = (id, x, y) => attr(id, 'transform', `translate(${x} ${y.toFixed(2)})`);
+  const show = (id, yes) => attr(id, 'visibility', yes ? 'visible' : 'hidden');
+  let aspect = 1;
+  function resize() {
+    // Compensate for the responsive viewBox so that the stated vertical
+    // magnification is relative to the actual horizontal metres on screen.
+    aspect = 560 / 1000 * stage.clientWidth / Math.max(1, stage.clientHeight);
+    const sun = $('sunPosition');
+    sun.setAttribute('transform', `translate(725 92) scale(1 ${aspect})`);
+  }
+  function scales(frequency, solution) {
+    const i = frequency < 9 ? 0 : frequency < 23 ? 1 : 2;
+    const magnification = [1350, 14500, 100000][i];
+    // Do not normalize to the current response: an off-resonance trial must
+    // stay small. On very wide frames limit the height of the entire band.
+    const unit = [10, 100, 1000][i];
+    const deck = unit * Math.round(magnification / (unit * Math.max(1, aspect / 1.12)));
+    const stroke = Math.hypot(solution.ur - Beam.dot(Beam.atMass, solution.re),
+                              solution.ui - Beam.dot(Beam.atMass, solution.im));
+    const spring = Math.min(deck, Math.floor(16 * Beam.length / (span * aspect * Math.max(1e-12, stroke))));
+    return {deck, spring};
+  }
+  function draw(q, u, forceFraction, system, zoom, moving) {
+    const units = span / Beam.length * aspect;
+    const dy = units * zoom.deck;
+    const y = locations.map(point => base + dy * Beam.dot(q, point.phi));
+    let track = '', posts = '', braces = '', plates = '', rivets = '';
+    for (let i = 0; i <= divisions; i++) {
+      const x = locations[i].x;
+      const z = y[i];
+      track += (i ? 'L' : 'M') + x + ' ' + z.toFixed(2);
+      if (i % 4 === 0) {
+        posts += `M${x} ${(z - 51).toFixed(2)}v36`;
+        plates += `M${x} ${(z - 11).toFixed(2)}v22`;
+        rivets += `M${x} ${(z - 7).toFixed(2)}v.1m0 13v.1`;
+      }
+      if (i % 2 === 0) braces += (i ? 'L' : 'M') + x + ' ' + (z + (i % 4 ? 7 : -8)).toFixed(2);
+    }
+    for (const [name, path] of Object.entries({track, posts, braces, plates, rivets})) {
+      attr(name, 'd', path);
+    }
+    show('baseline', moving);
+    const loadIndex = divisions * Beam.shaker;
+    const toySize = Math.min(1, .96 / aspect);
+    attr('shakerToy', 'transform', `translate(${locations[loadIndex].x} ${(y[loadIndex] - 14).toFixed(2)}) scale(${toySize} ${toySize * aspect})`);
+    const slope = (y[loadIndex + 1] - y[loadIndex - 1]) * divisions / (2 * span * aspect);
+    const slopeFit = 1 / (1 + .85 * Math.abs(slope));
+    attr('shoe', 'transform', `matrix(${slopeFit.toFixed(3)} ${(slope * slopeFit).toFixed(3)} 0 1 0 0)`);
+    move('bobble', 0, 5.8 * forceFraction);
+    const sign = forceFraction < 0 ? -1 : 1;
+    const magnitude = Math.sqrt(Math.abs(forceFraction));
+    attr('forceArrow', 'transform', `scale(1 ${(sign * magnitude).toFixed(3)})`);
+    attr('pushSign', 'opacity', moving ? Math.min(1, 3 * Math.abs(forceFraction)).toFixed(2) : '0');
+    show('absorbers', system === Beam.padded);
+    if (system === Beam.padded) {
+      [16, 48, 80].forEach((k, j) => move('shock' + j, locations[k].x, y[k] + 12));
+    }
+    show('tmdArt', !!system.mu);
+    if (system.mu) {
+      const stroke = units * zoom.spring * (u - Beam.dot(Beam.atMass, q));
+      move('tmdArt', 500, y[48] + 14);
+      const extension = 48 + stroke;
+      move('movingMass', 0, extension);
+      let path = 'M-17 7';
+      for (let j = 1; j <= 8; j++) {
+        path += `L${j % 2 ? -27 : -7} ${(7 + j * (extension - 7) / 9).toFixed(2)}`;
+      }
+      path += `L-17 ${extension.toFixed(2)}`;
+      attr('coilShade', 'd', path);
+      attr('coil', 'd', path);
+    }
+  }
+  return {draw, resize, scales};
+})();
+</script>
+
+<script id="bridge-display">
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const write = (id, value) => {
+    if ($(id).textContent !== value) $(id).textContent = value;
+  };
+  const pressed = (button, flag) => button.setAttribute('aria-pressed', String(flag));
+  const useIcon = (id, code) => $(id).setAttribute('href', '#i-' + code);
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const roundHz = f => Math.round(100 * f) / 100;
+  const fmt = n => n.toLocaleString('en-US');
+  const mm = metres => (metres * 1000).toFixed(3);
+  const selectedNames = ['Mode 1', 'Mode 2', 'Mode 3'];
+  const chart = $('responsePlot');
+  const ctx = chart.getContext('2d');
+  const notebook = $('notebook');
+  const modeButtons = all('[data-mode]');
+  const shapeButtons = all('[data-shape]');
+  const bareScan = Beam.spectrum(Beam.bare);
+  let dampedScan;
+  const labels = {
+    play: ['Shaker controls', 'sliders', 'Can a small push move a 23-tonne bridge? Start the shaker, then change its rhythm.'],
+    understand: ['Watch it grow', 'bulb', 'Start from rest. Stop the shaker while the bridge is moving. Now try the extra dampers.'],
+    mathematics: ['Harmonic force', 'math', 'Vary the frequency and compare the steady motion with the modal gains below.'],
+    challenge: ['Tune one damper', 'cup', 'Keep every point below 0.40 mm at every rhythm. You have up to 230 kg.']
+  };
+
+  let view = 'play';
+  let frequency = Beam.hz[0];
+  let experimentHz = frequency;
+  let system = Beam.bare;
+  let scan = bareScan;
+  let solution, peak, zoom, trajectory, score;
+  let active = false, coasting = false, paused = false;
+  let initialPhase = 0, elapsed = 0, trialTime = 0, divisor = 4;
+  let frame = 0, lastPaint = null, lastReading = 0;
+  let inView = true;
+  const timeView = () => view === 'understand';
+  const challenge = () => view === 'challenge';
+  const moving = () => active || coasting;
+  const damped = () => $('dampers').getAttribute('aria-checked') === 'true';
+  const selectedMode = () => Beam.hz.findIndex(f => roundHz(f) === roundHz(frequency));
+
+  // The shape selectors use the beam's eigenfunctions, not screenshots of a trial.
+  function prepareShapes() {
+    shapeButtons.forEach((button, j) => {
+      const n = j + 1;
+      const label = Beam.hz[j].toFixed(2) + ' Hz';
+      button.querySelector('span').textContent = label;
+      button.setAttribute('aria-label', `Play mode ${n}, ${label}, ${n - 1} internal nodes`);
+      const path = [];
+      for (let i = 0; i <= 64; ++i) {
+        const x = i / 64;
+        path.push(`${i ? 'L' : 'M'}${5 + 78 * x} ${(20 - 14.5 * Beam.phi(n, x)).toFixed(2)}`);
+      }
+      let nodes = '';
+      for (let k = 0; k <= n; ++k) nodes += `<circle cx="${5 + 78 * k / n}" cy="20" r="3.6"/>`;
+      button.querySelector('svg').innerHTML = `<path class="axis" d="M4 20H84"/>
+        <path class="wave" d="${path.join('')}"/>${nodes}`;
+    });
+  }
+
+  // The spectrum is computed only when the beam or the fitted damper changes.
+  // Animation never has to regenerate the chart.
+  let width = 1, height = 1, gutter = 44, plotWidth = 1;
+  let colors = {};
+  function readChartColors() {
+    const style = getComputedStyle(document.documentElement);
+    for (const name of ['text', 'zero', 'line', 'faint', 'actual', 'selected', 'dot']) {
+      colors[name] = style.getPropertyValue('--chart-' + name).trim();
+    }
+    colors.limit = style.getPropertyValue('--danger').trim();
+  }
+
+  function fitChart() {
+    const scale = Math.min(2, window.devicePixelRatio || 1);
+    width = Math.max(1, chart.clientWidth);
+    height = Math.max(1, chart.clientHeight);
+    chart.width = Math.round(width * scale);
+    chart.height = Math.round(height * scale);
+    ctx.setTransform(chart.width / width, 0, 0, chart.height / height, 0, 0);
+    gutter = width < 400 ? 37 : 46;
+    plotWidth = Math.max(1, width - gutter - (width < 400 ? 24 : 32));
+  }
+
+  function plot() {
+    if (!scan || !peak) return;
+    const compact = width < 420 || height < 125;
+    const font = compact ? 11 : 12;
+    const right = gutter + plotWidth;
+    const base = height - (compact ? 21 : 25);
+    const top = 7;
+    const X = f => gutter + f * plotWidth / Beam.band;
+    const Y = m => base - (base - top) * Math.log10(Math.max(1, m * 1e6)) / 3.48;
+    ctx.clearRect(0, 0, width, height);
+    ctx.textBaseline = 'middle';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.font = `500 ${font}px system-ui, sans-serif`;
+    const line = (x1, y1, x2, y2, color, size = 1) => {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = size;
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    };
+    ctx.fillStyle = colors.text;
+    ctx.textAlign = 'right';
+    for (const tick of [.001, .01, .1, 1]) {
+      const y = Y(tick / 1000);
+      line(gutter, y, right, y, tick === .001 ? colors.zero : colors.line);
+      ctx.fillText(tick === 1 && height < 116 ? '1 mm' : String(tick), gutter - 9, y);
+    }
+    ctx.font = `600 ${font}px system-ui, sans-serif`;
+    if (height >= 116) ctx.fillText('mm', gutter - 9, 7);
+    ctx.textAlign = 'left';
+    ctx.fillText('Hz', right + (compact ? 9 : 12), base + 13);
+    ctx.textAlign = 'center';
+    ctx.font = `500 ${font}px system-ui, sans-serif`;
+    for (let f = 0; f <= Beam.band; f += 6) {
+      const x = X(f);
+      line(x, base, x, base + 4, colors.zero);
+      ctx.fillText(String(f), x, base + 13);
+    }
+    function trace(data, isGuide) {
+      const samples = data.samples;
+      ctx.beginPath();
+      for (let i = 0; i < samples.length; ++i) {
+        const x = gutter + plotWidth * i / (samples.length - 1);
+        const y = Y(samples[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      if (isGuide) {
+        ctx.strokeStyle = colors.text;
+        ctx.lineWidth = 1.7;
+        ctx.globalAlpha = .85;
+        ctx.setLineDash([4, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.strokeStyle = colors.actual;
+        ctx.lineWidth = compact ? 2.35 : 2.9;
+        ctx.stroke();
+        ctx.lineTo(right, base);
+        ctx.lineTo(gutter, base);
+        ctx.closePath();
+        const wash = ctx.createLinearGradient(0, top, 0, base);
+        wash.addColorStop(0, colors.actual + '4a');
+        wash.addColorStop(1, colors.actual + '08');
+        ctx.fillStyle = wash;
+        ctx.fill();
+      }
+    }
+    if (scan !== bareScan) trace(bareScan, true);
+    trace(scan, false);
+    if (challenge()) {
+      ctx.setLineDash([7, 5]);
+      line(gutter, Y(Beam.limit), right, Y(Beam.limit), colors.limit, 1.8);
+      ctx.setLineDash([]);
+    }
+    const x = X(frequency), y = Y(peak.amplitude);
+    line(x, top, x, base, colors.selected, 1.65);
+    ctx.beginPath();
+    ctx.arc(x, y, compact ? 5.4 : 6.4, 0, Math.PI * 2);
+    ctx.fillStyle = colors.selected;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = colors.dot;
+    ctx.stroke();
+    if (!challenge()) {
+      // Label the three bare modal frequencies. These are not TMD optima.
+      ctx.textAlign = 'center';
+      ctx.font = `650 ${font}px system-ui, sans-serif`;
+      Beam.hz.forEach((f, j) => {
+        const x0 = X(f);
+        const y0 = Y(Beam.envelope(Beam.response(system, f)).amplitude);
+        const selected = selectedMode() === j;
+        const offset = selected || y0 < 19 ? (j === 2 ? -14 : 14) : 0;
+        const tx = x0 + offset, ty = y0 < 19 ? y0 : y0 - 12;
+        if (!selected && Math.abs(tx - x) < 9) return;
+        ctx.fillStyle = selected ? colors.selected : colors.actual;
+        ctx.fillText(String(j + 1), tx, ty);
+      });
+    }
+    chart.setAttribute('aria-valuenow', String(roundHz(frequency)));
+    chart.setAttribute('aria-valuetext', `${frequency.toFixed(2)} Hz, settled peak ${mm(peak.amplitude)} millimetres`);
+    write('chartSummary', 'The vertical scale is logarithmic. Use left or right to change frequency. ' +
+      `Largest plotted peak: ${mm(scan.peak)} mm near ${scan.frequency.toFixed(2)} Hz.`);
+  }
+
+  function updateRange(id, caption) {
+    const input = $(id);
+    const fraction = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+    input.style.setProperty('--fill', (100 * fraction).toFixed(4) + '%');
+    input.setAttribute('aria-valuetext', caption);
+  }
+
+  function updateDesign() {
+    const trial = {
+      mass: $('mass').valueAsNumber,
+      tuning: $('tune').valueAsNumber,
+      loss: $('loss').valueAsNumber / 100
+    };
+    const fields = {
+      mass: trial.mass + ' kg',
+      tune: trial.tuning.toFixed(2) + ' Hz',
+      loss: $('loss').value + '%'
+    };
+    for (const [id, label] of Object.entries(fields)) {
+      updateRange(id, label);
+      write(id + 'Value', label);
+    }
+    return trial;
+  }
+
+  function updateScore() {
+    if (!challenge()) return;
+    const done = !!score;
+    const undecided = done && score.status === 'unresolved';
+    const flag = !done || undecided ? '' : score.passed ? 'positive' : 'negative';
+    $('verdict').className = 'verdict ' + flag;
+    $('worstPeak').className = flag;
+    write('verdict', !done ? 'Not tested' : undecided ? 'Too close' : score.passed ? 'Goal met!' : 'Over limit');
+    write('worstPeak', done ? (score.scan.peak * 1000).toFixed(4) + ' mm' : '—');
+    write('worstRhythm', done ? score.scan.frequency.toFixed(3) + ' Hz' : '—');
+    $('watchWorst').hidden = !done || Math.abs(frequency - score.scan.frequency) < 1e-8;
+    let message = 'Fit the mass to test the whole deck, including the gaps between plotted rhythms.';
+    if (done) {
+      if (undecided) message = 'Too close to verify within the calculation budget. This trial does not count as a pass.';
+      else if (score.passed) message = 'You did it! The whole deck stays below the line at every rhythm in the model.';
+      else message = `Too much motion at ${Math.round(100 * score.scan.x)}% of the span. Adjust your damper and try again.`;
+    }
+    write('feedback', message);
+  }
+
+  function updateTheory() {
+    if (view === 'understand') {
+      write('beatNote', frequency ? `${frequency.toFixed(2)} Hz means ${frequency.toFixed(2)} pushes per second.` : 'At zero hertz the shaker just presses down.');
+      write('decayNote', `Damping is ${(100 * system.damping).toFixed(1)}% of critical. The first mode’s free envelope halves in ${(Math.LN2 / (system.damping * Beam.omega[0])).toFixed(2)} s.`);
+    }
+    if (view !== 'mathematics') return;
+    write('liveCaption', `${frequency.toFixed(2)} Hz drive · ζ = ${(system.damping * 100).toFixed(1)}% · modal amplitudes`);
+    $('modalRows').innerHTML = Beam.hz.map((f, j) => {
+      const re = solution.re[j], im = solution.im[j];
+      const magnitude = Math.hypot(re, im);
+      const gain = magnitude / (Beam.force * Math.abs(Beam.atLoad[j]) / Beam.K[j]);
+      const lag = Math.atan2(-im, re) * 180 / Math.PI;
+      return `<tr><td>${j + 1}</td><td>${f.toFixed(3)}</td><td>${(frequency/f).toFixed(3)}</td>
+        <td>${gain.toFixed(3)}</td><td>${(1000*magnitude).toFixed(5)}</td><td>${lag.toFixed(1)}°</td></tr>`;
+    }).join('');
+    write('mathResult', `Combined peak: ${mm(peak.amplitude)} mm, ${(peak.x * Beam.length).toFixed(2)} m from the left support. ` +
+      `A single mode at its natural frequency gains ${(1 / (2 * system.damping)).toFixed(1)}×.`);
+  }
+
+  function updateControls() {
+    const place = selectedMode();
+    const on = moving();
+    const steady = !timeView() || (trajectory && trajectory.sample(trialTime).remainder < 5e-9);
+    let text = 'Ready';
+    let style = 'quiet';
+    if (paused && on) {
+      text = 'Paused';
+      style = 'paused';
+    } else if (coasting) {
+      text = 'Free decay';
+    } else if (active) {
+      if (timeView() && !steady) text = 'From rest';
+      else if (challenge() && system.mu) text = 'Mass fitted';
+      else if (!frequency) text = 'Steady push';
+      else if (place !== -1 && system === Beam.bare) {
+        text = 'Resonance · ' + (place + 1);
+        style = 'resonance';
+      } else if (system === Beam.padded) text = 'Dampers on';
+      else text = 'Shaking';
+    }
+    write('status', text);
+    $('statusTag').dataset.state = style;
+    $('pause').disabled = !on;
+    $('pause').setAttribute('aria-label', paused ? 'Resume animation' : 'Pause animation');
+    $('pause').title = (paused ? 'Resume' : 'Pause') + ' animation (P)';
+    useIcon('pauseIcon', paused ? 'play' : 'pause');
+    $('skip').hidden = !timeView() || !on || steady;
+    $('skip').title = coasting ? 'Skip to rest' : 'Skip to steady motion';
+    $('skip').setAttribute('aria-label', $('skip').title);
+    useIcon('actionIcon', challenge() ? 'sweep' : active ? 'stop' : 'oscillate');
+    const actionText = challenge() ? (score ? 'Test again' : 'Fit & test damper')
+      : active ? 'Stop shaker' : 'Shake bridge';
+    write('actionText', actionText);
+    write('measureLabel', timeView() ? 'Motion now' : 'Settled peak');
+    write('rhythmLabel', timeView() ? 'Time' : 'Rhythm');
+    write('rhythmUnit', timeView() ? ' s' : ' Hz');
+    if (!timeView()) write('rhythmReading', frequency.toFixed(2));
+    $('bareKey').hidden = scan === bareScan;
+    $('limitKey').hidden = !challenge();
+    $('cursorKey').hidden = challenge();
+    if (!challenge()) {
+      $('rhythm').value = roundHz(frequency);
+      updateRange('rhythm', frequency.toFixed(2) + ' hertz');
+      write('freqValue', frequency.toFixed(2));
+      shapeButtons.forEach((button, j) => pressed(button, j === place));
+      let tip = 'Each shape has its own rhythm. Try all three.';
+      if (active && system === Beam.padded) tip = 'Compare the new peak with the bare bridge.';
+      else if (timeView() && coasting) tip = 'The force is off. How long until it settles?';
+      else if (active && place !== -1) {
+        tip = ['One bend. The middle moves most.', 'Two bends. The halves move in opposite directions.', 'Three bends. Find two nearly still spots.'][place];
+      } else if (active) tip = frequency ? 'Tap a shape to match its natural rhythm.' : 'A steady push bends the deck without a beat.';
+      write('shapeHint', tip);
+    }
+    updateScore();
+  }
+
+  function readScale() {
+    zoom = BridgeArt.scales(frequency, solution);
+    const range = frequency < 6 ? 0 : frequency < 23 ? 1 : 2;
+    divisor = timeView() ? [1, 4, 8][range] : [4, 16, 32][range];
+    write('mag', `Deck ×${fmt(zoom.deck)}`);
+    $('strokeMag').hidden = !system.mu;
+    if (system.mu) write('strokeMag', `Spring ×${fmt(zoom.spring)}`);
+    write('speed', divisor === 1 ? 'Real time' : `1/${divisor} speed`);
+  }
+
+  function solve() {
+    solution = Beam.response(system, frequency);
+    peak = Beam.envelope(solution, 21);
+    const re = Beam.value(solution.re, peak.x);
+    const im = Beam.value(solution.im, peak.x);
+    initialPhase = frequency ? Math.PI - Math.atan2(im, re) : 0;
+    readScale();
+  }
+
+  function draw(now = 0, immediate = true) {
+    const on = moving();
+    let q = [0, 0, 0], u = 0, push = 0;
+    if (on && timeView()) {
+      const sample = trajectory.sample(trialTime);
+      q = sample.q;
+      push = active ? Math.cos(sample.angle) : 0;
+      if (sample.remainder < 5e-9) {
+        if (coasting) {
+          coasting = paused = false;
+          q = [0, 0, 0];
+        }
+        if (!moving() || !$('skip').hidden) updateControls();
+      }
+    } else if (on) {
+      const angle = initialPhase + 2 * Math.PI * frequency * elapsed;
+      const sample = Beam.harmonic(solution, angle);
+      q = sample.q;
+      u = sample.u;
+      push = Math.cos(angle);
+    }
+    BridgeArt.draw(q, u, push, system, zoom, moving());
+    if (immediate || now - lastReading >= 75 || !moving()) {
+      const amplitude = timeView() ? Beam.envelope({re: q, im: [0, 0, 0]}).amplitude : peak.amplitude;
+      write('motion', moving() ? mm(amplitude) : '0.000');
+      if (timeView()) write('rhythmReading', elapsed.toFixed(2));
+      lastReading = now;
+    }
+  }
+
+  function animate() {
+    const staticLoad = frequency === 0 && (!timeView() || $('skip').hidden);
+    return moving() && !staticLoad && inView &&
+      !paused && !document.hidden && !notebook.open;
+  }
+  function tick(now) {
+    frame = 0;
+    if (!animate()) return;
+    if (lastPaint === null) lastPaint = now;
+    const dt = now - lastPaint;
+    if (dt >= 1000 / 30 - 1) {
+      const advance = Math.min(dt, 200) / (1000 * divisor);
+      elapsed += advance;
+      trialTime += advance;
+      lastPaint = now;
+      draw(now, false);
+    }
+    if (animate()) frame = requestAnimationFrame(tick);
+  }
+  function schedule() {
+    if (frame) cancelAnimationFrame(frame);
+    lastPaint = null;
+    frame = animate() ? requestAnimationFrame(tick) : 0;
+  }
+  function refresh() {
+    updateControls();
+    draw();
+    updateTheory();
+    plot();
+    schedule();
+  }
+
+  function trial(f, start, hold = false) {
+    frequency = clamp(f, 0, Beam.band);
+    if (!challenge()) experimentHz = frequency;
+    active = start;
+    coasting = false;
+    paused = start && hold;
+    elapsed = trialTime = 0;
+    solve();
+    trajectory = timeView() ? Beam.history(system, frequency, active) : null;
+    refresh();
+  }
+
+  function lessonSystem() {
+    system = damped() ? Beam.padded : Beam.bare;
+    if (damped() && !dampedScan) dampedScan = Beam.spectrum(Beam.padded);
+    scan = damped() ? dampedScan : bareScan;
+  }
+  function addDampers() {
+    const current = timeView() && moving() ? trajectory.sample(trialTime) : null;
+    $('dampers').setAttribute('aria-checked', String(!damped()));
+    lessonSystem();
+    solve();
+    if (current) {
+      trajectory = Beam.history(system, frequency, active, current, current.angle);
+      trialTime = 0;
+    } else if (timeView()) {
+      trajectory = Beam.history(system, frequency, false);
+    }
+    refresh();
+  }
+
+  function pressAction() {
+    if (challenge()) {
+      system = Beam.system(Beam.zeta, updateDesign());
+      score = Beam.assess(system);
+      scan = score.scan;
+      trial(scan.frequency, true);
+    } else if (!timeView()) {
+      trial(frequency, !active);
+    } else {
+      // In the time experiment switching off removes the forcing, not the state.
+      const previous = moving() ? trajectory.sample(trialTime) : null;
+      const phase = previous ? previous.angle : 0;
+      if (!previous) elapsed = 0;
+      active = !active;
+      coasting = !active;
+      paused = false;
+      trajectory = Beam.history(system, frequency, active, previous, phase);
+      trialTime = 0;
+      refresh();
+    }
+  }
+
+  function skipTransient() {
+    if (!timeView() || !moving()) return;
+    const advance = 20 / (system.damping * Beam.omega[0]);
+    trialTime += advance;
+    elapsed += advance;
+    if (coasting) {
+      coasting = false;
+      paused = false;
+    }
+    refresh();
+  }
+  function togglePause() {
+    if (!moving()) return;
+    paused = !paused;
+    updateControls();
+    draw();
+    schedule();
+  }
+  function clearDesign() {
+    score = null;
+    updateDesign();
+    system = Beam.bare;
+    scan = bareScan;
+    trial(Beam.hz[0], false);
+  }
+  function reset() {
+    if (challenge()) {
+      for (const id of ['mass', 'tune', 'loss']) $(id).value = $(id).defaultValue;
+      clearDesign();
+    } else {
+      $('dampers').setAttribute('aria-checked', 'false');
+      lessonSystem();
+      trial(Beam.hz[0], false);
+    }
+  }
+  function openView(name) {
+    const previous = view;
+    const keepPlaying = previous !== 'challenge' && previous !== 'understand' && active;
+    view = name;
+    modeButtons.forEach(button => pressed(button, button.dataset.mode === name));
+    $('ideas').hidden = !timeView();
+    $('maths').hidden = name !== 'mathematics';
+    $('engineering').hidden = !challenge();
+    $('rhythmBlock').hidden = $('extraControls').hidden = $('shapePanel').hidden = challenge();
+    $('tuning').hidden = $('scorePanel').hidden = !challenge();
+    $('controls').classList.toggle('design', challenge());
+    const [heading, symbol, prompt] = labels[name];
+    write('controlTitle', heading);
+    useIcon('headingIcon', symbol);
+    write('prompt', prompt);
+    if (challenge()) {
+      clearDesign();
+    } else {
+      lessonSystem();
+      trial(experimentHz, !timeView() && keepPlaying, paused);
+    }
+    resize();
+  }
+  function resize() {
+    BridgeArt.resize();
+    readScale();
+    fitChart();
+    draw();
+    plot();
+  }
+
+  modeButtons.forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.mode !== view) openView(button.dataset.mode);
+  }));
+  shapeButtons.forEach((button, index) => button.addEventListener('click', () => trial(Beam.hz[index], true)));
+  $('rhythm').addEventListener('input', event => trial(event.target.valueAsNumber, true));
+  for (const id of ['mass', 'tune', 'loss']) {
+    $(id).addEventListener('input', () => {
+      if (score || active) clearDesign();
+      else updateDesign();
+    });
+  }
+  $('action').addEventListener('click', pressAction);
+  $('dampers').addEventListener('click', addDampers);
+  $('pause').addEventListener('click', togglePause);
+  $('reset').addEventListener('click', reset);
+  $('skip').addEventListener('click', skipTransient);
+  $('watchWorst').addEventListener('click', () => {
+    if (score) trial(score.scan.frequency, true);
+  });
+
+  // Graph gestures and a keyboard equivalent, including the exact eigenfrequencies.
+  let pointer = null;
+  function scrub(event) {
+    const x = event.clientX - chart.getBoundingClientRect().left - gutter;
+    let f = roundHz(Beam.band * x / plotWidth);
+    const magnet = Beam.hz.find(hz => Math.abs(x - plotWidth * hz / Beam.band) <= 8);
+    if (magnet !== undefined && !challenge()) f = magnet;
+    trial(f, true);
+  }
+  chart.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    pointer = event.pointerId;
+    chart.setPointerCapture(pointer);
+    scrub(event);
+  });
+  chart.addEventListener('pointermove', event => {
+    if (pointer === event.pointerId) scrub(event);
+  });
+  chart.addEventListener('lostpointercapture', () => { pointer = null; });
+  chart.addEventListener('keydown', event => {
+    const changes = {ArrowLeft: -.01, ArrowRight: .01, ArrowUp: .01, ArrowDown: -.01, PageUp: 1, PageDown: -1};
+    let f;
+    if (event.key === 'Home') f = 0;
+    else if (event.key === 'End') f = Beam.band;
+    else if (event.key in changes) f = roundHz(frequency + changes[event.key]);
+    else return;
+    event.preventDefault();
+    trial(f, true);
+  });
+
+  // Shared switch: same key, URL request and startup theme as the home page.
+  const themeSwitch = $('themeSwitch');
+  const showTheme = () => themeSwitch.setAttribute('aria-pressed', String(Theme.get() === 'dark'));
+  themeSwitch.addEventListener('click', () => {
+    Theme.set(Theme.get() === 'dark' ? 'light' : 'dark');
+    showTheme();
+    readChartColors();
+    plot();
+  });
+
+  function chooseSheet(name) {
+    all('[data-sheet]').forEach(button => {
+      const selected = button.dataset.sheet === name;
+      pressed(button, selected);
+      $('sheet-' + button.dataset.sheet).hidden = !selected;
+    });
+    $('notesBody').scrollTop = 0;
+  }
+  function showNotes(name) {
+    chooseSheet(name);
+    notebook.showModal();
+    schedule();
+  }
+  $('openNotes').addEventListener('click', () => showNotes('model'));
+  all('[data-sheet]').forEach(button => button.addEventListener('click', () => chooseSheet(button.dataset.sheet)));
+  all('[data-notes]').forEach(button => button.addEventListener('click', () => showNotes(button.dataset.notes)));
+  $('closeNotes').addEventListener('click', () => notebook.close());
+  notebook.addEventListener('close', schedule);
+  notebook.addEventListener('click', event => {
+    if (event.target !== notebook) return;
+    const rect = notebook.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) notebook.close();
+  });
+  $('runTests').addEventListener('click', () => {
+    const rows = runBeamTests();
+    const count = rows.filter(row => row.ok).length;
+    $('summary').className = count === rows.length ? 'positive' : 'negative';
+    write('summary', `${count} of ${rows.length} passed`);
+    $('testResults').innerHTML = rows.map(row => `<div class="test-line">
+      <svg class="icon ${row.ok ? 'positive' : 'negative'}" aria-hidden="true"><use href="#i-${row.ok ? 'check' : 'close'}"/></svg>
+      <div><strong>${row.name}</strong><p>${row.ok ? 'Pass' : 'Fail'} · ${row.detail}</p></div></div>`).join('');
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || notebook.open || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+    const key = event.key.toLowerCase();
+    if (key === 'p') togglePause();
+    else if (key === 'r') reset();
+    else if (key === ' ' && !event.target.closest('button, a, input, summary')) pressAction();
+    else return;
+    event.preventDefault();
+  });
+  document.addEventListener('visibilitychange', schedule);
+  window.addEventListener('resize', resize);
+  if ('ResizeObserver' in window) {
+    const observer = new ResizeObserver(resize);
+    observer.observe($('scene'));
+    observer.observe($('chartBox'));
+  }
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(entries => {
+      inView = entries[0].isIntersecting;
+      schedule();
+    }).observe($('scene'));
+  }
+  $('mass').max = Beam.massCap;
+  $('rhythm').max = Beam.band;
+  write('targetValue', (1000 * Beam.limit).toFixed(2) + ' mm');
+  prepareShapes();
+  showTheme();
+  readChartColors();
+  openView('play');
+})();
+</script>
+</body>
+</html>

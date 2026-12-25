@@ -1,0 +1,2414 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0
+     Chasing a Satellite. This page is the complete offline source.
+     For the model, tests and interface, find the three scripts at the end:
+     orbit-physics, physics-tests and flight-display. Artwork is original SVG.
+     No imports, tracking, accounts or network requests. Only the theme is stored.
+     License for the code and artwork: Model & tests > Sources. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Fly a spacecraft, predict its orbit and try to dock with a space station. A free, open-source orbital mechanics experiment for the browser.">
+<title>Chasing a Satellite</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23143346'/%3E%3Ccircle cx='20' cy='20' r='9' fill='%234bd7d3'/%3E%3Cellipse cx='20' cy='20' rx='17' ry='6' transform='rotate(-36 20 20)' stroke='white' stroke-width='1.8' fill='none'/%3E%3Ccircle cx='31' cy='10' r='4' fill='%23ff8846'/%3E%3C/svg%3E">
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --teal: #047f83;
+  --ink-teal: #096369;
+  --orange: #ff783d;
+  --rust: #bd440e;
+  --danger: #b83329;
+  --green: #13754f;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(382px, min(52vh, 38vw), 536px);
+  --data-height: clamp(214px, min(29vh, 23vw), 292px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background: #f4f6f6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 3px solid #05799b;
+  outline-offset: 4px;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+[hidden] { display: none !important; }
+::selection { background: #b6ece6; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+sub { font-size: .73em; vertical-align: -.23em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: #fff; border-bottom: 1px solid var(--faint); }
+.top-inner { min-height: var(--top-height); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(19px, 1.62vw, 24px); font-weight: 750; letter-spacing: -.043em; line-height: 1.1; white-space: nowrap; }
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: #f0f4f5; }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  letter-spacing: -.015em;
+  font-weight: 590;
+  color: #435b68;
+  min-height: 40px;
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  border-radius: 10px;
+}
+.mode-nav button:hover, .notes-launch:hover, #closeNotes:hover { background: #e5edef; color: #0a4656; }
+.mode-nav [aria-pressed="true"] { color: #fff; background: #163945; box-shadow: 0 2px 4px #11293720; }
+.mode-nav [aria-pressed="true"]:hover { background: #224d5a; color: #fff; }
+.mode-nav button:first-child .icon { width: 1.13em; fill: currentColor; stroke-width: 1.25; }
+.notes-launch { font-size: 14px; font-weight: 610; color: #304d5a; border: 1px solid #d4dfe3; border-radius: 11px; padding: 0 15px; min-height: 41px; }
+.notes-launch .icon { width: 19px; height: 19px; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene { border-radius: var(--radius); min-width: 0; box-shadow: 0 2px 5px #1a354307, 0 1px 1px #1a354305; }
+.panel { background: #fff; border: 1px solid #dfe6e8; padding: var(--pad); }
+h2 { display: flex; align-items: center; gap: .54em; font-weight: 710; font-size: clamp(18px, 1.39vw, 21px); line-height: 1.3; letter-spacing: -.032em; }
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+p { color: var(--muted); line-height: 1.55; font-size: 15px; }
+/* Light or dark switch */
+.tools { display: flex; gap: 8px; }
+.theme-switch { width: 41px; min-height: 41px; border: 1px solid #d4dfe3; border-radius: 11px; color: #304d5a; }
+.theme-switch:hover { background: #e5edef; }
+.theme-switch .icon { width: 20px; height: 20px; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+@media (max-width: 860px) { .theme-switch { width: 36px; min-height: 36px; } }
+
+
+:root {
+  --card: #fff;
+  --panel-line: #dfe6e8;
+  --tile: #eff4f5;
+  --soft: #e1f4f3;
+  --rail: #dde6e9;
+  --filled: #163945;
+  --on-filled: #fff;
+  --chip-bg: #edf3f5;
+  --success-bg: #ddf6ec;
+  --alert-bg: #ffeadf;
+  --chart-grid: #dce5e9;
+  --chart-now: #9bb1bc;
+  --chart-ship: #eb5a20;
+  --chart-station: #067f86;
+  --symbol-dot: #fe8544;
+  --status-bg: #fbfffff7;
+  --status-color: #163a50;
+}
+.pair { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+b { font-weight: 670; }
+main { padding-bottom: max(var(--gutter), env(safe-area-inset-bottom)); }
+main section, aside { min-width: 0; }
+/* Station camera. The painted backdrop is static, the paths and symbols are independent. */
+.scene {
+  grid-area: scene;
+  min-height: var(--scene-height);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #132e61;
+  color: #fff;
+}
+canvas, .vista, #actors, #planet {
+  position: absolute;
+  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.scene-bar {
+  position: absolute;
+  inset: 21px 21px auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 5px;
+}
+.transport { display: flex; gap: 9px; }
+.transport button, .view-name {
+  background: var(--status-bg);
+  color: var(--status-color);
+  box-shadow: 0 2px 9px #04193421;
+}
+.transport button { width: 40px; height: 40px; border-radius: 11px; }
+.transport button:focus-visible { outline-color: #8ff9ff; outline-offset: 3px; }
+.transport button:hover:enabled { background: #e5f8ff; }
+.transport .icon { width: 20px; height: 20px; stroke-width: 2.35; }
+.view-name, #predict {
+  font-size: 14px;
+  font-weight: 660;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  line-height: 1.12;
+}
+.view-name { display: flex; align-items: center; gap: 9px; border-radius: 30px; padding: 11px 15px; }
+.led { width: 9px; height: 9px; border-radius: 50%; background: #16af82; box-shadow: 0 0 0 3px #23bc8e22; }
+.view-name[data-state="paused"] .led { background: #83a2ba; box-shadow: none; }
+.view-name[data-state="fast"] .led, .view-name[data-state="timeout"] .led { background: #e45431; box-shadow: none; }
+#predict { padding-inline: 13px; gap: 10px; width: auto; }
+.switch { width: 31px; height: 18px; background: #879aa8; border-radius: 20px; padding: 3px; }
+.switch::after { content: ""; display: block; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .14s; }
+#predict[aria-pressed="true"] .switch { background: #038481; }
+#predict[aria-pressed="true"] .switch::after { transform: translateX(13px); }
+.pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 6px;
+  color: #fff;
+  background: #0b173996;
+  border: 1px solid #d2f4ff4a;
+  border-radius: 22px;
+  font-size: 14px;
+  letter-spacing: -.006em;
+  font-weight: 650;
+  line-height: 1.1;
+  pointer-events: none;
+  text-shadow: 0 1px 3px #07133166;
+}
+.pin::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--symbol-dot); }
+.pin.base::before { background: #49f5e0; }
+#toast {
+  position: absolute;
+  left: 50%; bottom: 21%;
+  padding: 9px 16px;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  border: 1px solid #bde6ff54;
+  box-shadow: 0 3px 12px #07103644;
+  color: white;
+  background: #132640ef;
+  width: max-content;
+  max-width: 90%;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+#toast.success { background: #0e574d; }
+#toast.failure { background: #883921; }
+.telemetry {
+  position: absolute;
+  left: var(--pad); right: var(--pad); bottom: 5%;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  text-shadow: 0 1px 5px #051a3b9c;
+}
+.reading { display: grid; gap: 4px; line-height: 1.12; }
+.reading + .reading { margin-left: clamp(19px, 2vw, 34px); padding-left: clamp(19px, 2vw, 34px); border-left: 1px solid #dbf3ff63; }
+.reading > span { font-size: 13px; font-weight: 550; color: #e0efff; }
+.reading strong { font-size: clamp(22px,1.82vw,28px); font-weight: 660; letter-spacing: -.032em; white-space: nowrap; }
+.reading small { font-size: .70em; font-weight: 560; letter-spacing: -.02em; }
+.clock { display: flex; align-items: center; gap: 7px; align-self: flex-end; margin-left: auto; padding-bottom: 3px; font-size: 15px; font-weight: 600; }
+.clock .icon { width: 18px; height: 18px; }
+.nightLights { display: none; }
+
+/* Flight controls */
+.controls { grid-area: controls; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.intro p { margin-top: 11px; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.5; }
+#controlHeading { font-size: clamp(21px, 1.67vw, 25px); }
+#controlHeading .icon { width: 1.06em; height: 1.06em; }
+.controls label, #speedLabel { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.controls output { font-weight: 720; font-size: clamp(30px, 2.35vw, 37px); line-height: 1.14; letter-spacing: -.043em; color: var(--rust); white-space: nowrap; }
+.controls output small { font-size: .58em; letter-spacing: -.012em; font-weight: 610; }
+.slider { display: flex; gap: 12px; align-items: center; margin: 8px 0 16px; }
+.slider button { width: 35px; height: 35px; flex-shrink: 0; color: var(--ink); border-radius: 10px; border: 1px solid var(--panel-line); }
+.slider button:hover:enabled { background: var(--tile); }
+.slider .icon { width: 18px; height: 18px; stroke-width: 2.3; }
+#power {
+  --fill: 29.65%;
+  --track: linear-gradient(90deg,var(--orange) var(--fill),var(--rail) var(--fill));
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  height: 37px;
+  cursor: pointer;
+  background: transparent;
+  border-radius: 10px;
+  touch-action: pan-y;
+}
+#power::-webkit-slider-runnable-track { height: 8px; border-radius: 6px; background: var(--track); }
+#power::-moz-range-track { height: 8px; border-radius: 6px; background: var(--track); }
+#power::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--orange);
+  border: 3px solid #fff;
+  width: 25px; height: 25px;
+  border-radius: 50%;
+  margin-top: -8.5px;
+  box-shadow: 0 1px 5px #6b290f47;
+}
+#power::-moz-range-thumb { background: var(--orange); width: 19px; height: 19px; border-radius: 50%; border: 3px solid white; box-shadow: 0 1px 5px #6b290f47; }
+.burn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.burn-btn { min-height: 54px; border-radius: 13px; font-size: clamp(16px,1.18vw,18px); letter-spacing: -.016em; font-weight: 680; }
+.burn-btn .icon { stroke-width: 2.35; }
+#forward { background: var(--orange); color: #331705; }
+#backward { background: var(--soft); color: var(--ink-teal); }
+#forward:hover:enabled { background: #ff935d; }
+#backward:hover:enabled { background: #c6efeb; }
+.warp { padding-top: 19px; border-top: 1px solid var(--faint); }
+#lapClock { color: var(--muted); font-size: 13px; font-weight: 520; }
+.rates { display: flex; background: var(--tile); padding: 4px; gap: 3px; border-radius: 12px; margin-top: 11px; }
+.rates button { flex: 1; font-size: 14px; min-height: 37px; border-radius: 9px; color: var(--muted); font-weight: 640; }
+.rates button:hover { color: var(--ink); background: var(--rail); }
+.rates [aria-pressed="true"] { color: var(--on-filled); background: var(--filled); box-shadow: 0 1px 4px #102e4412; }
+.rates [aria-pressed="true"]:hover { color: var(--on-filled); background: var(--filled); }
+
+/* Earth scale and time series */
+.orbit-panel { grid-area: plot; display: grid; grid-template-columns: minmax(151px, 25%) minmax(0, 1fr); padding-bottom: calc(var(--pad) * .68); }
+.earth-column, .graph-column { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
+.earth-column { padding-right: 16px; }
+.earth-column h2 { justify-content: center; white-space: nowrap; }
+.graph-column { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+.graph-column h2 { white-space: nowrap; gap: .45em; }
+.graph-column h2 span { color: var(--muted); font-size: .78em; letter-spacing: 0; font-weight: 560; margin-left: -.28em; }
+#map, .graph { flex: 1; position: relative; min-height: 122px; }
+#map { margin: -4px 0 -3px; }
+.legend, .legend span, .comparison span { display: flex; align-items: center; }
+.legend { gap: clamp(12px, 1.2vw, 20px); }
+.legend span, .comparison span { gap: 7px; font-size: 13px; font-weight: 550; color: var(--muted); white-space: nowrap; }
+.base-key, .you-key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--chart-ship); }
+.base-key { background: var(--chart-station); }
+.forecast-key { width: 21px; border-top: 2.5px dashed var(--chart-ship); }
+.insights { grid-area: insights; display: flex; min-width: 0; }
+.info-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 11px; }
+.metric { font-size: 15px; line-height: 1.4; color: var(--muted); }
+.metric b { color: var(--ink); white-space: nowrap; letter-spacing: -.01em; }
+.chip { font-size: 13px; font-weight: 660; letter-spacing: -.01em; color: var(--ink); background: var(--chip-bg); padding: 6px 11px; border-radius: 10px; white-space: nowrap; line-height: 1.22; }
+.chip.success { color: var(--green); background: var(--success-bg); }
+.chip.failure { color: var(--rust); background: var(--alert-bg); }
+.comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.comparison > div + div { padding-left: 20px; border-left: 1px solid var(--faint); }
+.comparison b { letter-spacing: -.02em; font-size: clamp(16px,1.25vw,19px); display: block; margin-top: 4px; white-space: nowrap; }
+#observation { font-size: 14.5px; line-height: 1.44; }
+.fuel-line { height: 8px; border-radius: 8px; margin-top: 8px; background: var(--rail); overflow: hidden; }
+.fuel-line i { display: block; height: 100%; background: var(--orange); }
+
+/* Study panels */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; gap: var(--pad); grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 22px; }
+.columns > article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+h3 { font-size: 17px; letter-spacing: -.022em; font-weight: 690; line-height: 1.3; }
+.lessons h3 { display: flex; align-items: center; gap: 9px; }
+.lessons h3 span { display: grid; place-items: center; font-size: 14px; color: var(--ink-teal); background: var(--soft); width: 28px; height: 28px; border-radius: 50%; }
+.columns p { margin-top: 9px; }
+.text-link { color: var(--ink-teal); font-size: 14px; font-weight: 640; min-height: 30px; }
+.text-link:hover { text-decoration: underline; }
+.equation { display: grid; place-items: center; min-height: 82px; font-size: clamp(18px,1.45vw,22px); line-height: 1.5; margin-top: 10px; border-radius: 12px; padding: 12px 6px; background: var(--tile); }
+.equation math { font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; math-style: normal; }
+.live { font-size: 15px; color: var(--ink-teal); font-weight: 660; margin-top: 13px; }
+
+/* Offline reference sheet */
+dialog {
+  width: min(660px, 94%);
+  height: min(770px, 90vh);
+  max-height: 94dvh;
+  padding: 0;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 24px 88px #06142b45;
+}
+dialog[open] { display: flex; flex-direction: column; }
+body:has(dialog[open]) { overflow: hidden; }
+dialog::backdrop { background: #03132485; }
+.dialog-head { padding: 21px var(--pad) 9px; }
+.dialog-head h2 { font-size: 22px; }
+#closeNotes { background: var(--tile); width: 38px; height: 38px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 25px; padding-inline: var(--pad); border-bottom: 1px solid var(--panel-line); }
+.sheet-nav button { border-bottom: 3px solid transparent; min-height: 43px; margin-bottom: -1px; font-size: 15px; color: var(--muted); }
+.sheet-nav [aria-pressed="true"] { color: var(--ink-teal); border-color: var(--teal); }
+.sheet-nav button:hover { color: var(--teal); }
+.sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--pad); }
+.sheet-body:focus-visible { outline: 2px solid var(--teal); outline-offset: -4px; }
+.sheet-body p, .sheet-body li { margin-top: 9px; font-size: 15px; line-height: 1.58; color: var(--muted); }
+.sheet-body b { color: var(--ink); }
+.sheet-body h3:not(:first-child) { margin-top: 25px; }
+.sheet-body ul { padding-left: 21px; margin-block: 12px; }
+.sheet-body .equation { font-size: 19px; min-height: 59px; }
+.test-action { margin-top: 18px; }
+#runTests { min-height: 42px; background: var(--filled); color: var(--on-filled); font-size: 15px; border-radius: 11px; padding: 0 16px; }
+#runTests:hover { opacity: .88; }
+#testResults { padding: 0; margin: 15px 0 0; list-style: none; }
+#testResults li { padding: 13px 0; margin: 0; border-bottom: 1px solid var(--faint); font-size: 14px; }
+#testResults .pair { margin-bottom: 3px; }
+#testSummary.success, #testResults .success { color: var(--green); }
+#testSummary.failure, #testResults .failure { color: var(--danger); }
+.license { margin-top: 14px; padding: 12px 18px 18px; background: var(--tile); border-radius: 12px; }
+.license p { font-size: 13.5px; }
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f0f5; --muted: #a5b5c2; --faint: #2b3a49;
+  --teal: #3fc9c3; --ink-teal: #74dcd5; --orange: #ff7f47; --rust: #ffa273; --danger: #ff9385; --green: #63dba7;
+  --card: #18222f;
+  --panel-line: #2b3a49;
+  --tile: #0f1825;
+  --soft: #183e47;
+  --rail: #33465a;
+  --filled: #d9f3f0;
+  --on-filled: #0d2c33;
+  --chip-bg: #233749;
+  --success-bg: #174237;
+  --alert-bg: #422d27;
+  --chart-grid: #314456;
+  --chart-now: #8296aa;
+  --chart-ship: #ff8d57;
+  --chart-station: #3fc9c3;
+  --status-bg: #1b2844f5;
+  --status-color: #eef5ff;
+  background: #0f1722;
+}
+[data-theme="dark"] ::selection { background: #17605f; }
+[data-theme="dark"] :is(button, input, a, summary):focus-visible { outline-color: #6fd3f2; }
+[data-theme="dark"] :is(.top, .panel, dialog) { background: #18222f; }
+[data-theme="dark"] .panel { border-color: #263442; }
+[data-theme="dark"] .mode-nav { background: #0f1722; }
+[data-theme="dark"] .mode-nav button { color: #b3c3cf; }
+[data-theme="dark"] :is(.notes-launch, .theme-switch) { color: #cfdbe3; border-color: #364859; }
+[data-theme="dark"] :is(.mode-nav button, .notes-launch, .theme-switch):hover { background: #26364a; color: #fff; }
+[data-theme="dark"] #closeNotes:hover { background: #34475c; color: #fff; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"] { background: #d9f3f0; color: #0d2c33; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"]:hover { background: #fff; color: #0d2c33; }
+
+[data-theme="dark"] #backward:hover:enabled { background: #1e505b; }
+[data-theme="dark"] .transport button:hover:enabled { background: #354671; }
+[data-theme="dark"] .transport button, [data-theme="dark"] .view-name { box-shadow: inset 0 0 0 1px #95b6f02e; }
+[data-theme="dark"] #predict .switch { background: #495d77; }
+[data-theme="dark"] #predict[aria-pressed="true"] .switch { background: #25a9a5; }
+[data-theme="dark"] .sheet-body p, [data-theme="dark"] .sheet-body li { color: #bdcad4; }
+[data-theme="dark"] #space stop:first-child { stop-color: #070c24; }
+[data-theme="dark"] #space stop:nth-child(2) { stop-color: #151942; }
+[data-theme="dark"] #space stop:nth-child(3) { stop-color: #2e2c66; }
+[data-theme="dark"] #space stop:nth-child(4) { stop-color: #703e8e; }
+[data-theme="dark"] #nebula stop:first-child { stop-color: #9167e8; }
+[data-theme="dark"] #nebula stop:nth-child(2) { stop-color: #7e349a; }
+[data-theme="dark"] #dust stop:first-child { stop-color: #516cdb; }
+[data-theme="dark"] #sea stop:first-child { stop-color: #87c6ff; }
+[data-theme="dark"] #sea stop:nth-child(2) { stop-color: #305296; }
+[data-theme="dark"] #sea stop:nth-child(3) { stop-color: #152764; }
+[data-theme="dark"] #sea stop:nth-child(4) { stop-color: #081733; }
+[data-theme="dark"] #sea stop:nth-child(5) { stop-color: #0b122a; }
+[data-theme="dark"] #land stop:first-child { stop-color: #344984; }
+[data-theme="dark"] #land stop:nth-child(2) { stop-color: #182653; }
+[data-theme="dark"] #land stop:last-child { stop-color: #111835; }
+[data-theme="dark"] .nightLights { display: inline; }
+[data-theme="dark"] .daylight { display: none; }
+[data-theme="dark"] .ground { stroke: #845988; }
+[data-theme="dark"] .clouds { opacity: .28; }
+[data-theme="dark"] #air stop { stop-color: #9183ef; }
+[data-theme="dark"] #rimGlow stop { stop-color: #c7bbff; }
+[data-theme="dark"] #corona stop { stop-color: #95c3ff; }
+
+/* Same two-column workspace as the other experiments, stacked on narrow screens. */
+@media (max-height: 800px) and (min-width: 861px) {
+  :root { --gutter: 18px; --pad: 23px; --gap: 17px; --top-height: 70px; --scene-height: clamp(356px, 52.6vh, 416px); --data-height: clamp(194px, 28.5vh, 222px); }
+  .controls { gap: 13px; }
+  .intro p { margin-top: 7px; }
+  .warp { padding-top: 14px; }
+  .slider { margin: 4px 0 12px; }
+  .burn-btn { min-height: 48px; }
+  .rates { margin-top: 9px; }
+  .info-body { gap: 8px; }
+  .graph-column, .earth-column { gap: 8px; }
+}
+@media (max-height: 705px) and (min-width: 861px) {
+  :root { --gutter: 14px; --top-height: 62px; --scene-height: 338px; --data-height: 179px; --gap: 14px; --pad: 18px; }
+  .mode-nav { padding: 4px; }
+  .mode-nav button { min-height: 36px; }
+  .intro p { font-size: 15px; line-height: 1.4; }
+  .controls { gap: 10px; }
+  .controls output { font-size: 28px; }
+  .slider { margin: 2px 0 9px; }
+  .slider button { height: 32px; width: 32px; }
+  .burn-btn { min-height: 45px; }
+  .warp { padding-top: 10px; }
+  .rates { margin-top: 7px; }
+  .rates button { min-height: 32px; }
+  .reading strong { font-size: 21px; }
+  #map, .graph { min-height: 110px; }
+}
+@media (max-width: 1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1.94fr) minmax(335px, 1fr); }
+  .reading + .reading { margin-left: 19px; padding-left: 19px; }
+  .columns { gap: 18px; }
+  .columns > article + article { padding-left: 18px; }
+  .earth-column { padding-right: 14px; }
+  .graph-column { padding-left: 16px; }
+  .orbit-panel { grid-template-columns: 142px minmax(0, 1fr); }
+  .orbit-panel h2 { gap: 6px; font-size: 17px; }
+  .orbit-panel .icon { width: 18px; }
+  .legend { gap: 10px; }
+  .legend span { gap: 5px; font-size: 12.5px; }
+  .forecast-key { width: 17px; }
+  .comparison > div + div { padding-left: 13px; }
+  .metric { font-size: 14px; }
+}
+@media (min-width: 861px) and (max-width: 1030px) {
+  :root { --pad: 18px; }
+  .notes-launch span { display: none; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .intro p { font-size: 14.5px; }
+  .burn-btn { font-size: 15.5px; }
+  .reading strong { font-size: 20px; }
+  .reading > span { font-size: 12px; }
+  .reading + .reading { margin-left: 13px; padding-left: 13px; }
+  .clock { font-size: 13px; gap: 5px; }
+  .pin { font-size: 12.5px; }
+  .equation { font-size: clamp(14.5px, 1.62vw, 16px); }
+  .extra h3 { font-size: 16px; }
+  #controlHeading { font-size: 20px; }
+  .scene-bar { inset: 16px 16px auto; }
+  .graph-column .pair { flex-wrap: wrap; gap: 6px; }
+  .orbit-panel { grid-template-columns: minmax(120px, 28%) minmax(0,1fr); }
+  .orbit-panel h2 { font-size: 16px; }
+  .orbit-panel h2 .icon { display: none; }
+  .legend span { font-size: 12px; }
+}
+@media (max-width: 860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; --scene-height: clamp(255px, 54vw, 385px); }
+  .wrap { width: min(94%, 720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .notes-launch { min-height: 36px; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: var(--scene-height) auto auto 217px; grid-template-areas: "scene" "controls" "insights" "plot"; }
+  .scene-bar { inset: 15px 15px auto; }
+  .controls { gap: 14px; }
+  .intro p { margin-top: 6px; line-height: 1.42; }
+  #controlHeading { font-size: 20px; }
+  .slider { margin: 3px 0 11px; }
+  .warp { padding-top: 12px; }
+  .rates { margin-top: 8px; }
+  .burn-btn { min-height: 50px; }
+  .reading strong { font-size: 21px; }
+  .reading + .reading { padding-left: 13px; margin-left: 13px; }
+  .clock { font-size: 14px; }
+  .columns { grid-template-columns: 1fr; gap: 22px; margin-top: 19px; }
+  .columns > article + article { border: 0; padding: 0; }
+  .equation { min-height: 54px; }
+  .extra .pair { flex-wrap: wrap; gap: 12px; }
+  .orbit-panel { grid-template-columns: minmax(128px, 26%) minmax(0,1fr); }
+  .graph-column .pair { flex-wrap: wrap; gap: 6px; }
+  .info-body { gap: 13px; }
+  .metric { font-size: 15px; }
+}
+@media (max-width: 580px) {
+  :root { --pad: 17px; --gutter: 12px; --gap: 12px; --radius: 16px; --scene-height: clamp(248px, 65vw, 314px); }
+  .wrap { width: calc(100% - 24px); }
+  .top-inner { row-gap: 10px; padding-block: 10px; }
+  h1 { font-size: 18px; gap: 8px; }
+  .logo { width: 32px; height: 32px; }
+  .notes-launch { padding: 0; width: 36px; }
+  .notes-launch span, .mode-nav .icon, .wide { display: none; }
+  .mode-nav button { padding: 0 4px; font-size: 13px; font-weight: 620; }
+  .mode-nav { gap: 0; }
+  .tools { gap: 6px; }
+  .scene-bar { inset: 11px 11px auto; }
+  .view-name, #predict { font-size: 12px; gap: 6px; }
+  .view-name { padding: 10px 11px; }
+  .led { width: 7px; height: 7px; }
+  .transport { gap: 6px; }
+  .transport button { width: 35px; height: 35px; border-radius: 10px; }
+  .transport .icon { width: 17px; height: 17px; }
+  #predict { padding: 0 9px; }
+  .pin { gap: 5px; font-size: 11px; border-radius: 16px; padding: 4px 7px; }
+  .pin::before { width: 6px; height: 6px; }
+  .telemetry { left: 13px; right: 13px; bottom: 11px; justify-content: space-between; }
+  .reading { gap: 3px; }
+  .reading > span { font-size: 11px; }
+  .reading strong { font-size: clamp(15px, 4.05vw, 19px); }
+  .reading + .reading { margin: 0; padding-left: clamp(7px, 2vw, 12px); }
+  .clock { margin: 0; display: grid; justify-items: end; font-size: 12px; gap: 4px; padding-bottom: 1px; }
+  .clock .icon { width: 13px; height: 13px; }
+  #toast { font-size: 12px; padding: 7px 12px; }
+  .controls { gap: 12px; }
+  .intro p { font-size: 14px; margin-top: 5px; }
+  #controlHeading { font-size: 19px; }
+  .controls label, #speedLabel { font-size: 15px; }
+  .controls output { font-size: 26px; }
+  .slider { margin: 3px 0 10px; }
+  .burn-btn { font-size: 16px; gap: .4em; min-height: 48px; }
+  #lapClock { font-size: 12px; }
+  .rates button { min-height: 36px; }
+  .warp { padding-top: 12px; }
+  .info-body { gap: 11px; }
+  .metric { font-size: 14px; }
+  .workspace { grid-template-rows: var(--scene-height) auto auto 185px; }
+  .orbit-panel { grid-template-columns: 31% minmax(0, 1fr); padding: 16px 12px 10px; }
+  .orbit-panel h2 { font-size: 15px; }
+  .orbit-panel .icon { display: none; }
+  .graph-column { gap: 5px; padding-left: 11px; }
+  .earth-column { gap: 5px; padding-right: 8px; }
+  .graph-column .pair { align-items: flex-start; flex-direction: column; }
+  #map, .graph { min-height: 78px; }
+  .legend { gap: 9px; }
+  .legend span { font-size: 11px; gap: 4px; }
+  .base-key, .you-key { width: 8px; height: 8px; }
+  .forecast-key { width: 13px; }
+  .equation { font-size: 18px; }
+  .dialog-head { padding-top: 14px; }
+  .dialog-head h2 { font-size: 20px; }
+  .sheet-body { padding-bottom: 26px; }
+  .sheet-nav { gap: 19px; }
+  .sheet-body p, .sheet-body li { font-size: 14px; }
+}
+@media (max-width: 370px) {
+  .wrap { width: calc(100% - 16px); }
+  :root { --pad: 14px; --gutter: 9px; --gap: 9px; }
+  .mode-nav button { font-size: 11.8px; padding: 0 2px; }
+  h1 { font-size: 17px; }
+  .burn-btn { font-size: 14px; }
+  .scene-bar { inset: 9px 8px auto; }
+  .view-name, #predict { font-size: 11.5px; }
+  .transport { gap: 5px; }
+  .view-name { padding-inline: 9px; }
+  .telemetry { left: 9px; right: 9px; }
+  .reading > span, .clock { font-size: 10.5px; }
+  .reading strong { font-size: 14px; }
+  .legend { gap: 6px; }
+  .legend span { font-size: 10px; }
+  .orbit-panel h2 { font-size: 14px; }
+  .orbit-panel { padding-inline: 8px; }
+  .equation { font-size: 16px; }
+}
+@media (max-width: 580px) and (max-height: 720px) {
+  :root { --gap: 9px; --pad: 14px; --scene-height: clamp(213px, 35vh, 242px); }
+  .top-inner { row-gap: 8px; padding-block: 8px; }
+  .mode-nav button { min-height: 34px; }
+  .controls { gap: 9px; }
+  .warp { padding-top: 8px; }
+  .slider { margin-bottom: 7px; }
+  .rates { margin-top: 5px; }
+}
+@media (prefers-reduced-motion: reduce) { button, .switch::after { transition: none; } }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.8q0-1.8 1.6-.8L19 11q1.7 1 0 2L7.6 20Q6 21 6 19.2z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.6"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 4h4m-2-4v-6m-2-2 2 2 2-2"/></symbol>
+    <symbol id="i-math" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M7 4h10v5q0 6-5 6T7 9zM7 6H3q0 6 5 6M17 6h4q0 6-5 6m-4 3v5m-4 1h8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 14a9.5 9.5 0 0 1-11-11A9.3 9.3 0 1 0 21 14z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8.1 8.1 0 1 1 2 8M4 4v6h6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2.7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M21 12H3l7.5-7.5M3 12l7.5 7.5"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M3 12h18l-7.5-7.5M21 12l-7.5 7.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h4m4.5 0H21M3 18h9.5m4.5 0h4M3 12h10.5m4.5 0h3"/><circle cx="9" cy="6" r="2.15"/><circle cx="15" cy="18" r="2.15"/><circle cx="16" cy="12" r="2.15"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.8"/><ellipse cx="12" cy="12" rx="11.8" ry="3.7" transform="rotate(-33 12 12)"/><circle cx="16.3" cy="5.6" r="2.2" fill="currentColor"/></symbol>
+    <symbol id="i-path" viewBox="0 0 24 24"><path d="M2 18C5 20 9 6 14 7s5 3 8-2"/><path d="M3 4v16h18"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 12h5l4-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4c7-4 7 4 15 0v10c-8 4-8-4-15 0"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 10-11"/></symbol>
+    <!-- A little one-seat orbital tug. Local origin is at (180,100). -->
+    <linearGradient id="ceramic" x2="0" y2="1">
+      <stop stop-color="#fff8d8"/><stop offset=".21" stop-color="#fffff9"/>
+      <stop offset=".50" stop-color="#e4ecf5"/><stop offset=".72" stop-color="#acc0dc"/>
+      <stop offset=".89" stop-color="#6e88af"/><stop offset="1" stop-color="#bdefff"/>
+    </linearGradient>
+    <linearGradient id="paint" x2="0.08" y2="1">
+      <stop stop-color="#ffe490"/><stop offset=".21" stop-color="#ffac3f"/>
+      <stop offset=".45" stop-color="#ff7726"/><stop offset=".71" stop-color="#fa4d1c"/>
+      <stop offset=".9" stop-color="#b4331c"/><stop offset="1" stop-color="#ff905e"/>
+    </linearGradient>
+    <linearGradient id="graphite" x2="0" y2="1">
+      <stop stop-color="#31496a"/><stop offset=".16" stop-color="#6b83a4"/>
+      <stop offset=".34" stop-color="#3f5577"/><stop offset=".65" stop-color="#1d2d47"/>
+      <stop offset=".9" stop-color="#0d1930"/><stop offset="1" stop-color="#385580"/>
+    </linearGradient>
+    <linearGradient id="rail" x2="0" y2="1">
+      <stop stop-color="#fbffff"/><stop offset=".24" stop-color="#96b1d5"/>
+      <stop offset=".37" stop-color="#cedded"/><stop offset=".61" stop-color="#6b80a0"/>
+      <stop offset=".84" stop-color="#405478"/><stop offset="1" stop-color="#9fc5e6"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".62" y2="1">
+      <stop stop-color="#050f2c"/><stop offset=".33" stop-color="#0e3064"/>
+      <stop offset=".52" stop-color="#0b65a4"/><stop offset=".83" stop-color="#1cd0f1"/>
+      <stop offset="1" stop-color="#c7fff6"/>
+    </linearGradient>
+    <linearGradient id="wake">
+      <stop stop-color="#46beff" stop-opacity="0"/><stop offset=".48" stop-color="#12b9ff" stop-opacity=".78"/>
+      <stop offset=".88" stop-color="#67fdff"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <g id="exhaust">
+      <path fill="url(#wake)" d="M17 76q-59 2-149 24 72 18 149 24l10-24z"/>
+      <path fill="url(#wake)" d="M18 81q-46 3-136 19 79 15 136 19z"/>
+      <path fill="#ebffff" d="M18 87-49 100l67 13z"/><path fill="#fff" d="M18 91-62 100l80 9z"/>
+    </g>
+    <g id="trimJets" fill="#76edff">
+      <path d="M302 73 384 60l-77 22zM304 125l80 13-78-23z"/>
+      <path fill="#fff" d="M303 74 363 65l-58 14zM304 122l59 10-58-15z"/>
+    </g>
+    <g id="tug" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Far fins and attitude antenna -->
+      <g stroke="#17233b" stroke-width="3.5">
+        <path fill="url(#paint)" d="M56 75 35 20q-2-9 10-8l30 2q18 0 34 12l65 44z"/>
+        <path fill="url(#paint)" d="M56 122 35 180q-3 10 9 9l32-2q17 0 38-15l61-45z"/>
+        <path fill="none" d="M169 50 150 19" stroke-width="6"/>
+        <circle cx="148" cy="16" r="7" fill="#ff6325"/>
+      </g>
+      <path fill="#ffe3af" d="M39 17q2-4 12-3l29 3q13 1 24 9L147 56 97 29q-9-5-21-6z"/>
+      <path fill="#f8fbff" d="M55 15 76 66 62 69 43 15zM52 186 74 134 59 133 41 186z"/>
+      <path fill="#973123" d="M72 59 135 52 154 72 80 80zM48 151l91 3-52 19q-9 3-22 4l-22 1z" opacity=".66"/>
+      <path d="M80 182 49 185 61 182z" fill="#fff2c9"/>
+      <path d="M164 44 153 25" fill="none" stroke="#8eaccb" stroke-width="2.5"/>
+      <circle cx="146" cy="13.8" r="3.4" fill="#fffba8"/>
+      <!-- Nozzle bell, insulated rings and struts -->
+      <g stroke="#0e1d37" stroke-width="3.3">
+        <path d="M17 72q27 9 47 6v44q-25-1-47 6z" fill="url(#graphite)"/>
+        <rect x="8" y="68" width="14" height="64" rx="6" fill="url(#rail)"/>
+        <path d="M44 64h55v72H44q-15-39 0-72z" fill="url(#graphite)"/>
+        <path d="M63 57h43v86H63q-16-43 0-86z" fill="url(#rail)"/>
+      </g>
+      <path d="M55 68q-9 32 0 62" fill="none" stroke="#7ffbff" stroke-width="5"/>
+      <path fill="#d4faff" d="M10 76q0-6 6-5l3 1v9H10zM23 77l15 5-2 6-13-3z"/>
+      <path fill="#243752" d="M54 67h10l5 10H53zM52 115h17l-6 17h-8Z"/>
+      <path fill="#34d7ed" d="M12 85h3v32h-3z"/>
+      <!-- Nose coupling -->
+      <g stroke="#192c49" stroke-width="3">
+        <rect x="302" y="80" width="39" height="40" rx="6" fill="url(#graphite)"/>
+        <rect x="337" y="77" width="12" height="46" rx="5" fill="url(#rail)"/>
+      </g>
+      <path d="M333 82v36" fill="none" stroke="#60fbf8" stroke-width="3.5"/>
+      <!-- Pressure hull and its orange thermal jacket -->
+      <path d="M85 53q47-12 111-12 91 0 124 39 9 11 9 20t-9 20q-37 41-124 41-72 0-111-13-18-7-18-48t18-47z" fill="url(#ceramic)" stroke="#152742" stroke-width="4"/>
+      <path d="M86 54q23-7 67-10-24 53 0 113-40-3-66-11-18-7-18-46 0-38 17-46z" fill="url(#paint)"/>
+      <path fill="#19304a" d="M88 52Q62 101 89 150l-13-8q-24-43 0-82zM149 45l6-1q-21 53 1 113h-6q-24-55-1-112z"/>
+      <path fill="#f5eedb" d="M100 51q-23 48-1 98l-8-2q-23-48 0-94Z" opacity=".95"/>
+      <path fill="#ff5e1b" d="M279 58q24 6 40 24 17 19-2 37-17 16-38 22 15-18 15-41t-15-42z"/>
+      <path fill="#a93420" d="M287 129q25-7 39-24-8 23-47 36z"/>
+      <path fill="#ffad48" d="M281 59q26 9 38 24l-26-7z"/>
+      <path fill="#fff7d3" d="M86 62q10-11 91-18 42-2 86 10-67-8-119 3-29 1-58 5z"/>
+      <path d="M75 119q8 20 42 23 105 12 173-9-33 27-117 26-50-1-84-13-14-5-14-27z" fill="#294271" opacity=".35"/>
+      <path d="M91 145q57 17 135 11M281 68q17 35 0 65" stroke="#456180" stroke-width="2" opacity=".72" fill="none"/>
+      <path d="M150 54q59-10 129 4" fill="none" stroke="#fffffc" stroke-width="4"/>
+      <path fill="#fffadf" d="M116 74l4 11 12 1-9 7 2 12-10-7-10 6 3-11-9-8 12 1z"/>
+      <!-- Porthole with a layered metallic bezel and sky reflection -->
+      <circle cx="230" cy="95" r="44" fill="#192841" opacity=".3"/>
+      <circle cx="230" cy="92" r="42" fill="url(#rail)" stroke="#2f486a" stroke-width="3"/>
+      <circle cx="230" cy="92" r="35.5" fill="url(#glass)" stroke="#15253d" stroke-width="5"/>
+      <path d="M199 95a31.5 31.5 0 0 1 60-15q-39-7-60 15z" fill="#49cbfc" opacity=".52"/>
+      <path d="M205 82q4-15 22-17l4 7q-15 2-21 13z" fill="#fff" opacity=".96"/>
+      <path d="M200 109q45 9 60-22-5 29-30 32-20-2-30-10z" fill="#5ef3fa" opacity=".56"/>
+      <path d="m244 95 5 2-3 1-3 6-1-6-4-2 5-1 2-5z" fill="#b0fcff"/>
+      <circle cx="237" cy="68.5" r="3.8" fill="#faffff"/>
+      <path d="M204 66q10-12 26-12M206 122q10 10 27 9" fill="none" stroke="#fff" stroke-width="2.5"/>
+      <g fill="#2a405d"><circle cx="192" cy="92" r="2.3"/><circle cx="268" cy="92" r="2.3"/>
+        <path d="M160 79h5l-2 12h-5zm9 0h5l-2 12h-5zm9 0h5l-2 12h-5z"/>
+      </g>
+      <path fill="#f27924" d="M158 69h25l-1 5h-25z"/>
+      <!-- Near stabilizer, vents and running lights -->
+      <path d="M173 112q9 3 5 12-6 11-28 14l-66 8-16-7 43-20q15-7 26-7z" fill="#354669" opacity=".62"/>
+      <path d="M160 109q14 0 13 7-1 8-25 12l-73 7q-11 0-5-5l32-16q10-5 24-5z" fill="url(#paint)" stroke="#2f3550" stroke-width="2.5"/>
+      <path d="M72 131q33-21 52-20h33q-9 4-37 6z" fill="#ffdf87"/>
+      <path fill="#fff8d2" d="m90 121 7-4 8 14-9 1z"/>
+      <path d="M191 145h23" stroke="#263f64" stroke-width="6"/><path d="M193 145h14" stroke="#5af9fa" stroke-width="3"/>
+      <path d="M300 77h9m-9 46h9" stroke="#253954" stroke-width="5"/><path d="M303 77h4m-4 46h4" stroke="#fff9c7" stroke-width="2.5"/>
+    </g>
+
+    <!-- Research outpost, with four folding arrays and a viewing cupola. -->
+    <linearGradient id="cells" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#40baff"/><stop offset=".26" stop-color="#3b79ea"/>
+      <stop offset=".51" stop-color="#3055bc"/><stop offset=".7" stop-color="#43358b"/>
+      <stop offset="1" stop-color="#1d326d"/>
+    </linearGradient>
+    <linearGradient id="foil" x2="1" y2="0">
+      <stop stop-color="#a44f19"/><stop offset=".2" stop-color="#eb902c"/>
+      <stop offset=".44" stop-color="#ffdc79"/><stop offset=".6" stop-color="#fffccc"/>
+      <stop offset="1" stop-color="#dc7026"/>
+    </linearGradient>
+    <linearGradient id="coreHull" x2="1" y2="0">
+      <stop stop-color="#6383b3"/><stop offset=".17" stop-color="#c6dcf2"/>
+      <stop offset=".44" stop-color="#fffff6"/><stop offset=".67" stop-color="#d3e1f1"/>
+      <stop offset="1" stop-color="#405887"/>
+    </linearGradient>
+    <g id="arrayHalf">
+      <rect width="31" height="95" rx="2" fill="url(#cells)" stroke="#151d48" stroke-width="5"/>
+      <rect width="31" height="95" rx="2" fill="none" stroke="#ffd27b" stroke-width="2.6"/>
+      <path d="M0 12h31M0 24h31M0 36h31M0 48h31M0 60h31M0 72h31M0 84h31M10 0v95m11-95v95" stroke="#8dd9ff" fill="none" stroke-width="1.3" opacity=".87"/>
+      <path d="M0 48h31M0 2h31" fill="none" stroke="#fff5ce" stroke-width="2"/>
+      <path d="M1 26 30 6v12L1 39zM1 46l29-20v4L1 51z" fill="#8defff" opacity=".3"/>
+    </g>
+    <g id="wing">
+      <rect x="30" y="15" width="9" height="97" rx="3" fill="url(#foil)" stroke="#1e3651" stroke-width="2"/>
+      <use href="#arrayHalf"/><use href="#arrayHalf" x="38"/>
+      <path fill="#e6f6ff" d="M4 96h62v3H4z"/>
+      <rect x="27" y="100" width="16" height="10" rx="2" fill="url(#rail)" stroke="#163359" stroke-width="2"/>
+      <path fill="#8dfff9" d="M31 105h9v3h-9z"/>
+    </g>
+    <g id="arm">
+      <path d="M0 0h129v22H0z" fill="#1c3159" stroke="#142446" stroke-width="3"/>
+      <path d="M0 1h130M0 21h130M5 4l15 15L35 4l15 15L65 4l15 15L95 4l15 15 15-15" fill="none" stroke="#a9c8e5" stroke-width="4.2"/>
+      <path d="M0 2h130" stroke="#fffbd2" stroke-width="3.2"/>
+      <rect x="15" y="-5" width="23" height="32" rx="4" fill="url(#rail)" stroke="#172850" stroke-width="2"/>
+      <rect x="19" y="-2" width="15" height="25" rx="3" fill="url(#paint)"/>
+      <path d="M20 2h13" stroke="#fffac9" stroke-width="3"/>
+      <rect x="-4" y="3" width="8" height="16" rx="3" fill="url(#paint)"/>
+      <path d="M-2 4h4" stroke="#ffe896" stroke-width="4"/>
+    </g>
+    <g id="lab">
+      <path fill="url(#rail)" stroke="#192a49" stroke-width="3" d="M0 0h21v39H0z"/>
+      <rect x="-4" y="-3" width="7" height="45" rx="3" fill="url(#graphite)" stroke="#18243d" stroke-width="2"/>
+      <rect x="7" y="-1" width="4" height="40" fill="#89feff"/>
+      <path d="M14-1 24-10h48l9 10v39L70 48H23l-9-8z" fill="url(#ceramic)" stroke="#162745" stroke-width="3"/>
+      <path d="M23-9v56m41-56v56" fill="none" stroke="#8d9eb2" stroke-width="2.5"/>
+      <rect x="29" y="-10" width="10" height="57" fill="url(#paint)"/>
+      <rect x="39" y="3" width="30" height="19" rx="4" fill="#15294e"/>
+      <path fill="#47d8fe" d="M43 7h8v9h-8zM56 7h8v9h-8z"/>
+      <path d="M42 7h7m7 0h7" stroke="#f4ffff" stroke-width="3"/>
+      <path fill="#3c5875" d="M47 29h13v4H47z"/>
+      <path d="M25-7h38" stroke="#fffddd" stroke-width="3.5"/>
+    </g>
+    <g id="outpost" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="translate(200 130) skewX(-9) translate(-200 -130)">
+        <use href="#arm" x="38" y="119"/>
+        <use href="#arm" transform="translate(362 119) scale(-1 1)"/>
+        <use href="#wing" x="30" y="6"/><use href="#wing" x="301" y="6"/>
+        <use href="#wing" transform="translate(30 254) scale(1 -1)"/>
+        <use href="#wing" transform="translate(301 254) scale(1 -1)"/>
+      </g>
+      <!-- Mast, communications dish and connecting modules -->
+      <g stroke="#dde6fc" fill="none" stroke-width="4">
+        <path d="M167 116v-31l-24-21m7 11 1-40M231 104l18-36 22 2 5-27M165 157l-23 27h-24"/>
+      </g>
+      <path d="M230 107l25-41 18 1" fill="none" stroke="#f6bc4e" stroke-width="6"/>
+      <circle cx="151" cy="33" r="5" fill="#ffc363"/><circle cx="117" cy="184" r="4" fill="#ffd05a"/>
+      <g transform="translate(246 50) rotate(-32)">
+        <path d="M-5 17h10v25H-5z" fill="url(#coreHull)"/>
+        <path d="M-28-7Q-23 20 0 21T28-7z" fill="url(#coreHull)" stroke="#182c53" stroke-width="2"/>
+        <ellipse cy="-7" rx="28" ry="7.5" fill="#7184ae" stroke="#fffbdf" stroke-width="3"/>
+        <path d="M-14-5 0-23 14-5" fill="none" stroke="#e7edfb" stroke-width="3"/>
+        <circle cy="-23" r="4" fill="#70ffff"/>
+      </g>
+      <path d="M176 105V55l10-10h27l11 10v50z" fill="url(#coreHull)" stroke="#243452" stroke-width="3"/>
+      <path fill="url(#foil)" d="M176 60h48v10h-48zM176 81h48v6h-48z"/>
+      <rect x="183" y="37" width="34" height="10" rx="4" fill="url(#graphite)" stroke="#cfebff" stroke-width="2"/>
+      <path fill="#172b4a" d="M189 72h18v5h-18z"/>
+      <path fill="url(#coreHull)" stroke="#172849" stroke-width="3" d="M174 155h52v57l-9 9h-34l-9-9z"/>
+      <path fill="url(#foil)" d="M175 173h50v10h-50zM175 205h50v6h-50z"/>
+      <rect x="185" y="188" width="30" height="12" rx="4" fill="#14294b"/>
+      <path d="M190 192h6m6 0h6" stroke="#70e7fa" stroke-width="4"/>
+      <rect x="183" y="218" width="34" height="13" rx="5" fill="url(#rail)"/>
+      <path d="M189 232v11m22-11v11" stroke="#ffc467" stroke-width="5"/>
+      <use href="#lab" x="103" y="110"/>
+      <use href="#lab" transform="translate(297 110) scale(-1 1)"/>
+      <!-- Central cupola -->
+      <path d="m160 111 23-22h34l23 22v38l-23 22h-34l-23-22z" fill="url(#ceramic)" stroke="#142646" stroke-width="4"/>
+      <circle cx="200" cy="130" r="32" fill="url(#paint)" stroke="#637a9b" stroke-width="2.5"/>
+      <circle cx="200" cy="130" r="23" fill="url(#glass)" stroke="#19334f" stroke-width="6"/>
+      <path d="M183 126q4-13 16-13" fill="none" stroke="#fff" stroke-width="5"/>
+      <path d="M182 143q20 6 36-9-11 22-36 9z" fill="#73fbff"/>
+      <path d="M175 103h9m32 54h9" stroke="#fcffff" stroke-width="3"/>
+      <path d="M104 96v-7m-3 4h7m189 79v-7m-3 4h7" stroke="#9ffffa" stroke-width="4"/>
+    </g>
+
+    <linearGradient id="space" x2="0" y2="1">
+      <stop stop-color="#081437"/><stop offset=".43" stop-color="#173377"/>
+      <stop offset=".68" stop-color="#305fba"/><stop offset="1" stop-color="#56c6fc"/>
+    </linearGradient>
+    <radialGradient id="nebula">
+      <stop stop-color="#6977df" stop-opacity=".66"/>
+      <stop offset=".5" stop-color="#615bcc" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#423594" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dust">
+      <stop stop-color="#25aaff" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#218ce5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="corona" cx=".5" cy="1" r=".5" gradientTransform="translate(0 -1) scale(1 2)">
+      <stop offset=".61" stop-color="#cfffff" stop-opacity=".98"/>
+      <stop offset="1" stop-color="#8ef5ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rimGlow" x2="0" y2="1">
+      <stop stop-color="#c0ffff"/><stop offset="1" stop-color="#72efff"/>
+    </linearGradient>
+    <linearGradient id="sea" x2=".09" y2="1">
+      <stop stop-color="#aaf8ff"/><stop offset=".13" stop-color="#4cc6f4"/>
+      <stop offset=".38" stop-color="#1683d4"/><stop offset=".76" stop-color="#20559e"/>
+      <stop offset="1" stop-color="#1d347e"/>
+    </linearGradient>
+    <linearGradient id="land" x2=".4" y2="1">
+      <stop stop-color="#6cdfce"/><stop offset=".52" stop-color="#319ba8"/>
+      <stop offset="1" stop-color="#22668e"/>
+    </linearGradient>
+    <linearGradient id="ice" x2=".3" y2="1">
+      <stop stop-color="#fff"/><stop offset=".37" stop-color="#f1fdff"/>
+      <stop offset="1" stop-color="#a4dffd"/>
+    </linearGradient>
+    <linearGradient id="eclipse" x1="0" y1=".2" x2="1" y2=".15">
+      <stop stop-color="#061b58" stop-opacity=".58"/><stop offset=".34" stop-color="#0b3570" stop-opacity=".05"/>
+      <stop offset=".58" stop-color="#7ee8ff" stop-opacity=".04"/><stop offset="1" stop-color="#141755" stop-opacity=".58"/>
+    </linearGradient>
+    <linearGradient id="scrim" x2="0" y2="1">
+      <stop stop-color="#041638" stop-opacity="0"/>
+      <stop offset=".53" stop-color="#03102d" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#05112e" stop-opacity=".96"/>
+    </linearGradient>
+    <linearGradient id="air" x2="0" y2="1">
+      <stop stop-color="#edffff" stop-opacity=".86"/>
+      <stop offset=".25" stop-color="#8ffcfc" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#55cdff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="limb" d="M-60 476Q496 242 1060 452V640H-60Z"/>
+    <clipPath id="earthClip"><use href="#limb"/></clipPath>
+    <path id="glint" d="M0-9 1.6-2 7 0 1.6 2 0 9-1.6 2-7 0-1.6-2z"/>
+    <g id="fleck">
+      <path d="M-63 8q19-4 40-6L-45 1l24-5 18 1-6-3 48-1-13 3 28 1-8 3 14 1z"/>
+      <path d="M-22 10 20 5 4 9zM39-12l21 3-40 1zM-51-4l25-5 17-1z"/>
+    </g>
+    <!-- The limb is a decorative backdrop. No tracking information comes from it. -->
+    <g id="skyArt">
+      <rect width="1000" height="540" fill="url(#space)"/>
+      <ellipse cx="805" cy="170" rx="605" ry="124" transform="rotate(-24 805 170)" fill="url(#nebula)"/>
+      <ellipse cx="667" cy="221" rx="500" ry="49" transform="rotate(-23 667 221)" fill="url(#nebula)" opacity=".4"/>
+      <ellipse cx="40" cy="256" rx="430" ry="175" transform="rotate(27 40 256)" fill="url(#dust)" opacity=".45"/>
+      <ellipse cx="376" cy="45" rx="415" ry="134" transform="rotate(28 376 45)" fill="url(#nebula)" opacity=".45"/>
+      <g id="starfield" stroke-linecap="round">
+        <path d="M249.1 407.0h.1M159.4 319.3h.1M124.0 118.2h.1M520.1 326.5h.1M771.3 334.1h.1M162.3 351.8h.1M847.1 324.5h.1M224.4 413.0h.1M538.1 427.9h.1M930.5 138.4h.1M972.5 58.0h.1M731.9 377.9h.1M55.9 142.5h.1M918.2 150.1h.1M527.2 318.1h.1M384.0 270.4h.1M256.5 411.1h.1M830.0 207.8h.1M425.0 43.1h.1M846.0 98.5h.1M425.9 299.7h.1M948.4 115.7h.1M445.7 74.1h.1M774.4 53.9h.1M235.5 76.5h.1M104.9 63.1h.1M657.6 111.9h.1M466.0 28.9h.1M390.0 68.8h.1M772.4 174.8h.1M791.4 77.5h.1M135.8 246.5h.1M980.7 49.1h.1M789.2 80.8h.1M822.3 29.0h.1M260.7 80.5h.1M586.2 341.0h.1M186.9 39.9h.1M102.1 303.1h.1M545.2 91.8h.1M266.8 12.5h.1M634.6 398.7h.1M866.9 270.4h.1M78.7 209.9h.1M130.3 242.9h.1M604.4 250.2h.1M800.8 362.9h.1M430.9 137.0h.1M889.7 112.0h.1M958.8 35.7h.1M636.6 326.9h.1M74.7 157.7h.1M771.1 277.9h.1M722.6 255.5h.1M911.6 366.6h.1M713.8 173.1h.1M302.0 67.6h.1M497.0 142.4h.1M579.2 5.8h.1M26.2 203.3h.1M452.0 110.0h.1M593.6 260.1h.1M373.7 315.2h.1M869.0 389.9h.1M407.0 391.1h.1M321.9 369.3h.1M822.5 294.4h.1M8.2 91.9h.1M185.7 383.8h.1M800.0 334.6h.1M2.3 371.2h.1M652.7 207.9h.1M578.4 352.7h.1M382.8 318.8h.1M976.6 201.8h.1M360.6 270.9h.1M774.3 324.1h.1M993.8 311.6h.1M353.5 263.5h.1M870.2 244.4h.1M467.1 376.1h.1M596.4 94.3h.1M763.7 320.5h.1M898.7 87.1h.1M276.4 323.6h.1M93.3 303.3h.1M2.5 28.1h.1M668.1 66.7h.1M414.1 83.0h.1M262.5 346.9h.1M664.8 186.8h.1M780.3 329.9h.1M160.1 349.3h.1M19.2 129.5h.1M384.9 419.9h.1M554.9 354.9h.1M481.3 236.1h.1M826.1 256.3h.1M209.1 428.9h.1M660.1 294.2h.1M483.9 199.4h.1M726.0 8.0h.1M920.4 135.4h.1M677.7 397.0h.1M169.7 91.2h.1M220.7 429.1h.1M836.7 409.0h.1M56.9 183.8h.1M346.0 412.3h.1M732.2 201.9h.1M837.2 101.1h.1M167.8 16.1h.1M519.6 151.0h.1M399.2 416.0h.1M125.9 251.0h.1M513.0 246.4h.1M666.7 399.8h.1M498.2 382.6h.1M942.7 372.4h.1M527.5 425.7h.1M892.3 225.9h.1M310.3 253.1h.1M638.5 5.6h.1M770.3 2.5h.1M897.9 304.2h.1M88.0 348.7h.1M517.8 280.5h.1M653.6 121.1h.1M695.6 282.6h.1M86.1 343.5h.1M842.4 245.0h.1M140.3 200.7h.1M506.9 229.6h.1M904.0 423.6h.1M339.9 269.0h.1M566.9 171.7h.1M205.4 50.5h.1M575.8 391.8h.1M921.6 24.1h.1M552.7 170.6h.1M439.6 45.0h.1M436.8 72.5h.1M495.7 379.4h.1M414.2 118.9h.1M597.4 411.7h.1M602.2 54.6h.1M291.7 130.2h.1M725.7 170.9h.1M188.3 252.9h.1M826.9 32.3h.1M759.1 405.9h.1M713.4 153.8h.1M309.6 60.8h.1M42.5 9.7h.1M518.8 391.9h.1M663.9 311.3h.1M818.1 75.2h.1M992.3 323.8h.1M14.6 76.0h.1M606.7 280.9h.1M509.1 292.5h.1M181.2 199.6h.1M501.4 209.0h.1M255.5 239.1h.1M460.8 28.6h.1M912.8 10.1h.1M97.0 125.6h.1M995.2 121.6h.1M260.9 324.3h.1M528.1 70.0h.1M966.1 388.2h.1M830.7 341.4h.1M418.3 322.4h.1M950.7 4.9h.1M856.0 204.1h.1M524.9 214.9h.1M145.8 308.6h.1M701.5 1.4h.1M623.7 133.4h.1M11.3 33.7h.1M317.3 326.1h.1M7.6 9.4h.1M350.8 358.9h.1M57.7 368.0h.1M442.3 259.4h.1M719.2 394.0h.1M904.1 416.4h.1M511.7 292.1h.1M347.4 300.3h.1M783.8 21.9h.1M639.7 135.9h.1M783.0 400.8h.1M614.1 87.9h.1M134.3 59.5h.1M32.0 371.3h.1M75.1 404.6h.1M381.4 412.5h.1M535.7 291.6h.1M679.5 393.5h.1M244.3 184.5h.1M123.7 377.5h.1M100.0 391.8h.1M536.0 114.2h.1M862.0 192.9h.1M401.8 176.8h.1M325.3 215.2h.1M959.4 192.0h.1M654.1 417.0h.1M86.7 223.0h.1M51.7 423.8h.1M203.7 331.8h.1M34.2 170.9h.1M946.1 286.1h.1M651.2 340.2h.1M689.5 343.5h.1M984.1 293.5h.1M142.1 267.0h.1M787.0 344.7h.1M68.1 323.8h.1M819.6 13.0h.1M861.3 138.3h.1M56.2 210.6h.1M464.3 299.3h.1M809.6 376.5h.1M504.8 413.1h.1M951.1 406.6h.1M962.0 107.6h.1M859.1 69.5h.1M741.6 169.5h.1M306.1 344.5h.1M558.9 98.9h.1M738.5 228.7h.1M756.3 313.8h.1M496.6 275.2h.1M8.3 399.0h.1M543.8 45.1h.1M707.9 45.4h.1M443.4 64.6h.1M408.0 3.4h.1M405.6 60.7h.1M161.5 427.7h.1M77.9 14.3h.1M337.0 343.2h.1M599.6 289.0h.1M9.2 391.1h.1M137.9 339.8h.1M881.8 95.8h.1M823.1 322.5h.1M239.3 88.6h.1M101.0 218.5h.1M7.3 25.6h.1M777.7 415.5h.1M16.5 360.6h.1M992.3 335.3h.1M649.7 120.5h.1M594.2 320.2h.1M615.3 344.2h.1M923.5 369.9h.1M508.6 131.3h.1M959.5 340.7h.1M554.1 133.5h.1M377.7 183.0h.1M771.8 125.2h.1M223.5 58.4h.1M117.4 1.5h.1M733.0 358.5h.1M866.0 126.8h.1M47.2 207.8h.1M106.8 392.3h.1M393.3 228.4h.1M955.0 257.7h.1M757.7 17.9h.1M240.4 252.6h.1M404.6 303.6h.1M709.4 163.0h.1M510.2 289.6h.1M560.2 308.8h.1M849.4 142.0h.1M16.4 320.4h.1M401.4 336.6h.1M5.5 305.0h.1M919.1 8.9h.1M862.4 141.3h.1M367.4 135.1h.1M882.2 340.7h.1M145.9 122.3h.1M243.8 292.9h.1M965.1 150.8h.1M365.6 125.5h.1M934.2 104.5h.1" stroke="#f5feff" stroke-width="1.4" opacity="0.52"/>
+        <path d="M726.9 102.3h.1M589.5 398.7h.1M372.7 17.9h.1M482.7 24.1h.1M574.9 202.6h.1M795.2 12.1h.1M313.0 52.4h.1M117.4 111.2h.1M422.6 304.5h.1M511.5 232.0h.1M719.6 150.0h.1M996.2 337.7h.1M239.2 333.4h.1M602.3 379.9h.1M97.7 280.7h.1M228.6 51.9h.1M817.2 195.0h.1M815.1 106.1h.1M169.0 186.1h.1M266.1 311.4h.1M73.7 337.3h.1M555.2 193.7h.1M779.8 57.4h.1M625.3 348.8h.1M280.2 352.7h.1M563.6 254.7h.1M617.7 237.7h.1M246.3 8.4h.1M124.1 92.2h.1M852.0 297.3h.1M704.3 138.7h.1M537.6 197.0h.1M603.1 21.5h.1M978.5 293.1h.1M369.5 188.4h.1M235.6 133.6h.1M264.1 132.7h.1M755.5 294.4h.1M811.6 261.9h.1M468.5 379.0h.1M9.8 224.7h.1M838.2 162.3h.1M932.3 155.6h.1M827.1 242.7h.1M193.0 113.7h.1M432.8 340.9h.1M184.6 272.9h.1M645.9 250.6h.1M260.9 103.5h.1M284.4 363.7h.1M605.1 351.0h.1M41.2 280.8h.1M409.8 45.6h.1M292.4 161.6h.1M315.7 77.3h.1M548.1 81.8h.1M479.7 414.1h.1M480.4 240.8h.1M186.1 327.5h.1M159.9 143.1h.1M780.9 124.9h.1M258.4 398.6h.1M833.6 99.6h.1M619.2 411.6h.1M52.4 90.4h.1M298.7 298.0h.1M266.0 324.2h.1M588.6 86.5h.1M392.7 382.5h.1M909.7 304.7h.1M16.4 380.1h.1M210.6 89.5h.1M270.9 68.4h.1M24.7 155.5h.1M192.2 359.1h.1M606.9 158.2h.1M599.1 324.7h.1M741.8 35.4h.1M555.9 11.3h.1M238.4 243.3h.1M463.8 405.8h.1M365.8 43.8h.1M639.1 144.9h.1M433.0 242.2h.1M594.4 75.6h.1M228.4 80.8h.1M146.6 378.4h.1M920.8 291.9h.1M219.3 415.0h.1M85.7 222.1h.1M116.3 90.1h.1M344.5 396.5h.1M352.3 261.6h.1M249.4 361.9h.1M937.9 414.9h.1M44.2 112.0h.1M290.7 79.3h.1M945.6 352.9h.1" stroke="#cbeaff" stroke-width="2.4" opacity="0.85"/>
+        <path d="M64.5 231.1h.1M850.0 336.0h.1M205.4 421.5h.1M477.5 342.1h.1M910.1 60.9h.1M580.8 231.9h.1M999.4 422.6h.1M664.4 180.6h.1M506.8 59.6h.1M803.4 77.3h.1M808.5 32.4h.1M102.8 59.3h.1M798.5 32.9h.1M11.6 243.5h.1M662.6 52.3h.1M166.0 27.9h.1M9.1 179.5h.1M378.0 120.2h.1M732.8 371.2h.1M631.4 321.7h.1M4.6 211.6h.1M29.2 88.8h.1M25.8 357.6h.1M157.1 253.3h.1" stroke="#fffbd4" stroke-width="3.4" opacity="0.88"/>
+      </g>
+      <g fill="#e5ffff">
+        <use href="#glint" transform="translate(78 160) scale(.9)"/>
+        <use href="#glint" transform="translate(186 93) scale(.6)"/>
+        <use href="#glint" transform="translate(533 97) scale(.8)"/>
+        <use href="#glint" transform="translate(414 300) scale(.55)"/>
+        <use href="#glint" transform="translate(809 333) scale(.7)"/>
+        <use href="#glint" transform="translate(718 102) scale(.55)"/>
+        <use href="#glint" transform="translate(944 210) scale(1.1)"/>
+        <use href="#glint" transform="translate(116 345) scale(.7)"/>
+        <use href="#glint" transform="translate(299 45) scale(.55)"/>
+      </g>
+      <g fill="#ffdda4">
+        <use href="#glint" transform="translate(362 128) scale(.56)"/>
+        <use href="#glint" transform="translate(612 260) scale(.4)"/>
+        <use href="#glint" transform="translate(901 131) scale(.65)"/>
+        <use href="#glint" transform="translate(54 277) scale(.55)"/>
+      </g>
+      <path d="M0 447Q465 257 1000 422" fill="none" stroke="#7cdcff" stroke-width="72" opacity=".045"/>
+      <path d="M0 447Q465 257 1000 422" fill="none" stroke="#7cdcff" stroke-width="43" opacity=".065"/>
+      <path d="M0 447Q465 257 1000 422" fill="none" stroke="#9afaff" stroke-width="20" opacity=".08"/>
+      <ellipse cx="492" cy="450" rx="694" ry="155" fill="url(#corona)" opacity=".52"/>
+      <g fill="none" stroke="url(#rimGlow)">
+        <use href="#limb" stroke-width="25" opacity=".095"/>
+        <use href="#limb" stroke-width="14" opacity=".2"/>
+        <use href="#limb" stroke-width="8" opacity=".45"/>
+      </g>
+      <g clip-path="url(#earthClip)">
+        <use href="#limb" fill="url(#sea)"/>
+        <g fill="url(#land)" stroke="#7adbcf" stroke-width="1" stroke-linejoin="round" class="ground">
+          <path d="m-5 413 130-37 82 4 136-19 82 7-25 6-41-1 7 3-23 3 5 4-10 5-37-2 9 3-19 3-28 1-19 4 4 2-9 5-23 3 13 5-40 12-14-2-43 16 27-15-32 13-2 5-30 18-13-2-11 6-9-4-9 9-10-3-38 12-8 16z"/>
+          <path d="m1033 426-133-44-94-8-51-9-51 3 6 6-83 1 42 4-25 6 23 2-5 5 14 4 18-2 19 7 28 2-17 5 8 4-27 4-23 7 5 7 58 7 20 14 19-3 72 34 7 12 25 7 40 36 124 19z"/>
+          <path d="m321 485 44-17 29-1 43-9 45 1 5 6 31-6 38 4-25 13-46 6-14 12-56-1-62 44-42-8-85 6-9-8 103-23-12-5z"/>
+          <path d="m520 358 41 1-14 4-37 1zm50 0 50 6-20 2-19-6zM230 431l45-14 46-3-19 5-20 1-33 11zm73-25 14-5 15-1-9 6zM628 411l30-7 13 4-15 7z"/>
+        </g>
+        <g fill="#94f2d3" opacity=".48" class="daylight">
+          <path d="m43 435 110-41 34-2 74-13 22 2-41 10-29 3-6 7-57 10-20 7-50 12-37 14zM773 383l95 8 98 28-43-3-22-5-19 2-76-17zM733 417l49-1 28 11-31-3-7 8-14-3z"/>
+          <path d="M72 466q70-32 129-41l-65 22zm644-32 43 6 46 24-22 1z"/>
+        </g>
+        <g id="cities" class="nightLights" stroke-linecap="round">
+          <path d="M43.0 452.7h.1M38.1 444.9h.1M52.2 439.7h.1M41.6 443.8h.1M103.4 427.4h.1M55.6 440.1h.1M75.4 439.1h.1M88.5 444.6h.1M60.9 441.1h.1M78.5 436.4h.1M93.3 423.3h.1M67.8 436.9h.1M78.2 429.0h.1M36.9 447.8h.1M84.0 434.0h.1M61.7 428.4h.1M91.0 427.4h.1M77.4 439.4h.1M91.3 431.5h.1M57.3 445.2h.1M89.6 432.6h.1M70.1 433.9h.1M62.1 439.7h.1M81.2 440.7h.1M218.0 416.7h.1M195.4 424.1h.1M205.9 414.6h.1M181.4 423.3h.1M187.8 426.5h.1M176.1 425.5h.1M191.4 416.4h.1M167.9 427.0h.1M193.5 417.0h.1M193.9 420.9h.1M191.8 420.7h.1M134.1 426.7h.1M188.7 422.8h.1M155.2 427.7h.1M191.3 423.9h.1M190.9 415.7h.1M178.1 430.4h.1M189.1 429.5h.1M183.8 419.9h.1M185.1 427.2h.1M172.0 431.8h.1M186.7 419.0h.1M170.0 424.4h.1M198.9 416.3h.1M196.0 414.1h.1M270.3 393.4h.1M210.1 417.5h.1M252.4 402.6h.1M251.7 400.1h.1M273.2 394.2h.1M246.2 403.1h.1M256.6 404.5h.1M236.8 403.8h.1M259.3 403.9h.1M236.8 403.4h.1M270.7 404.7h.1M229.9 404.6h.1M243.4 400.9h.1M265.2 393.0h.1M218.1 396.7h.1M284.9 391.4h.1M229.2 406.6h.1M263.1 397.5h.1M246.9 410.1h.1M262.7 397.9h.1M266.0 394.0h.1M243.9 404.4h.1M237.7 402.7h.1M294.0 387.2h.1M331.6 380.7h.1M301.2 372.0h.1M281.3 382.1h.1M300.8 374.9h.1M301.0 378.9h.1M292.1 375.9h.1M274.2 373.8h.1M308.0 372.7h.1M293.5 374.8h.1M293.4 382.0h.1M305.2 372.2h.1M312.7 376.9h.1M275.7 379.7h.1M278.6 383.3h.1M262.7 381.3h.1M314.5 376.3h.1M290.5 385.0h.1M312.0 384.9h.1M306.3 374.0h.1M278.7 375.6h.1M351.5 377.1h.1M287.0 382.1h.1M300.0 374.2h.1M226.2 388.2h.1M217.7 390.9h.1M200.8 384.6h.1M192.0 390.2h.1M236.1 386.2h.1M224.1 382.8h.1M221.4 388.1h.1M216.2 390.9h.1M226.5 385.4h.1M203.4 385.4h.1M270.1 377.7h.1M232.9 386.0h.1M225.9 385.9h.1M242.8 381.7h.1M212.0 384.5h.1M205.6 389.2h.1M194.4 391.3h.1M222.6 381.2h.1M236.0 377.9h.1M242.4 385.5h.1M194.1 385.9h.1M237.6 378.3h.1M256.6 384.7h.1M223.7 390.3h.1M816.0 402.1h.1M772.7 395.4h.1M792.1 393.6h.1M798.1 397.0h.1M839.5 406.5h.1M799.8 393.0h.1M794.3 400.8h.1M828.3 399.6h.1M830.7 405.1h.1M837.8 407.8h.1M821.3 397.0h.1M825.7 399.3h.1M796.6 398.7h.1M818.1 400.2h.1M810.7 393.5h.1M830.0 403.4h.1M810.8 397.3h.1M829.4 399.6h.1M828.6 405.7h.1M828.0 404.2h.1M805.4 400.5h.1M795.1 390.9h.1M824.1 411.1h.1M793.3 395.7h.1M737.2 419.4h.1M758.0 417.2h.1M786.7 428.9h.1M745.6 414.9h.1M761.3 417.3h.1M773.0 422.2h.1M738.6 416.5h.1M749.1 417.2h.1M790.9 427.4h.1M785.1 423.5h.1M737.2 416.0h.1M745.1 421.5h.1M787.8 423.2h.1M760.5 422.0h.1M763.2 424.6h.1M756.0 416.7h.1M780.3 424.2h.1M756.8 416.4h.1M751.1 424.2h.1M768.9 419.7h.1M752.1 420.3h.1M757.3 414.2h.1M771.7 419.2h.1M792.0 420.3h.1M714.5 381.6h.1M705.4 392.4h.1M723.3 397.1h.1M725.4 392.6h.1M693.0 388.4h.1M726.1 394.0h.1M729.8 382.1h.1M711.6 396.1h.1M732.4 389.1h.1M695.0 381.8h.1M698.4 392.0h.1M704.3 391.3h.1M740.6 395.4h.1M699.4 380.4h.1M750.4 394.0h.1M707.0 387.9h.1M709.5 388.3h.1M715.4 390.2h.1M726.6 396.4h.1M722.0 391.4h.1M686.0 391.8h.1M698.3 394.4h.1M717.3 381.7h.1M714.0 387.5h.1M850.9 426.2h.1M859.0 428.4h.1M887.2 435.4h.1M934.1 448.4h.1M875.8 436.2h.1M915.9 445.4h.1M855.8 427.9h.1M905.4 447.0h.1M877.6 437.6h.1M880.3 426.5h.1M861.9 428.2h.1M842.1 425.1h.1M879.5 432.6h.1M840.9 429.4h.1M884.1 429.9h.1M855.1 433.2h.1M860.6 438.2h.1M876.3 437.7h.1M882.4 433.9h.1M891.5 435.4h.1M900.4 440.1h.1M926.6 446.3h.1M875.8 430.3h.1M879.4 442.8h.1M918.1 458.5h.1M931.3 458.2h.1M924.7 457.7h.1M935.0 471.2h.1M937.1 471.0h.1M919.6 449.7h.1M926.6 464.1h.1M954.6 477.2h.1M954.2 472.1h.1M929.6 467.3h.1M914.3 457.1h.1M921.1 462.9h.1M942.0 460.3h.1M928.0 459.1h.1M937.3 470.3h.1M922.0 460.9h.1M934.5 465.2h.1M930.6 463.8h.1M927.1 467.9h.1M923.2 454.4h.1M929.5 457.5h.1M938.7 463.9h.1M957.5 460.8h.1M969.6 479.1h.1M964.5 450.2h.1M969.2 452.6h.1M966.5 444.7h.1M931.9 432.0h.1M966.8 450.7h.1M950.2 452.5h.1M950.5 439.3h.1M973.7 453.7h.1M958.8 446.0h.1M953.8 444.8h.1M970.9 452.9h.1M930.1 435.4h.1M967.0 443.3h.1M982.1 456.5h.1M980.0 458.8h.1M985.5 455.2h.1M957.7 445.3h.1M968.0 442.8h.1M964.3 444.1h.1M987.3 446.4h.1M941.0 438.4h.1M950.3 443.6h.1M955.8 448.5h.1M969.8 451.7h.1M378.7 484.4h.1M388.6 479.5h.1M379.2 475.6h.1M371.7 477.2h.1M389.9 478.6h.1M370.0 480.3h.1M391.3 488.6h.1M390.7 484.4h.1M381.9 481.3h.1M354.9 488.7h.1M435.1 472.6h.1M388.4 481.7h.1M372.2 474.4h.1M377.4 483.3h.1M406.5 471.2h.1M365.9 470.5h.1M409.9 482.7h.1M394.5 476.4h.1M384.7 479.8h.1M382.9 484.9h.1M385.6 479.9h.1M352.6 483.5h.1M376.4 475.3h.1M381.9 480.7h.1" stroke="#ffd065" stroke-width="1.45" opacity=".93"/>
+          <path d="M57.6 445.9h.1M72.6 447.2h.1M58.6 431.1h.1M92.0 430.1h.1M80.9 433.1h.1M63.8 436.6h.1M59.3 432.9h.1M95.8 430.0h.1M48.4 449.4h.1M62.6 441.8h.1M67.5 434.8h.1M70.9 439.3h.1M178.5 425.0h.1M195.5 419.2h.1M192.2 424.9h.1M188.2 416.9h.1M194.9 421.6h.1M167.0 429.6h.1M157.7 427.6h.1M186.5 419.7h.1M195.5 422.3h.1M186.6 423.5h.1M175.2 427.2h.1M164.1 417.1h.1M235.3 402.4h.1M263.9 403.0h.1M215.0 405.4h.1M239.2 403.2h.1M206.9 406.4h.1M267.3 398.3h.1M236.9 402.1h.1M215.8 394.3h.1M255.8 395.4h.1M242.5 408.9h.1M237.0 402.7h.1M263.0 392.7h.1M339.3 374.8h.1M288.6 380.4h.1M328.5 374.9h.1M333.1 381.5h.1M250.2 376.3h.1M280.2 375.1h.1M269.6 373.9h.1M297.3 385.6h.1M280.9 376.9h.1M313.7 385.2h.1M312.6 374.6h.1M288.5 384.7h.1M202.7 388.4h.1M225.3 390.8h.1M230.9 387.1h.1M231.2 389.6h.1M251.4 381.0h.1M241.2 380.6h.1M214.4 375.5h.1M223.8 392.9h.1M238.6 383.7h.1M231.3 391.1h.1M247.3 385.6h.1M230.7 382.6h.1M766.9 392.8h.1M821.4 406.7h.1M818.6 390.6h.1M778.7 392.5h.1M838.0 407.0h.1M827.5 409.2h.1M822.5 408.6h.1M855.8 410.8h.1M806.7 399.1h.1M796.2 405.7h.1M798.9 400.2h.1M774.7 400.0h.1M730.3 411.2h.1M785.7 416.8h.1M762.3 426.1h.1M754.2 413.8h.1M769.9 426.5h.1M778.9 420.4h.1M757.8 422.5h.1M770.7 430.2h.1M764.0 432.3h.1M745.2 419.8h.1M783.5 423.5h.1M770.1 418.7h.1M707.6 394.8h.1M707.9 386.6h.1M721.0 391.7h.1M711.7 386.0h.1M732.3 392.1h.1M711.1 387.2h.1M718.2 393.4h.1M722.0 388.6h.1M723.6 387.7h.1M738.0 399.3h.1M710.4 382.3h.1M723.7 388.0h.1M879.0 434.0h.1M884.0 449.3h.1M880.4 437.1h.1M886.0 441.9h.1M876.8 438.8h.1M875.1 433.0h.1M848.4 423.6h.1M905.7 443.7h.1M862.9 433.6h.1M886.2 427.6h.1M904.1 443.9h.1M859.2 429.2h.1M905.5 451.9h.1M919.1 459.1h.1M930.9 465.7h.1M957.3 470.9h.1M900.2 460.1h.1M967.3 476.7h.1M919.5 457.9h.1M924.3 470.3h.1M924.3 459.5h.1M912.5 458.8h.1M936.8 471.1h.1M915.8 451.2h.1M929.4 444.3h.1M983.7 451.9h.1M966.9 445.0h.1M982.8 450.9h.1M949.2 449.0h.1M946.2 450.9h.1M954.6 442.5h.1M990.8 458.6h.1M965.0 453.1h.1M993.7 460.6h.1M970.7 446.9h.1M990.9 457.5h.1M368.8 482.6h.1M398.4 480.6h.1M376.0 476.1h.1M379.3 482.7h.1M377.0 475.5h.1M360.0 475.2h.1M391.6 474.2h.1M383.0 471.8h.1M371.1 484.7h.1M394.5 477.9h.1M371.8 487.8h.1M367.0 487.7h.1" stroke="#ffeaa5" stroke-width="2.9" opacity=".93"/>
+        </g>
+        <g fill="url(#ice)" class="clouds">
+          <path d="M-11 455q92-44 225-64l-17 6 43-5-33 8-19-3-9 5-33 7 17-7-54 16 29-4-66 22-7 6-80 31zM98 427q84-27 141-33l-53 11-19 9-25 2 13 4z"/>
+          <path d="M215 410q89-37 219-41l-55 5-41 9-39 6 34-4-16 6-38 1 22 3-49 7 13-6z"/>
+          <path d="M329 393q80-22 146-16l-32 4 11 2-31 4-10-5-46 7 11 2-58 6zm-42 11 35-8 28 1-53 7z"/>
+          <path d="M477 356q114-5 273 17l-19 1 65 9-67-4-41-10-21 2-56-5-24 3-67-8 22-1zM723 385l25-1 69 13 51 18-75-18-27-3z"/>
+          <path d="M910 395q-69-11-107-10l27 5-13 2 54 13 2-3 87 26-23-2 77 29 11-29z"/>
+          <path d="M414 405q83-43 201-18-43-4-74 0l28 2-18 2-53-1 32 5q-35-3-73 4l14-5zM462 406l37-7 67-4-24 4 27 3-52-2zm144-20 24 3-14 3z"/>
+          <path d="M868 427q-98-45-232-29 78-2 130 10l-36-1 14 5 32 1 27 6-16 1 72 16-30-14 37 14zM884 434q93 35 124 67l-17-29-70-26 21 16z"/>
+          <path d="M-31 523q189-84 395-92l-63 13 33 2-28 7-104-3 32 7q-59-1-145 25l17-9-89 36zM347 436q56-22 109-20l-68 14z"/>
+          <path d="M819 514q-102-49-193-46l76-2q127 11 218 61l-83-29 22 17-43-20z"/>
+          <use href="#fleck" transform="translate(81 451) rotate(-20) scale(.9 .8)"/>
+          <use href="#fleck" transform="translate(294 365) rotate(-10) scale(1.7 .35)"/>
+          <use href="#fleck" transform="translate(397 405) rotate(-6) scale(.68 .62)"/>
+          <use href="#fleck" transform="translate(603 433) rotate(11) scale(.97 .75)"/>
+          <use href="#fleck" transform="translate(535 448) scale(.49 .42)"/>
+          <use href="#fleck" transform="translate(936 471) rotate(18) scale(1.24)"/>
+          <use href="#fleck" transform="translate(719 455) rotate(8) scale(.8 .9)"/>
+          <use href="#fleck" transform="translate(443 491) rotate(-3) scale(1.66 1.5)"/>
+          <use href="#fleck" transform="translate(176 420) rotate(-12) scale(.86 .49)"/>
+          <use href="#fleck" transform="translate(264 410) rotate(-6) scale(.6 .54)"/>
+          <use href="#fleck" transform="translate(216 482) rotate(-10) scale(1.4)"/>
+        </g>
+        <use href="#limb" fill="url(#eclipse)"/>
+        <use href="#limb" fill="url(#air)" transform="translate(0 -2)"/>
+      </g>
+      <use href="#limb" fill="none" stroke="#e3ffff" stroke-width="3.4"/>
+    </g>
+
+  </defs>
+</svg>
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#153540"/>
+        <g transform="rotate(-34 20 20)">
+          <ellipse cx="20" cy="20" rx="17" ry="6.3" stroke="#eefcff" fill="none" stroke-width="1.8"/>
+          <circle cx="20" cy="20" r="9.4" fill="#4bd6cd"/>
+          <path d="M3 20a17 6.3 0 0 0 34 0" fill="none" stroke="#fff" stroke-width="1.8"/>
+          <circle cx="34" cy="16" r="4.7" fill="#ff8747" stroke="#163748" stroke-width="1.1"/>
+        </g>
+      </svg>
+      Chasing a Satellite
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>Enable JavaScript to fly. No internet connection is needed.</noscript>
+
+<main class="wrap">
+  <div class="workspace">
+    <section class="scene" id="scene" aria-label="Station view: up is away from Earth, right is forward along the orbit">
+      <svg class="vista" viewBox="0 0 1000 540" preserveAspectRatio="none" aria-hidden="true">
+        <use href="#skyArt"/>
+        <rect x="0" y="387" width="1000" height="153" fill="url(#scrim)"/>
+      </svg>
+      <canvas id="track" aria-label="Relative path in the station’s rotating frame. Solid trail for the past; dashed line for a prediction." role="img"></canvas>
+      <svg id="actors" aria-hidden="true">
+        <g id="base"><use href="#outpost" transform="rotate(7 200 130)"/></g>
+        <g id="pilot">
+          <g transform="rotate(-4 180 100)">
+            <use href="#exhaust" id="forwardPlume" opacity="0"/>
+            <use href="#trimJets" id="backwardPlume" opacity="0"/>
+            <use href="#tug"/>
+          </g>
+        </g>
+      </svg>
+      <span id="tagYou" class="pin you">You</span>
+      <span id="tagBase" class="pin base">Station</span>
+      <div class="scene-bar">
+        <div class="view-name" id="viewName"><span class="led"></span><span id="viewText">Station view</span></div>
+        <div class="transport">
+          <button id="predict" aria-pressed="true" aria-label="Show predicted path" title="Dashed path: coast for one station orbit without another burn">
+            <span class="prediction-label">Predict<span class="wide"> path</span></span><i class="switch"></i>
+          </button>
+          <button id="pause" aria-label="Pause simulation" title="Pause (P)" aria-keyshortcuts="P"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button id="reset" aria-label="Reset flight" title="Reset this flight (R)" aria-keyshortcuts="R"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div id="toast" role="status" hidden></div>
+      <div class="telemetry">
+        <div class="reading"><span>Distance</span><strong><span id="distance">10.00</span> <small id="distanceUnit">km</small></strong></div>
+        <div class="reading"><span>Altitude</span><strong><span id="altitude">400.00</span> <small>km</small></strong></div>
+        <div class="reading"><span>Relative speed</span><strong><span id="relativeSpeed">0.00</span> <small>m/s</small></strong></div>
+        <div class="clock" title="Elapsed simulation time, hours : minutes : seconds" aria-label="Elapsed simulation time"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="time">00:00:00</span></div>
+      </div>
+    </section>
+
+    <section class="panel controls" aria-label="Flight controls">
+      <div class="intro">
+        <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> <span id="controlTitle">Flight controls</span></h2>
+        <p id="prompt">The station is ahead. Try a forward burn. Then reset and try a backward burn.</p>
+      </div>
+      <div class="engine">
+        <div class="pair">
+          <label for="power">Burn strength</label>
+          <output for="power"><span id="strength">0.60</span> <small>m/s</small></output>
+        </div>
+        <div class="slider">
+          <button id="less" aria-label="Decrease burn by 0.01 metres per second" title="Decrease by 0.01 m/s"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <input id="power" type="range" min="1" max="200" value="60" step="1" aria-valuetext="0.60 metres per second">
+          <button id="more" aria-label="Increase burn by 0.01 metres per second" title="Increase by 0.01 m/s"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="burn-row">
+          <button class="burn-btn" id="backward" title="One impulse opposite your velocity (B)" aria-keyshortcuts="B"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg> Backward</button>
+          <button class="burn-btn" id="forward" title="One impulse along your velocity (F)" aria-keyshortcuts="F">Forward <svg class="icon" aria-hidden="true"><use href="#i-forward"/></svg></button>
+        </div>
+      </div>
+      <div class="warp">
+        <div class="pair"><span id="speedLabel">Time speed</span><span id="lapClock">1 orbit in 18.5 s</span></div>
+        <div class="rates" role="group" aria-labelledby="speedLabel">
+          <button data-rate="1" aria-pressed="false">1×</button>
+          <button data-rate="10" aria-pressed="false">10×</button>
+          <button data-rate="60" aria-pressed="false">60×</button>
+          <button data-rate="300" aria-pressed="true">300×</button>
+          <button data-rate="900" aria-pressed="false">900×</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel orbit-panel" aria-label="Orbit around Earth and altitude over time">
+      <div class="earth-column">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-orbit"/></svg> Earth view</h2>
+        <div id="map" title="True-scale orbits. The markers nearly coincide at this scale.">
+          <svg id="planet" viewBox="-115 -115 230 230" aria-hidden="true">
+            <defs>
+              <radialGradient id="ocean" cx=".29" cy=".22" r=".8">
+                <stop stop-color="#73d9fa"/><stop offset=".55" stop-color="#2888dd"/>
+                <stop offset="1" stop-color="#1452aa"/>
+              </radialGradient>
+              <radialGradient id="globeShade" cx=".35" cy=".25" r=".8">
+                <stop stop-color="#e0ffff" stop-opacity=".22"/>
+                <stop offset=".55" stop-color="#67bbff" stop-opacity="0"/>
+                <stop offset=".97" stop-color="#111858" stop-opacity=".68"/>
+                <stop offset="1" stop-color="#164291" stop-opacity=".36"/>
+              </radialGradient>
+              <clipPath id="sphere"><circle r="94.09246"/></clipPath>
+            </defs>
+            <g id="globe" clip-path="url(#sphere)">
+              <circle fill="url(#ocean)" r="94"/>
+              <g fill="#67cca1">
+                <path d="M-80-60-56-86-18-97l12 17-13 5-8 8-14-1-11 12-1 10-10 4 4 15-8 4 3 16-6 14-15-7-13-18 8-24z"/>
+                <path d="M-55-15l16-8 7-8 11-1 5-10h14l-2-10 13 7 2 9 12 2 7 12-10 6-4-6-10-3-6 5-4 11 11 3 14-5 7 5-1 5-25 1 1-3-25-4-15 4-4-7z"/>
+                <path d="M-34-14l-9 14 11 15 21 3 16 19-8 16 16 17 12-1 1-10 9-9-2-17 13-20-10 4-17-19-29 3L-19-9z"/>
+                <path d="M-1-63l13-18 17 2 9 12 20-3 14 14 20 12 5 46-21-4L61-12 56 1l-8 4-5-12-8-4-11-17 3-14-3-10-11 1-6-6zM59 6l8 2-3 15-7 9-9-14zm-2 46 13-19 10 1 2 15-11 12-16 2zM-40-74l-4 10 2 9 10-13z"/>
+              </g>
+              <path fill="#b8db86" d="M-36-4l9-7 26 9 16-2 10 12-16 3-22-3-10 4-12-3zM-5-65l19-12 21 14-18-4L9-57zM44-43l16 4 16 19-20-5z"/>
+              <path fill="#fff" opacity=".76" d="M-68-76q60-45 112-8l-16 3-32-1-20 8-14-4zm3 44q15-27 60-32-23 6-37 23l16-16-12 16zM-78 33q24-21 46-10-19 0-26 5l17 1-28 4zm55 19q19 15 58 18-12 5-25 2l-14-4-9-9zm39-95q13-10 46 7L21-46l3 7-12 1zM-74-1q12-18 50-12l-34 3zM7 20q45 11 64-7-12 14-23 15l10-6-28 4zm-62 42q29 22 83 18l-9 20-35 3z"/>
+              <circle fill="url(#globeShade)" r="94"/>
+              <circle fill="none" stroke="#b8fcff" stroke-width="2.3" opacity=".75" r="93.2"/>
+            </g>
+          </svg>
+          <canvas id="orbitMap" role="img" aria-label="True-scale Earth view. The orange ship and teal station markers may overlap at this scale."></canvas>
+        </div>
+      </div>
+      <div class="graph-column">
+        <div class="pair">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-path"/></svg> Altitude <span>(km)</span></h2>
+          <div class="legend"><span><i class="you-key"></i>You</span><span><i class="base-key"></i>Station</span><span id="predKey"><i class="forecast-key"></i>Predicted</span></div>
+        </div>
+        <div class="graph"><canvas id="chart" role="img" aria-label="Altitude above mean Earth radius in kilometres, time in minutes from now"></canvas></div>
+      </div>
+    </section>
+
+    <aside class="panel insights" aria-label="Flight instruments">
+      <section id="playPanel" class="info-body">
+        <div class="pair"><h2><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg> Flight data</h2><span id="trend" class="chip">Steady gap</span></div>
+        <div class="pair metric"><span>Along track</span><b id="along">10.00 km behind</b></div>
+        <div class="pair metric"><span>Height difference</span><b id="heightDiff">Level</b></div>
+        <div class="pair metric"><span>Last burn</span><b id="lastBurn">None</b></div>
+      </section>
+      <section id="understandPanel" class="info-body" hidden>
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg> Time for one orbit</h2>
+        <div class="comparison">
+          <div><span><i class="you-key"></i>You</span><b id="yourPeriod">—</b></div>
+          <div><span><i class="base-key"></i>Station</span><b id="stationPeriod">—</b></div>
+        </div>
+        <p id="observation"></p>
+      </section>
+      <section id="mathematicsPanel" class="info-body" hidden>
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-orbit"/></svg> Your orbit</h2>
+        <div class="pair metric"><span>Semi-major axis</span><b id="majorAxis">—</b></div>
+        <div class="pair metric"><span>Eccentricity</span><b id="eccentricity">—</b></div>
+        <div class="pair metric"><span>Period</span><b id="orbitPeriod">—</b></div>
+        <div class="pair metric"><span>Period difference</span><b id="periodDiff">—</b></div>
+      </section>
+      <section id="challengePanel" class="info-body" hidden>
+        <div class="pair"><h2><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Docking</h2><span class="chip" id="outcome" role="status">Ready</span></div>
+        <div class="fuel">
+          <div class="pair metric"><span>Fuel used (Δv)</span><b id="fuelSpent">0.00 / 3.00 m/s</b></div>
+          <div class="fuel-line"><i id="fuelBar"></i></div>
+        </div>
+        <div class="pair metric"><span>Time left</span><b id="leftClock">05:00:00</b></div>
+        <div class="pair metric"><span>Best dock</span><b id="bestScore">—</b></div>
+      </section>
+    </aside>
+  </div>
+
+  <section class="panel extra" id="understandMore" hidden>
+    <h2>What changes when you fire the engine?</h2>
+    <div class="columns lessons">
+      <article>
+        <h3><span>1</span> A quick push</h3>
+        <p>A burn changes your speed, not your position. Pause, fire once and look at the dashed line. Which way will you move in the first minute?</p>
+      </article>
+      <article>
+        <h3><span>2</span> A different path</h3>
+        <p>Gravity bends your path. A burn from the starting circle turns it into an oval. Watch the altitude graph. Where are you half an orbit later?</p>
+      </article>
+      <article>
+        <h3><span>3</span> A race around Earth</h3>
+        <p>A larger orbit takes longer to complete. Compare the two lap times. Does the ship that gets ahead in the first minute also gain ground over a whole lap?</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel extra" id="mathematicsMore" hidden>
+    <div class="pair"><h2>From gravity to relative motion</h2><button id="proofTests" class="text-link">Run physics tests <svg class="icon" aria-hidden="true"><use href="#i-forward"/></svg></button></div>
+    <div class="columns">
+      <article>
+        <h3>Two-body motion</h3>
+        <div class="equation">
+          <math><semantics><mrow>
+            <mover><mi mathvariant="bold">r</mi><mo>¨</mo></mover><mo>=</mo><mo>−</mo>
+            <mfrac><mi>μ</mi><msup><mi>r</mi><mn>3</mn></msup></mfrac><mi mathvariant="bold">r</mi>
+            <mo>,</mo><mspace width=".4em"/><mi>h</mi><mo>=</mo><mo stretchy="false">|</mo><mi mathvariant="bold">r</mi><mo>×</mo><mi mathvariant="bold">v</mi><mo stretchy="false">|</mo>
+          </mrow><annotation encoding="application/x-tex">\ddot{\mathbf r}=-\frac{\mu}{r^3}\mathbf r,\quad h=|\mathbf r\times\mathbf v|</annotation></semantics></math>
+        </div>
+        <p>Position and velocity are Earth-centred and inertial. Central gravity exerts no torque about Earth’s centre. Specific angular momentum stays constant between burns.</p>
+        <div class="live">h = <span id="momentumValue"></span> km²/s</div>
+      </article>
+      <article>
+        <h3>Energy and period</h3>
+        <div class="equation">
+          <math><semantics><mrow>
+            <mi>ε</mi><mo>=</mo><mfrac><msup><mi>v</mi><mn>2</mn></msup><mn>2</mn></mfrac><mo>−</mo>
+            <mfrac><mi>μ</mi><mi>r</mi></mfrac><mo>=</mo><mo>−</mo><mfrac><mi>μ</mi><mrow><mn>2</mn><mi>a</mi></mrow></mfrac>
+            <mo>,</mo><mspace width=".4em"/><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi>
+            <msqrt><mfrac><msup><mi>a</mi><mn>3</mn></msup><mi>μ</mi></mfrac></msqrt>
+          </mrow><annotation encoding="application/x-tex">\varepsilon=\frac{v^2}{2}-\frac{\mu}{r}=-\frac{\mu}{2a},\quad T=2\pi\sqrt{\frac{a^3}{\mu}}</annotation></semantics></math>
+        </div>
+        <p>Specific energy sets the semi-major axis <i>a</i>. The third law gives the period <i>T</i>. A burn changes kinetic energy immediately, while the radius is still the same.</p>
+        <div class="live">ε = <span id="energyValue"></span> MJ/kg</div>
+      </article>
+      <article>
+        <h3>Nearby motion · CW</h3>
+        <div class="equation">
+          <math><semantics><mtable rowspacing=".15em">
+            <mtr><mtd><mover><mi>x</mi><mo>¨</mo></mover><mo>−</mo><mn>2</mn><mi>n</mi><mover><mi>y</mi><mo>˙</mo></mover><mo>−</mo><mn>3</mn><msup><mi>n</mi><mn>2</mn></msup><mi>x</mi><mo>=</mo><mn>0</mn></mtd></mtr>
+            <mtr><mtd><mover><mi>y</mi><mo>¨</mo></mover><mo>+</mo><mn>2</mn><mi>n</mi><mover><mi>x</mi><mo>˙</mo></mover><mo>=</mo><mn>0</mn></mtd></mtr>
+          </mtable><annotation encoding="application/x-tex">\ddot{x}-2n\dot{y}-3n^2x=0,\quad\ddot{y}+2n\dot{x}=0</annotation></semantics></math>
+        </div>
+        <p>For small separations, linearize about the circular station orbit. <i>x</i> points outwards, <i>y</i> forwards and <i>n</i> is the station’s angular speed. Only the tests use this approximation.</p>
+        <div class="live" id="localXY"></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel extra" id="challengeMore" hidden>
+    <h2>Docking rules</h2>
+    <div class="columns">
+      <article><h3>Five hours in orbit</h3><p>Start 5 km behind. Your first burn starts the clock. Pausing, changing time speed and looking at the predicted path cost no fuel.</p></article>
+      <article><h3>First contact counts</h3><p>Enter the 25 m target at a relative speed below 0.20 m/s. Your speed in every direction counts. A fast arrival ends the attempt.</p></article>
+      <article><h3>Lowest fuel wins</h3><p>Every burn uses its full strength from a 3.00 m/s budget. Reset to try again. Your best successful score lasts until you reload the page.</p></article>
+    </div>
+  </section>
+</main>
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="dialog-head pair">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" aria-label="Close model and tests" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Reference sections">
+    <button data-sheet="model" aria-pressed="true">Model</button>
+    <button data-sheet="tests" aria-pressed="false">Tests</button>
+    <button data-sheet="sources" aria-pressed="false">Sources</button>
+  </nav>
+  <div class="sheet-body" id="sheetBody" tabindex="0">
+    <section id="modelSheet">
+      <h3>How to fly</h3>
+      <p>Set the strength, then tap <b>Forward</b> or <b>Backward</b> once per burn. Strength is the change in speed, not a throttle. Between pushes, only Earth’s gravity acts. Pause to plan or fire at a precise instant. Reset keeps your settings.</p>
+      <p><b>Keyboard:</b> F forward, B backward, P pause or resume, R reset. Use the arrow keys on the slider for fine adjustments. Opening this window or hiding the tab suspends the clock.</p>
+      <h3>Reading the two views</h3>
+      <p><b>Station view</b> turns with the station. Right points along its orbit, up points away from Earth. Both axes have the same scale. The camera pans and zooms, and the vehicles are enlarged symbols. The stars, horizon, vehicle attitudes and brief jets are illustrations, not measurements.</p>
+      <p>The solid trail is your past path. Dashes predict a coast with no further burns, up to one station orbit ahead. The view can crop the track. At rest in this frame the whole path is a single point. The dotted distance guide is not a flight plan.</p>
+      <p><b>Earth view</b> looks down on the orbital plane at true scale. The two marker centres almost coincide at everyday separations. The altitude graph magnifies the radial difference in kilometres. Its time axis is in minutes relative to now.</p>
+      <h3>What the numbers mean</h3>
+      <p>Distance is straight-line separation. Along track is the projection on the station’s forward axis. Altitude is distance from Earth’s centre minus the mean radius. A curved orbit means the local outward coordinate need not equal the altitude difference.</p>
+      <p>Relative speed is the magnitude of velocity in the rotating station frame, not just the rate of change of distance. Project the inertial velocity difference on the radial and forward axes, then add the rotation terms:</p>
+      <div class="equation small-equation">
+        <math><semantics><mrow>
+          <mover><mi>x</mi><mo>˙</mo></mover><mo>=</mo><mi>Δ</mi><msub><mi>v</mi><mi>r</mi></msub><mo>+</mo><mi>n</mi><mi>y</mi>
+          <mo>,</mo><mspace width=".6em"/><mover><mi>y</mi><mo>˙</mo></mover><mo>=</mo><mi>Δ</mi><msub><mi>v</mi><mi>t</mi></msub><mo>−</mo><mi>n</mi><mi>x</mi>
+        </mrow><annotation encoding="application/x-tex">\dot x=\Delta v_r+ny,\qquad\dot y=\Delta v_t-nx</annotation></semantics></math>
+      </div>
+      <h3>Assumptions and limits</h3>
+      <ul>
+        <li>Planar, spherical, stationary Earth. Point vehicles have negligible mass. No drag, oblateness, third bodies, light pressure, attitude dynamics or mutual gravity. The map is illustrative, not a ground track.</li>
+        <li>The station stays on a circular orbit. The ship starts on that circle behind it by an arc length. Each instantaneous impulse is parallel or antiparallel to the ship’s current inertial velocity. Burns leading to escape or surface intersection are refused.</li>
+        <li>Each coast uses the exact two-body ellipse in double precision. The time-of-flight equation is solved for the change of eccentric anomaly, then position and velocity follow from the <i>f</i> and <i>g</i> coefficients. No trajectory is tuned to a drawing. Time speed selects when to sample the same coast.</li>
+        <li>Challenge alone models contact. First entry into a circular capture zone ends the flight. A successful dock means a soft approach, not a simulation of port alignment or latching. The event is bracketed at 2 s intervals including intervening range minima, then refined by bisection. Speed is checked before rounding. Free flights may pass through the target.</li>
+        <li>Fuel is a velocity-change budget, not propellant mass. The score sums absolute impulse magnitudes in m/s. It rewards economy without claiming a guaranteed optimum.</li>
+      </ul>
+    </section>
+
+    <section id="testsSheet" hidden>
+      <h3>Check the model</h3>
+      <p>These checks run locally on independent test states. They do not change your flight.</p>
+      <div class="test-action pair">
+        <button id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Run tests</button><b id="testSummary" role="status">Not run yet</b>
+      </div>
+      <ol id="testResults"></ol>
+      <h3>How errors are measured</h3>
+      <p>Conservation uses the maximum absolute fractional change from the initial value, over 10 orbits with 360 samples per lap. Three eccentricities (0, 0.015 and 0.23) exercise both fixed epochs and successive short propagations. The period test locates the next positive-direction crossing of the starting ray, then compares it with the third law.</p>
+      <p>For three nearby initial states, a separate closed-form CW solution gives the reference. The tests compare the norms of position and velocity errors to the corresponding reference norms at each of 721 times across one orbit. The selected reference vectors do not vanish. This local agreement does not make CW valid at large distances.</p>
+      <p>Time speed is tested by replaying identical impulses at identical simulated times with irregular frame intervals. A separate check compares first contact at every rate. Different input times can, of course, produce different orbits.</p>
+    </section>
+
+    <section id="sourcesSheet" hidden>
+      <h3>Physical constants</h3>
+      <p>These are the only measured constants. Calculations use metres and seconds. The source tables use kilometres. All values needed to fly are included offline.</p>
+      <ul>
+        <li><b>Earth gravitational parameter:</b> μ = 398600.435507 km³/s². <a href="https://ssd.jpl.nasa.gov/astro_par.html" target="_blank" rel="noopener noreferrer">NASA/JPL · Astrodynamic Parameters</a>, Planetary Masses, Earth, DE440.</li>
+        <li><b>Mean radius:</b> 6371.0084 km. <a href="https://ssd.jpl.nasa.gov/planets/phys_par.html" target="_blank" rel="noopener noreferrer">NASA/JPL · Planetary Physical Parameters</a>, Earth, Mean Radius.</li>
+      </ul>
+      <h3>Experiment settings, not measured data</h3>
+      <p>These are original classroom choices, not specifications for a real mission. The circular altitude is 400 km. The starting arc is 10 km in free flight and 5 km in Challenge. Burns range from 0.01 to 2.00 m/s in increments of 0.01 m/s. Time rates are 1, 10, 60, 300 and 900 times real time. The prediction horizon is one station period, limited by the end of a challenge attempt.</p>
+      <p>Challenge: 3.00 m/s total budget, 5 simulated hours after the first burn, 25 m capture radius and speed strictly below 0.20 m/s. The other numbers in the tests are synthetic initial states, sample counts, design tolerances or numerical precision settings.</p>
+      <h3>Equations</h3>
+      <ul>
+        <li><a href="https://orbital-mechanics.space/the-orbit-equation/elliptical-orbits.html" target="_blank" rel="noopener noreferrer">Orbital Mechanics &amp; Astrodynamics · Elliptical orbits</a>, specific energy and period.</li>
+        <li><a href="https://ocw.mit.edu/courses/16-346-astrodynamics-fall-2008/resources/lec_26/" target="_blank" rel="noopener noreferrer">MIT OpenCourseWare · Astrodynamics, lecture 26</a>, linear relative motion. Here the axes are labelled radial first, along track second.</li>
+      </ul>
+      <h3>Open source · MIT-0</h3>
+      <p>The page is its own source code. No build, sign-in or downloads. The optional reference links need a connection. Only the light or dark preference is saved. The following license covers the software and original artwork, including the two card images.</p>
+      <div class="license">
+        <p><b>MIT No Attribution (MIT-0)</b></p>
+        <p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+        <p>THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<script id="orbit-physics">
+/* SI units. A coast is a fixed Cartesian epoch, not the result of the last
+   animation frame. This module has no clock, browser or graphics dependencies. */
+const Orbit = (() => {
+  'use strict';
+  const TAU = 2 * Math.PI;
+  // Only two external physical constants. Public tables, units and links in Sources.
+  const MU = 398600.435507e9;           // m³/s², JPL DE440
+  const EARTH = 6371.0084e3;            // m, JPL mean radius
+  // These are experiment design choices, not data about a particular station.
+  const ALTITUDE = 400000;
+  const R = EARTH + ALTITUDE;
+  const V = Math.sqrt(MU / R);
+  const N = V / R;
+  const LAP = TAU / N;
+  const START = 10000;                  // trailing arc, m
+  const RULES = Object.freeze({
+    start: 5000, radius: 25, limit: 0.20, budget: 300, deadline: 5 * 3600
+  });
+  const RATES = Object.freeze([1, 10, 60, 300, 900]);
+  const UNIT = 0.01;                    // m/s per click of fine adjustment
+  const MAX_UNITS = 200;
+  const magnitude = (x, y) => Math.sqrt(x * x + y * y);
+  const energy = p => (p.vx * p.vx + p.vy * p.vy) / 2 - MU / magnitude(p.x, p.y);
+  const momentum = p => p.x * p.vy - p.y * p.vx;
+
+  function circle(theta) {
+    const s = Math.sin(theta), c = Math.cos(theta);
+    return { x: R * c, y: R * s, vx: -V * s, vy: V * c };
+  }
+
+  // Epoch data for an elliptic two-body drift. ec = e cos E₀, es = e sin E₀.
+  // This parameterization does not divide by eccentricity for circular orbits.
+  function arc(p, time = 0) {
+    const r = magnitude(p.x, p.y);
+    const a = -MU / (2 * energy(p));
+    if (!(a > 0)) throw new RangeError('A bound orbit is required.');
+    const root = Math.sqrt(MU * a);
+    const ec = 1 - r / a;
+    const es = (p.x * p.vx + p.y * p.vy) / root;
+    const e = magnitude(ec, es);
+    const n = root / (a * a);
+    return { p: { ...p }, time, r, a, root, ec, es, e, n, period: TAU / n };
+  }
+
+  // Solve the difference form of the time-of-flight equation, then use f,g
+  // and their time derivatives. No forced return, fitted path or position snap.
+  function coast(segment, time) {
+    const { p, r, a, root, ec, es, n } = segment;
+    const mean = (n * (time - segment.time)) % TAU;
+    let u = mean;
+    for (let i = 0; i < 15; i++) {
+      const s = Math.sin(u), c = Math.cos(u);
+      const correction = (u - ec * s + es * (1 - c) - mean) / (1 - ec * c + es * s);
+      u -= correction;
+      if (Math.abs(correction) < 2e-15) break;
+    }
+    const s = Math.sin(u);
+    const d = 2 * Math.sin(0.5 * u) ** 2;
+    const f = 1 - a * d / r;
+    const g = ((1 - ec) * s + es * d) / n;
+    const x = f * p.x + g * p.vx;
+    const y = f * p.y + g * p.vy;
+    const nextR = magnitude(x, y);
+    const df = -root * s / (r * nextR);
+    const dg = 1 - a * d / nextR;
+    return { x, y, vx: df * p.x + dg * p.vx, vy: df * p.y + dg * p.vy };
+  }
+
+  function impulse(p, deltaV) {
+    const ratio = deltaV / magnitude(p.vx, p.vy);
+    return { x: p.x, y: p.y, vx: p.vx + ratio * p.vx, vy: p.vy + ratio * p.vy };
+  }
+
+  // Station axes: x is radial out, y is along the station's motion.
+  // Subtract angular velocity cross displacement BEFORE reporting local speed.
+  function relative(p, station) {
+    const c = station.x / R, s = station.y / R;
+    const rx = p.x - station.x, ry = p.y - station.y;
+    const vx = p.vx - station.vx, vy = p.vy - station.vy;
+    const x = c * rx + s * ry;
+    const y = -s * rx + c * ry;
+    const u = c * vx + s * vy + N * y;
+    const v = -s * vx + c * vy - N * x;
+    const range = magnitude(x, y);
+    const rate = range > 0 ? (x * u + y * v) / range : 0;
+    return { x, y, u, v, range, rate, speed: magnitude(u, v) };
+  }
+
+  function sample(segment, time) {
+    const station = circle((time * N) % TAU);
+    const ship = coast(segment, time);
+    const altitude = magnitude(ship.x, ship.y) - EARTH;
+    return { time, ship, station, altitude, ...relative(ship, station) };
+  }
+
+  function bisect(lo, hi, reached) {
+    for (let i = 0; i < 46; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (reached(mid)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  }
+
+  // Resolve continuously on each new challenge arc. Brackets are in simulated
+  // seconds, independent of frame rate. Also test a range minimum between two
+  // outside samples, so a grazing pass is not missed. No interpolation of speed.
+  function contact(segment, until, radius = RULES.radius) {
+    const at = t => sample(segment, t);
+    let left = at(segment.time);
+    if (left.range <= radius) return left;
+    for (let t = segment.time; t < until; ) {
+      t = Math.min(t + 2, until);
+      const right = at(t);
+      let test = right;
+      if (left.rate < 0 && right.rate >= 0) {
+        const closest = bisect(left.time, right.time, tm => at(tm).rate >= 0);
+        test = at(closest);
+      }
+      if (test.range <= radius) {
+        const crossing = bisect(left.time, test.time, tm => at(tm).range <= radius);
+        return at(crossing);
+      }
+      left = right;
+    }
+    return null;
+  }
+
+  // Expenditures are integer hundredths, so repeated taps accumulate exactly.
+  function create(challenge = false) {
+    const gap = challenge ? RULES.start : START;
+    const segment = arc(circle(-gap / R));
+    return {
+      challenge, gap, time: 0, ticks: 0, segment, history: [segment],
+      spent: 0, last: 0, count: 0, encounter: null, result: ''
+    };
+  }
+
+  function burn(flight, units) {
+    if (flight.result) return 'Reset to fly again.';
+    const amount = Math.abs(units);
+    if (!Number.isInteger(units) || !amount || amount > MAX_UNITS) return 'Invalid burn.';
+    if (flight.challenge && amount + flight.spent > RULES.budget) return 'Not enough fuel for this burn.';
+    const now = coast(flight.segment, flight.time);
+    const next = impulse(now, units * UNIT);
+    if (energy(next) >= 0) return 'That burn would leave the bound-orbit model.';
+    const segment = arc(next, flight.time);
+    if (segment.a * (1 - segment.e) <= EARTH) return 'That orbit would hit Earth. Try a smaller burn.';
+    flight.segment = segment;
+    flight.spent += amount;
+    flight.last = units;
+    flight.count++;
+    if (flight.history.at(-1).time === flight.time) flight.history.pop();
+    flight.history.push(segment);
+    if (flight.challenge) flight.encounter = contact(segment, RULES.deadline);
+    return '';
+  }
+
+  // Integer microseconds count the requested time. Warping only selects the
+  // sample time, never a solver step. The terminal state keeps the exact crossing.
+  function advance(flight, elapsedUs, rate) {
+    if (flight.result || elapsedUs <= 0) return;
+    flight.ticks += elapsedUs * rate;
+    flight.time = flight.ticks / 1e6;
+    if (flight.challenge) {
+      const event = flight.encounter;
+      if (event && flight.time >= event.time) {
+        flight.time = event.time;
+        flight.result = event.speed < RULES.limit ? 'docked' : 'fast';
+      } else if (flight.time >= RULES.deadline) {
+        flight.time = RULES.deadline;
+        flight.result = 'timeout';
+      }
+    }
+    while (flight.history.length > 1 && flight.history[1].time < flight.time - LAP) {
+      flight.history.shift();
+    }
+  }
+
+  // Reconstruct the trail from the actual burn epochs, not from painted pixels.
+  // For future points, the last epoch remains in force: coast with no new burn.
+  function path(flight, begin, end, count) {
+    const points = [];
+    const arcs = flight.history;
+    let index = 0;
+    for (let i = 0; i <= count; i++) {
+      const t = begin + (end - begin) * (i / count);
+      while (index + 1 < arcs.length && arcs[index + 1].time <= t) {
+        index++;
+        const change = arcs[index].time;
+        if (change > begin && change < t) points.push(sample(arcs[index], change));
+      }
+      points.push(sample(arcs[index], t));
+    }
+    return points;
+  }
+
+  return Object.freeze({
+    MU, EARTH, ALTITUDE, R, V, N, LAP, START, RULES, RATES, UNIT, MAX_UNITS,
+    circle, arc, coast, impulse, relative, sample, energy, momentum,
+    create, burn, advance, contact, path
+  });
+})();
+</script>
+
+<script id="physics-tests">
+/* Pure test suite. Call runPhysicsTests() directly, or use Model & tests.
+   Test cases have their own states and do not change the student's flight. */
+function runPhysicsTests() {
+  'use strict';
+  const M = Orbit;
+  const results = [];
+  const record = (title, ok, detail) => results.push({ title, ok: !!ok, detail });
+  const pct = fraction => {
+    const value = fraction * 100;
+    return (value && value < 0.0001 ? value.toExponential(2) : value.toFixed(5)) + '%';
+  };
+  const norm = (x, y) => Math.hypot(x, y);
+  const difference = (a, b) => Math.max(norm(a.x - b.x, a.y - b.y), norm(a.vx - b.vx, a.vy - b.vy));
+  const tau = 2 * Math.PI;
+
+  // Generate test ellipses from specified periapsis and eccentricity, not
+  // from a period returned by the propagator. Compare an observed crossing.
+  let errE = 0, errH = 0, errT = 0;
+  for (const eccentricity of [0, 0.015, 0.23]) {
+    const rp = M.R;
+    const p0 = { x: rp, y: 0, vx: 0, vy: Math.sqrt(M.MU * (1 + eccentricity) / rp) };
+    const initial = M.arc(p0);
+    const expected = tau * Math.sqrt((rp / (1 - eccentricity)) ** 3 / M.MU);
+    const E0 = M.energy(p0), H0 = M.momentum(p0);
+    // Check the same epoch evaluation as on screen and, more stringently,
+    // re-epoch each of 3,600 short coasts for each test orbit.
+    let step = M.arc(p0);
+    const dt = expected / 360;
+    for (let i = 1; i <= 3600; i++) {
+      const current = M.coast(step, dt);
+      for (const p of [M.coast(initial, i * dt), current]) {
+        errE = Math.max(errE, Math.abs((M.energy(p) - E0) / E0));
+        errH = Math.max(errH, Math.abs((M.momentum(p) - H0) / H0));
+      }
+      step = M.arc(current);
+    }
+    let lo = 1, hi = lo + 17;
+    while (hi < 2 * expected && !(M.coast(initial, lo).y < 0 && M.coast(initial, hi).y >= 0)) {
+      lo = hi;
+      hi += 17;
+    }
+    for (let j = 0; j < 42; j++) {
+      const mid = (lo + hi) / 2;
+      if (M.coast(initial, mid).y >= 0) hi = mid;
+      else lo = mid;
+    }
+    errT = Math.max(errT, Math.abs(hi - expected) / expected);
+  }
+  record('Energy · 10 orbits', errE <= 1e-4, `Peak drift ${pct(errE)}. Limit 0.01%.`);
+  record('Angular momentum · 10 orbits', errH <= 1e-4, `Peak drift ${pct(errH)}. Limit 0.01%.`);
+  record('Period · third law', errT <= 1e-4, `Return crossing error ${pct(errT)}. Limit 0.01%.`);
+
+  // From local coordinates to inertial at station angle zero.
+  function fromLocal(x, y, u, v) {
+    return M.arc({ x: M.R + x, y, vx: u - M.N * y, vy: M.V + v + M.N * x });
+  }
+  // Independent planar CW solution. Compare whole vectors at each instant,
+  // not components that individually pass through zero.
+  const n = M.N;
+  let errCW = 0, errVelocity = 0;
+  const cases = [[0, -180, 0, 0.04], [14, -350, 0.06, -0.02], [-5, 65, -0.03, 0.015]];
+  for (const [x0, y0, u0, v0] of cases) {
+    const segment = fromLocal(x0, y0, u0, v0);
+    for (let j = 0; j <= 720; j++) {
+      const t = j * M.LAP / 720;
+      const b = n * t, c = Math.cos(b), s = Math.sin(b);
+      const x = (4 - 3 * c) * x0 + s * u0 / n + 2 * (1 - c) * v0 / n;
+      const y = y0 + 6 * (s - b) * x0 - 2 * (1 - c) * u0 / n + (4 * s - 3 * b) * v0 / n;
+      const u = 3 * n * s * x0 + c * u0 + 2 * s * v0;
+      const v = 6 * n * (c - 1) * x0 - 2 * s * u0 + (4 * c - 3) * v0;
+      const q = M.sample(segment, t);
+      errCW = Math.max(errCW, norm(x - q.x, y - q.y) / norm(x, y));
+      errVelocity = Math.max(errVelocity, norm(u - q.u, v - q.v) / norm(u, v));
+    }
+  }
+  record('Nearby paths · CW', Math.max(errCW, errVelocity) <= 0.05,
+    `Worst point: ${pct(errCW)} position, ${pct(errVelocity)} velocity. Limit 5%.`);
+
+  // Simulate unequal frame intervals. Same burns at the same simulated times.
+  function replay(rate) {
+    const f = M.create();
+    for (const [units, seconds] of [[43, 702], [-81, 2790], [11, 6228]]) {
+      M.burn(f, units);
+      let left = seconds * 1e6 / rate;
+      let i = 0;
+      while (left > 0) {
+        const elapsed = Math.min(left, [11713, 44107, 103348, 230001][i++ % 4]);
+        M.advance(f, elapsed, rate);
+        left -= elapsed;
+      }
+    }
+    return { ship: M.coast(f.segment, f.time), time: f.time };
+  }
+  const baseline = replay(1);
+  const same = M.RATES.every(rate => {
+    const test = replay(rate);
+    return baseline.time === test.time && difference(baseline.ship, test.ship) === 0;
+  });
+  record('Time speed', same, 'Three burns at fixed times. Check exact equality at all five speeds.');
+
+  const natural = M.create();
+  const first = M.sample(natural.segment, 0);
+  const later = M.sample(natural.segment, M.LAP * 9.375);
+  record('Station frame', Math.abs(first.range - later.range) < 1e-6 && later.speed < 1e-8,
+    'Two separated points on the same circle must be at rest relative to the rotating axes.');
+
+  const burnTest = M.create();
+  M.burn(burnTest, 62);
+  const after = M.sample(burnTest.segment, 0);
+  M.burn(burnTest, -62);
+  const impulseOK = after.ship.x === first.ship.x && after.ship.y === first.ship.y &&
+    Math.abs(norm(after.ship.vx, after.ship.vy) - M.V - 0.62) < 1e-8;
+  record('Burn & fuel accounting', impulseOK && burnTest.spent === 124 &&
+    difference(M.coast(burnTest.segment, 0), first.ship) < 1e-8,
+    'Opposite simultaneous burns restore velocity but do not refund fuel.');
+
+  const forecastFlight = M.create();
+  M.burn(forecastFlight, 35);
+  const forecast = M.path(forecastFlight, 0, 5400, 60);
+  const matches = forecast.every((prediction, i) => {
+    if (i) M.advance(forecastFlight, 300000, 300);
+    const actual = M.coast(forecastFlight.segment, forecastFlight.time);
+    return difference(prediction.ship, actual) < 1e-6;
+  });
+  record('Forecast', matches, 'Compare 61 predicted states with the later unpowered flight.');
+
+  // Synthetic local approaches, NOT a solution sequence for the mission.
+  function testApproach(localSpeed, rate) {
+    const trial = M.create(true);
+    trial.segment = fromLocal(0, -28, 0, localSpeed);
+    trial.encounter = M.contact(trial.segment, 90);
+    while (!trial.result && trial.time < 90) M.advance(trial, 200000, rate);
+    const range = M.sample(trial.segment, trial.time).range;
+    return { result: trial.result, time: trial.time, error: Math.abs(range - M.RULES.radius) };
+  }
+  const slow = testApproach(0.12, 1);
+  const fast = testApproach(1.1, 1);
+  const safe = M.RATES.every(rate => {
+    const a = testApproach(0.12, rate), b = testApproach(1.1, rate);
+    return a.result === 'docked' && a.time === slow.time && a.error < 1e-6 &&
+           b.result === 'fast' && b.time === fast.time && b.error < 1e-6;
+  });
+  const graze = M.contact(fromLocal(M.RULES.radius - 0.005, -1.2, 0, 1.2), 2);
+  record('Contact & speed', safe && graze && graze.time < 1,
+    'Safe, too fast and grazing entries. Locate first contact even between frames.');
+
+  const rulesTest = M.create(true);
+  rulesTest.spent = M.RULES.budget - 1;
+  const rejected = M.burn(rulesTest, 2);
+  M.advance(rulesTest, 21000000, 900);
+  record('Mission rules', rejected && rulesTest.count === 0 && rulesTest.result === 'timeout' &&
+    rulesTest.time === M.RULES.deadline, 'Reject excess fuel use and stop exactly at the time limit.');
+  return results;
+}
+</script>
+
+<script id="flight-display">
+(() => {
+  'use strict';
+  const M = Orbit;
+  const $ = id => document.getElementById(id);
+  const all = selector => Array.from(document.querySelectorAll(selector));
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const put = (id, value) => {
+    const element = $(id);
+    if (element.textContent !== value) element.textContent = value;
+  };
+  const press = (button, yes) => button.setAttribute('aria-pressed', String(yes));
+  const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const asUnits = units => (units * M.UNIT).toFixed(2);
+  const signed = (x, places) => {
+    const abs = Math.abs(x).toFixed(places);
+    return Number(abs) === 0 ? abs : (x < 0 ? '−' : '+') + abs;
+  };
+  const fmtDistance = metres => {
+    const m = Math.abs(metres);
+    if (m < 999.95) return m.toFixed(1) + ' m';
+    return (m / 1000).toFixed(m >= 1e6 ? 0 : m >= 1e5 ? 1 : 2) + ' km';
+  };
+  const duration = s => [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s) % 60]
+    .map(value => String(value).padStart(2, '0')).join(':');
+  const lapDuration = s => (s / 60).toFixed(3) + ' min';
+  const startPrompt = $('prompt').textContent;
+  const modePrompts = {
+    play: startPrompt,
+    understand: 'Try one burn. Compare the time for each orbit. What happens to the gap after a full lap?',
+    mathematics: 'Compare the period and energy before and after a burn. Watch the rotating coordinates below.',
+    challenge: 'Dock within 25 m at less than 0.20 m/s. Use as little fuel as you can. The first burn starts the clock.'
+  };
+  function newSession(challenge) {
+    return { flight: M.create(challenge), paused: false, frame: null };
+  }
+  const sessions = { free: newSession(false), mission: newSession(true) };
+  let mode = 'play';
+  let session = sessions.free;
+  let flight = session.flight;
+  let best = null;
+  let rate = 300;
+  let prediction = true;
+  let units = Number($('power').value);
+  let jetBegan = -10000;
+  let noticeTimer = 0;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const ready = () => flight.challenge && !flight.count;
+  const clockRuns = () => !session.paused && !ready() && !flight.result && !$('notes').open && !document.hidden;
+  const micros = () => Math.round(performance.now() * 1000);
+  let lastWall = micros();
+
+  function notice(message = '', tone = '', persist = false) {
+    clearTimeout(noticeTimer);
+    const label = $('toast');
+    label.hidden = !message;
+    label.className = tone;
+    put('toast', message);
+    if (message && !persist) noticeTimer = setTimeout(() => { label.hidden = true; }, 1600);
+  }
+
+  function finish() {
+    if (flight.result === 'docked') {
+      best = best === null ? flight.spent : Math.min(best, flight.spent);
+      notice(`Docked! Fuel used: ${asUnits(flight.spent)} m/s.`, 'success', true);
+    } else if (flight.result === 'fast') {
+      notice('Too fast at contact. Reset to try again.', 'failure', true);
+    } else if (flight.result === 'timeout') {
+      notice('Time is up. Reset to try again.', 'failure', true);
+    }
+  }
+
+  // At a control change, sample up to the input time at the OLD rate first.
+  function synchronize() {
+    const now = micros();
+    if (clockRuns()) {
+      M.advance(flight, now - lastWall, rate);
+      if (flight.result) {
+        finish();
+        syncControls();
+      }
+    }
+    lastWall = now;
+  }
+
+  function powerDisplay() {
+    const power = $('power');
+    const left = flight.challenge ? M.RULES.budget - flight.spent : Infinity;
+    const locked = Boolean(flight.result) || left === 0;
+    power.value = String(units);
+    power.style.setProperty('--fill', `${100 * (units - 1) / (M.MAX_UNITS - 1)}%`);
+    power.setAttribute('aria-valuetext', `${asUnits(units)} metres per second`);
+    power.disabled = locked;
+    put('strength', asUnits(units));
+    $('less').disabled = locked || units === 1;
+    $('more').disabled = locked || units === M.MAX_UNITS;
+    for (const direction of ['forward', 'backward']) $(direction).disabled = locked;
+  }
+
+  function syncControls() {
+    const done = !!flight.result;
+    const stopped = session.paused || done;
+    const pause = $('pause');
+    pause.innerHTML = icon(stopped ? 'play' : 'pause');
+    pause.title = done ? 'Flight ended' : stopped ? 'Resume (P)' : 'Pause (P)';
+    pause.setAttribute('aria-label', done ? 'Flight ended' : stopped ? 'Resume simulation' : 'Pause simulation');
+    pause.disabled = done || ready();
+    if (ready()) {
+      pause.title = 'First burn starts the clock';
+      pause.setAttribute('aria-label', pause.title);
+    }
+    const stateLabel = { docked: 'Docked', fast: 'Too fast', timeout: 'Time up' };
+    put('viewText', stateLabel[flight.result] || (session.paused ? 'Paused' : 'Station view'));
+    $('viewName').dataset.state = flight.result || (session.paused ? 'paused' : 'flying');
+    put('controlTitle', flight.challenge ? 'Dock with the station' : 'Flight controls');
+    put('prompt', modePrompts[mode]);
+    powerDisplay();
+    press($('predict'), prediction);
+    $('predKey').hidden = !prediction || done;
+    const seconds = M.LAP / rate;
+    const realTime = seconds >= 600 ? (seconds / 60).toFixed(1) + ' min' : seconds.toFixed(1) + ' s';
+    put('lapClock', '1 orbit in ' + realTime);
+    for (const button of all('[data-rate]')) press(button, Number(button.dataset.rate) === rate);
+    if (flight.challenge) {
+      const title = stateLabel[flight.result] || (ready() ? 'Ready' : session.paused ? 'Paused' : 'In flight');
+      put('outcome', title);
+      $('outcome').className = 'chip' + (done ? flight.result === 'docked' ? ' success' : ' failure' : '');
+      put('fuelSpent', asUnits(flight.spent) + ' / ' + asUnits(M.RULES.budget) + ' m/s');
+      $('fuelBar').style.width = `${100 * flight.spent / M.RULES.budget}%`;
+      put('bestScore', best === null ? '—' : asUnits(best) + ' m/s');
+    }
+  }
+
+  function readings(q) {
+    const arc = flight.segment;
+    const dt = arc.period - M.LAP;
+    const [range, unit] = fmtDistance(q.range).split(' ');
+    put('distance', range);
+    put('distanceUnit', unit);
+    put('altitude', (q.altitude / 1000).toFixed(2));
+    put('relativeSpeed', q.speed.toFixed(flight.challenge ? 3 : 2));
+    put('time', duration(flight.time));
+    if (mode === 'play') {
+      const trend = Math.abs(q.rate) < 0.0005 ? 'Steady gap' : q.rate < 0 ? 'Closing' : 'Moving apart';
+      put('trend', trend);
+      $('trend').className = 'chip' + (trend === 'Steady gap' ? '' : q.rate < 0 ? ' success' : ' failure');
+      const height = q.altitude - M.ALTITUDE;
+      put('along', Math.abs(q.y) < 0.05 ? 'Alongside' : fmtDistance(q.y) + (q.y < 0 ? ' behind' : ' ahead'));
+      put('heightDiff', Math.abs(height) < 0.05 ? 'Level' : fmtDistance(height) + (height < 0 ? ' lower' : ' higher'));
+      put('lastBurn', !flight.count ? 'None' : (flight.last < 0 ? 'Backward ' : 'Forward ') + asUnits(Math.abs(flight.last)) + ' m/s');
+    } else if (mode === 'understand') {
+      put('yourPeriod', lapDuration(arc.period));
+      put('stationPeriod', lapDuration(M.LAP));
+      let observation = 'The lap times match. You travel around Earth together, so the gap stays the same.';
+      if (Math.abs(dt) >= 0.005) {
+        const change = dt > 0 ? 'longer' : 'shorter';
+        observation = `Your lap is ${Math.abs(dt).toFixed(2)} s ${change}. Does the first minute tell the whole story?`;
+        if (flight.time - arc.time > 0.48 * M.LAP) {
+          observation = `Your lap is ${Math.abs(dt).toFixed(2)} s ${change}. ` +
+            (dt > 0 ? 'Over a full lap, the station gains ground.' : 'Over a full lap, you gain ground.');
+        }
+      } else if (arc.e > 1e-7) {
+        observation = 'Similar periods, different shapes. Compare how the gap changes within each lap.';
+      }
+      put('observation', observation);
+    } else if (mode === 'mathematics') {
+      put('majorAxis', (arc.a / 1000).toFixed(4) + ' km');
+      put('eccentricity', arc.e.toFixed(7));
+      put('orbitPeriod', arc.period.toFixed(3) + ' s');
+      put('periodDiff', signed(dt, 3) + ' s');
+      put('energyValue', (M.energy(q.ship) / 1e6).toFixed(8));
+      put('momentumValue', (M.momentum(q.ship) / 1e6).toFixed(6));
+      put('localXY', `x = ${signed(q.x, 1)} m, y = ${signed(q.y, 1)} m`);
+    } else {
+      put('leftClock', duration(Math.ceil(M.RULES.deadline - flight.time)));
+    }
+  }
+
+  // CSS pixels everywhere in the renderer. Limit the backing stores on phones.
+  const colors = {};
+  function palette() {
+    press($('themeSwitch'), Theme.get() === 'dark');
+    const style = getComputedStyle(document.documentElement);
+    for (const name of ['muted', 'card', 'chart-ship', 'chart-station', 'chart-now', 'chart-grid']) {
+      colors[name] = style.getPropertyValue('--' + name).trim();
+    }
+  }
+  function canvasSurface(id) {
+    const element = $(id);
+    return { element, ctx: element.getContext('2d'), w: 0, h: 0 };
+  }
+  const stage = canvasSurface('track');
+  const earth = canvasSurface('orbitMap');
+  const plot = canvasSurface('chart');
+  function fit(surface) {
+    const { element, ctx } = surface;
+    const w = Math.max(1, element.clientWidth), h = Math.max(1, element.clientHeight);
+    const scale = Math.min(2, window.devicePixelRatio || 1);
+    element.width = Math.round(w * scale);
+    element.height = Math.round(h * scale);
+    ctx.setTransform(element.width / w, 0, 0, element.height / h, 0, 0);
+    surface.w = w;
+    surface.h = h;
+  }
+  function dot(ctx, x, y, radius, fill, stroke, width = 1) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  }
+  function line(ctx, x, y, endX, endY, color, width = 1) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(endX, endY);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  function polyline(ctx, points, px, py, color, width, dash = []) {
+    if (points.length < 2) return;
+    ctx.beginPath();
+    for (const p of points) ctx.lineTo(px(p), py(p));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Compute framing once per burn. Equal pixels/metre on both rotating axes.
+  // The camera never writes to an orbit. Near contact, shrink art to markers.
+  function camera(q) {
+    const { w, h } = stage;
+    if (session.frame?.arc !== flight.segment) {
+      const start = flight.segment.time;
+      let left = 0, right = 0, top = 0, bottom = 0;
+      for (let i = 0; i <= 96; i++) {
+        const p = M.sample(flight.segment, start + i * M.LAP / 96);
+        left = Math.min(left, p.y);
+        right = Math.max(right, p.y);
+        top = Math.max(top, p.x);
+        bottom = Math.min(bottom, p.x);
+      }
+      session.frame = { arc: flight.segment, left, right, top, bottom };
+    }
+    const { left, right, top, bottom } = session.frame;
+    const initial = 0.48 * w / flight.gap;
+    const fitted = Math.min(initial, 0.69 * w / (right - left || 1), 0.36 * h / (top - bottom || 1));
+    const nominal = Math.max(initial * 0.69, fitted);
+    const proximity = 0.5 * flight.gap / Math.max(1, q.range);
+    const zoom = Math.max(1, proximity) ** (flight.challenge ? 0.72 : 0.56);
+    const scale = Math.min(nominal * zoom,
+      0.68 * w / Math.max(1, Math.abs(q.y)), 0.30 * h / Math.max(1, Math.abs(q.x)));
+    const dx = q.y * scale, dy = -q.x * scale;
+    const separation = q.range * scale;
+    let shipWidth = Math.min(0.216 * w, 0.45 * h, 0.63 * separation);
+    let baseWidth = Math.min(0.248 * w, 0.475 * h, 0.72 * separation);
+    const detail = clamp((separation - 39) / 19, 0, 1);
+    // Reserve actual CSS sizes for the toolbar and both labels at any font size.
+    const roof = stage.labelFloor + stage.gap;
+    const floor = h * 0.79;
+    const space = Math.max(0, floor - roof - Math.abs(dy));
+    const factor = Math.min(1, space / Math.max(1, 0.355 * baseWidth + 0.292 * shipWidth));
+    baseWidth *= factor;
+    shipWidth *= factor;
+    const baseUpper = roof + baseWidth * 0.355;
+    const shipUpper = roof + shipWidth * 0.292;
+    const baseLower = floor - baseWidth * 0.355;
+    const shipLower = floor - shipWidth * 0.292;
+    const targetX = clamp(0.5 * w - (left + right) * nominal / 2, 0.205 * w, 0.795 * w);
+    const targetY = clamp(0.45 * h + (top + bottom) * nominal / 2, 0.388 * h, 0.54 * h);
+    const blend = clamp(1 - q.range / (0.48 * flight.gap), 0, 1);
+    const cx = targetX * (1 - blend) + (0.5 * w - dx / 2) * blend;
+    const cy = targetY * (1 - blend) + (0.46 * h - dy / 2) * blend;
+    const ax = clamp(cx, Math.max(0.15 * w, 0.15 * w - dx), Math.min(0.85 * w, 0.85 * w - dx));
+    const ay = clamp(cy, Math.max(baseUpper, shipUpper - dy), Math.min(baseLower, shipLower - dy));
+    return { scale, ax, ay, sx: ax + dx, sy: ay + dy, shipWidth, baseWidth, detail, separation };
+  }
+
+  function scaleBar(ctx, scale, y) {
+    const small = stage.w < 535;
+    const requested = (small ? 60 : 95) / scale;
+    const round = 10 ** Math.floor(Math.log10(requested));
+    const length = round * (requested >= 5 * round ? 5 : requested >= 2 * round ? 2 : 1);
+    const x = small ? 15 : 24;
+    const len = length * scale;
+    ctx.save();
+    ctx.shadowColor = '#0b173f';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1;
+    ctx.textAlign = 'left';
+    ctx.font = `600 ${small ? 10 : 12}px system-ui,sans-serif`;
+    ctx.fillStyle = '#f6fdff';
+    ctx.fillText(length >= 1000 ? length / 1000 + ' km' : length + ' m', x, y - 7);
+    line(ctx, x, y, x + len, y, '#edfaff', 1.6);
+    line(ctx, x, y - 3, x, y + 2, '#edfaff', 1.5);
+    line(ctx, x + len, y - 3, x + len, y + 2, '#edfaff', 1.5);
+    ctx.restore();
+  }
+
+  function sprites(q, view) {
+    const { w } = stage;
+    const { ax, ay, sx, sy, shipWidth, baseWidth, detail } = view;
+    const pilot = $('pilot'), base = $('base');
+    pilot.setAttribute('transform', `translate(${sx} ${sy}) scale(${shipWidth / 360}) translate(-180 -100)`);
+    base.setAttribute('transform', `translate(${ax} ${ay}) scale(${baseWidth / 400}) translate(-200 -130)`);
+    pilot.setAttribute('opacity', detail);
+    base.setAttribute('opacity', detail);
+    const padding = stage.labelHalf;
+    const top = stage.labelFloor;
+    let youX = sx, labelX = ax;
+    let youY = Math.max(top, sy - stage.gap - Math.max(10, shipWidth * 0.281));
+    let labelY = Math.max(top, ay - stage.gap - Math.max(10, baseWidth * 0.351));
+    if (Math.abs(sx - ax) < padding * 2 &&
+        (Math.abs(youY - labelY) < stage.tagHeight + 7 || view.separation < 78)) {
+      const side = q.y >= 0 ? 1 : -1;
+      const mid = clamp((sx + ax) / 2, 2 * padding, w - 2 * padding);
+      youX = mid + side * padding;
+      labelX = mid - side * padding;
+      youY = labelY = Math.min(youY, labelY);
+    }
+    $('tagYou').style.transform = `translate(${youX}px,${youY}px) translate(-50%,-100%)`;
+    $('tagBase').style.transform = `translate(${labelX}px,${labelY}px) translate(-50%,-100%)`;
+  }
+
+  function stationView(q, past, future) {
+    const { ctx, w, h } = stage;
+    ctx.clearRect(0, 0, w, h);
+    const view = camera(q);
+    const { scale, ax, ay, sx, sy, detail, separation } = view;
+    const px = p => ax + p.y * scale;
+    const py = p => ay - p.x * scale;
+    const small = w < 535;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (flight.challenge) {
+      const radius = M.RULES.radius * scale;
+      if (radius > 1.5) {
+        dot(ctx, ax, ay, radius, '#67ffce2b', '#85ffe4', 1.6);
+      }
+    }
+    if (separation > 88 && flight.count === 0) {
+      const inset = separation * 0.26;
+      ctx.setLineDash([1, small ? 5 : 8]);
+      line(ctx, sx + inset, sy, ax - inset, ay, '#d3ecffb8', small ? 1.6 : 2.1);
+      ctx.setLineDash([]);
+      dot(ctx, sx + inset, sy, small ? 2 : 3, '#ffc078');
+      dot(ctx, ax - inset, ay, small ? 2 : 3, '#6dffe9');
+    }
+    if (flight.count > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, h * 0.18, w, h * 0.604);
+      ctx.clip();
+      const weight = small ? 1.95 : 2.65;
+      polyline(ctx, past, px, py, '#0a234ca6', weight + 2.5);
+      polyline(ctx, past, px, py, '#95f9ff', weight);
+      const dashes = small ? [4, 5] : [7, 7];
+      polyline(ctx, future, px, py, '#152645b3', weight + 2.5, dashes);
+      polyline(ctx, future, px, py, '#ffce72', weight, dashes);
+      if (future.length > 1) {
+        for (let i = 1; i <= 4; i++) {
+          const p = future[Math.round((future.length - 1) * i / 4)];
+          dot(ctx, px(p), py(p), small ? 2.4 : 3.6, '#fff2b9', '#ad5924', 1.4);
+        }
+      }
+      ctx.restore();
+      scaleBar(ctx, scale, h * 0.724);
+    }
+    if (detail < 1) {
+      ctx.globalAlpha = 1 - detail;
+      dot(ctx, ax, ay, 7, '#081e39', '#4cf8e3', 2);
+      dot(ctx, ax, ay, 3.5, '#55fce8');
+      dot(ctx, sx, sy, 5.2, '#ff8740', '#fff6ce', 1.8);
+    }
+    ctx.restore();
+    sprites(q, view);
+  }
+
+  function earthView(q, future) {
+    const { ctx, w, h } = earth;
+    const cx = w / 2, cy = h / 2;
+    const r = Math.min(w, h) * 100 / 230;
+    const pixelsPerMetre = r / M.R;
+    ctx.clearRect(0, 0, w, h);
+    const px = p => cx + p.ship.x * pixelsPerMetre;
+    const py = p => cy - p.ship.y * pixelsPerMetre;
+    ctx.save();
+    dot(ctx, cx, cy, r, null, colors['chart-station'], 1.9);
+    polyline(ctx, future, px, py, colors['chart-ship'], 1.65, [5, 6]);
+    // Direction marks lie exactly on the circular station orbit.
+    ctx.fillStyle = colors['chart-station'];
+    for (const angle of [-0.88, 2.26]) {
+      ctx.save();
+      ctx.translate(cx + r * Math.cos(angle), cy + r * Math.sin(angle));
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0, -5.4);
+      ctx.lineTo(-3.5, 3.2);
+      ctx.lineTo(3.5, 3.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    const size = r < 54 ? 3 : 4;
+    dot(ctx, cx + q.station.x * pixelsPerMetre, cy - q.station.y * pixelsPerMetre,
+        size + 2.9, colors['chart-station'], colors.card, 1.6);
+    dot(ctx, px(q), py(q), size, colors['chart-ship'], colors.card, 1.5);
+    ctx.restore();
+  }
+
+  function altitudePlot(q, past, future) {
+    const { ctx, w, h } = plot;
+    const narrow = w < 328;
+    const font = narrow ? 10.5 : 12;
+    const ahead = future.length > 1;
+    const minTime = ahead ? -30 : -90;
+    const maxTime = ahead ? 92.5 : 0;
+    const base = M.ALTITUDE / 1000;
+    let bottom = base, top = base;
+    for (const points of [past, future]) {
+      for (const point of points) {
+        if ((point.time - q.time) / 60 < minTime) continue;
+        const height = point.altitude / 1000;
+        bottom = Math.min(bottom, height);
+        top = Math.max(top, height);
+      }
+    }
+    bottom = Math.min(bottom, q.altitude / 1000);
+    top = Math.max(top, q.altitude / 1000);
+    const span = Math.max(base - bottom, top - base);
+    const maxSpan = span < 1e-6 ? 2 : Math.max(0.04, span * 1.07);
+    const decades = 10 ** Math.floor(Math.log10(maxSpan));
+    const extent = decades * [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(i => i * decades >= maxSpan);
+    const marks = h < 129 ? 1 : 2;
+    const label = alt => Number(alt.toFixed(3)).toString();
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = `500 ${font}px system-ui,sans-serif`;
+    const yTicks = [];
+    for (let i = -marks; i <= marks; i++) yTicks.push(base + extent * i / marks);
+    const margin = Math.ceil(Math.max(...yTicks.map(value => ctx.measureText(label(value)).width))) + (narrow ? 6 : 11);
+    const x0 = margin, x1 = w - (narrow ? 16 : 23), y0 = font, y1 = h - (narrow ? 22 : 28);
+    const tx = min => x0 + (min - minTime) * (x1 - x0) / (maxTime - minTime);
+    const ty = alt => (y1 + y0) / 2 - (alt - base) / extent * (y1 - y0) / 2;
+    const px = p => tx((p.time - q.time) / 60);
+    const py = p => ty(p.altitude / 1000);
+    const ticks = ahead ? (narrow ? [0, 45, 90] : [-30, 0, 30, 60, 90]) : [-90, -60, -30, 0];
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = colors.muted;
+    for (const alt of yTicks) {
+      line(ctx, x0, ty(alt), x1, ty(alt), colors['chart-grid']);
+      ctx.fillText(label(alt), margin - (narrow ? 6 : 11), ty(alt));
+    }
+    ctx.textAlign = 'center';
+    for (const t of ticks) {
+      line(ctx, tx(t), y0, tx(t), y1, t === 0 ? colors['chart-now'] : colors['chart-grid'], t === 0 ? 1.5 : 1);
+      const minutes = t === 0 ? 'Now' : (t > 0 ? '+' : '−') + Math.abs(t);
+      const unit = (t === -90 || t === 90) ? ' min' : '';
+      const str = minutes + unit;
+      const labelWidth = ctx.measureText(str).width / 2;
+      ctx.fillText(str, clamp(tx(t), labelWidth + 1, w - labelWidth - 1), y1 + (narrow ? 13 : 17));
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0 - 1, y0 - 4, x1 - x0 + 2, y1 - y0 + 8);
+    ctx.clip();
+    line(ctx, x0, ty(base), x1, ty(base), colors['chart-station'], 2);
+    ctx.lineJoin = 'round';
+    polyline(ctx, past, px, py, colors['chart-ship'], 2.8);
+    polyline(ctx, future, px, py, colors['chart-ship'], 2.65, narrow ? [5, 4] : [7, 5]);
+    ctx.restore();
+    dot(ctx, tx(0), ty(base), 4, colors['chart-station'], colors.card, 1.6);
+    dot(ctx, tx(0), py(q), 4.8, colors['chart-ship'], colors.card, 1.8);
+    ctx.restore();
+  }
+
+  function paint() {
+    const q = M.sample(flight.segment, flight.time);
+    const since = Math.max(0, flight.time - M.LAP);
+    const stop = flight.challenge ? flight.encounter?.time ?? M.RULES.deadline : Infinity;
+    const until = Math.min(flight.time + M.LAP, stop);
+    const samples = stage.w < 520 ? 144 : 224;
+    const past = flight.time > 0 ? M.path(flight, since, flight.time, samples) : [q];
+    const future = prediction && !flight.result ? M.path(flight, flight.time, until, samples) : [];
+    readings(q);
+    stationView(q, past, future);
+    earthView(q, future);
+    altitudePlot(q, past, future);
+  }
+  function resize() {
+    for (const surface of [stage, earth, plot]) fit(surface);
+    const bar = document.querySelector('.scene-bar');
+    stage.gap = stage.w < 535 ? 6 : 10;
+    stage.tagHeight = Math.max($('tagYou').offsetHeight, $('tagBase').offsetHeight);
+    stage.labelFloor = bar.offsetTop + bar.offsetHeight + stage.tagHeight + 6;
+    stage.labelHalf = ($('tagYou').offsetWidth + $('tagBase').offsetWidth) / 4 + 5;
+    paint();
+  }
+  function refresh() {
+    syncControls();
+    paint();
+  }
+  function clearJets() {
+    $('forwardPlume').setAttribute('opacity', 0);
+    $('backwardPlume').setAttribute('opacity', 0);
+    jetBegan = -10000;
+  }
+  function fire(sign) {
+    synchronize();
+    if (flight.result) return;
+    const error = M.burn(flight, units * sign);
+    if (error) {
+      notice(error, 'failure');
+      return;
+    }
+    clearJets();
+    if (!reducedMotion.matches) jetBegan = performance.now();
+    const message = (sign > 0 ? 'Forward' : 'Backward') + ` · ${asUnits(units)} m/s`;
+    notice(message + (session.paused ? ' · Paused' : ''));
+    refresh();
+  }
+  $('forward').addEventListener('click', () => fire(1));
+  $('backward').addEventListener('click', () => fire(-1));
+  function setUnits(value) {
+    units = clamp(value, 1, M.MAX_UNITS);
+    powerDisplay();
+  }
+  $('less').addEventListener('click', () => setUnits(units - 1));
+  $('more').addEventListener('click', () => setUnits(units + 1));
+  $('power').addEventListener('input', event => setUnits(Number(event.target.value)));
+  $('pause').addEventListener('click', () => {
+    synchronize();
+    if (flight.result || ready()) return;
+    session.paused = !session.paused;
+    notice();
+    refresh();
+  });
+  $('reset').addEventListener('click', () => {
+    const slot = flight.challenge ? 'mission' : 'free';
+    sessions[slot] = newSession(flight.challenge);
+    session = sessions[slot];
+    flight = session.flight;
+    lastWall = micros();
+    notice();
+    clearJets();
+    refresh();
+  });
+  $('predict').addEventListener('click', () => {
+    synchronize();
+    prediction = !prediction;
+    refresh();
+  });
+  for (const button of all('[data-rate]')) {
+    button.addEventListener('click', () => {
+      synchronize();
+      rate = Number(button.dataset.rate);
+      refresh();
+    });
+  }
+  const modes = all('[data-mode]');
+  function chooseMode(which) {
+    synchronize();
+    mode = which;
+    session = mode === 'challenge' ? sessions.mission : sessions.free;
+    flight = session.flight;
+    clearJets();
+    notice();
+    if (flight.result) finish();
+    for (const button of modes) {
+      const name = button.dataset.mode;
+      press(button, name === mode);
+      $(name + 'Panel').hidden = name !== mode;
+      const extra = $(name + 'More');
+      if (extra) extra.hidden = name !== mode;
+    }
+    syncControls();
+    resize();
+  }
+  for (const button of modes) button.addEventListener('click', () => chooseMode(button.dataset.mode));
+  $('themeSwitch').addEventListener('click', () => {
+    Theme.set(Theme.get() === 'dark' ? 'light' : 'dark');
+    palette();
+    paint();
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === 'break-it-theme' && ['dark', 'light'].includes(event.newValue)) {
+      Theme.set(event.newValue);
+      palette();
+      paint();
+    }
+  });
+
+  // Documentation and live test report. The modal suspends the simulation clock.
+  const dialog = $('notes');
+  const sheets = all('[data-sheet]');
+  function chooseSheet(name) {
+    for (const button of sheets) {
+      const selected = button.dataset.sheet === name;
+      press(button, selected);
+      $(button.dataset.sheet + 'Sheet').hidden = !selected;
+    }
+    $('sheetBody').scrollTop = 0;
+  }
+  function openNotes(name) {
+    synchronize();
+    chooseSheet(name);
+    dialog.showModal();
+    paint();
+  }
+  function testReport() {
+    const list = $('testResults');
+    list.replaceChildren();
+    const results = runPhysicsTests();
+    let passed = 0;
+    for (const result of results) {
+      if (result.ok) passed++;
+      const item = document.createElement('li');
+      const header = document.createElement('div');
+      header.className = 'pair';
+      const title = document.createElement('b');
+      title.textContent = result.title;
+      const verdict = document.createElement('b');
+      verdict.className = result.ok ? 'success' : 'failure';
+      verdict.textContent = result.ok ? 'Pass' : 'Fail';
+      header.append(title, verdict);
+      item.append(header, document.createTextNode(result.detail));
+      list.append(item);
+    }
+    put('testSummary', `${passed} / ${results.length} passed`);
+    $('testSummary').className = passed === results.length ? 'success' : 'failure';
+  }
+  for (const button of sheets) button.addEventListener('click', () => chooseSheet(button.dataset.sheet));
+  $('runTests').addEventListener('click', testReport);
+  $('openNotes').addEventListener('click', () => openNotes('model'));
+  $('closeNotes').addEventListener('click', () => dialog.close());
+  $('proofTests').addEventListener('click', () => {
+    openNotes('tests');
+    testReport();
+  });
+  dialog.addEventListener('close', () => { lastWall = micros(); });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+  document.addEventListener('keydown', event => {
+    if (dialog.open || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    const actions = { f: 'forward', b: 'backward', r: 'reset', p: 'pause' };
+    const target = actions[event.key.toLowerCase()];
+    if (target) {
+      event.preventDefault();
+      $(target).click();
+    }
+  });
+  document.addEventListener('visibilitychange', () => { lastWall = micros(); });
+
+  palette();
+  syncControls();
+  resize();
+  const observer = new ResizeObserver(resize);
+  for (const surface of [stage, earth, plot]) observer.observe(surface.element);
+  let lastFrame = -Infinity;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (now - lastFrame < 32 || document.hidden || dialog.open) return;
+    lastFrame = now;
+    if (clockRuns()) {
+      synchronize();
+      paint();
+    }
+    if (jetBegan > 0) {
+      const fade = clamp(1 - (now - jetBegan) / 340, 0, 1);
+      $(flight.last > 0 ? 'forwardPlume' : 'backwardPlume').setAttribute('opacity', fade);
+      if (!fade) clearJets();
+    }
+  }
+  lastWall = micros();
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

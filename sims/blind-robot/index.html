@@ -1,0 +1,3546 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0. License and method sources: Model & tests.
+     All code, diagrams and illustrations are here. No imports or telemetry.
+     See slam-core, cave-instruments, experiment, slam-tests, artwork and display. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Explore a crystal cave with a little robot. See simultaneous localization and mapping, uncertainty and loop closure in a free offline simulation.">
+<title>The Blind Robot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23163142'/%3E%3Crect x='6' y='9' width='28' height='24' rx='10' fill='%23ffad35'/%3E%3Crect x='10' y='14' width='20' height='14' rx='7' fill='%230b2134'/%3E%3Cpath d='M16 20v3m8-3v3' stroke='%2397ffee' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f4f6f6;
+  --paper: #fff;
+  --soft: #eff4f5;
+  --hover: #e6eef0;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --rule: #d3dfe3;
+  --line: #e7edef;
+  --teal: #057f81;
+  --ink-teal: #07676b;
+  --aqua: #e3f6f3;
+  --orange: #ff783d;
+  --rust: #b54812;
+  --green: #137558;
+  --danger: #b03325;
+  --accent: #163945;
+  --on-accent: white;
+  --shadow: #22394409;
+  --key: #f1f6f7;
+  --key-edge: #cbdadf;
+  --key-ink: #194b57;
+  --focus: #0a80a1;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(386px, min(52vh, 38vw), 536px);
+  --data-height: clamp(225px, min(29vh, 23vw), 286px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  background: var(--page);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0f1722;
+  --paper: #18222f;
+  --soft: #233342;
+  --hover: #2d4052;
+  --ink: #e9f0f5;
+  --muted: #aabecb;
+  --faint: #2e3f4e;
+  --rule: #395061;
+  --line: #2a3b4b;
+  --teal: #41cfc7;
+  --ink-teal: #7edfd9;
+  --aqua: #163e41;
+  --orange: #ff8048;
+  --rust: #ffa574;
+  --green: #73e2ba;
+  --danger: #ffa18d;
+  --accent: #d9f3f0;
+  --on-accent: #0d2c33;
+  --shadow: #01101b29;
+  --key: #233444;
+  --key-ink: #bcebea;
+  --key-edge: #385467;
+  --focus: #75dbff;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p, figure { margin: 0; }
+[hidden] { display: none !important; }
+::selection { color: #08354a; background: #b3efea; }
+button, input { color: inherit; font: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { opacity: .58; cursor: default; }
+button:active:enabled { transform: translateY(1px); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+p, li { font-size: 15px; color: var(--muted); line-height: 1.5; }
+b, strong { font-weight: 660; }
+strong { color: var(--ink); }
+sub { font-size: .7em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+  border: none;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: var(--paper); border-bottom: 1px solid var(--faint); }
+.top-inner {
+  min-height: var(--top-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(19px, 1.62vw, 24px);
+  font-weight: 750;
+  letter-spacing: -.043em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: var(--soft); }
+[data-theme="dark"] .mode-nav { background: var(--page); }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  font-weight: 590;
+  color: var(--muted);
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  min-height: 40px;
+  border-radius: 10px;
+}
+.mode-nav button:hover, .tools button:hover, #closeNotes:hover { color: var(--ink); background: var(--hover); }
+.mode-nav button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); box-shadow: 0 2px 4px #11293720; }
+.mode-nav button:first-child .icon { fill: currentColor; stroke-width: 1.3; width: 1.1em; }
+.tools { display: flex; gap: 8px; }
+.tools button {
+  font-size: 14px;
+  font-weight: 610;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  padding: 0 15px;
+  min-height: 41px;
+}
+.tools .icon { width: 19px; height: 19px; }
+.tools .theme-switch { width: 41px; padding-inline: 0; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene {
+  border-radius: var(--radius);
+  min-width: 0;
+  box-shadow: 0 2px 6px var(--shadow), 0 1px 1px var(--shadow);
+}
+.panel { background: var(--paper); border: 1px solid var(--faint); padding: var(--pad); }
+h2 {
+  display: flex;
+  align-items: center;
+  gap: .54em;
+  font-weight: 710;
+  font-size: clamp(18px, 1.39vw, 21px);
+  line-height: 1.3;
+  letter-spacing: -.032em;
+}
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+h3 { font-size: 17px; letter-spacing: -.025em; line-height: 1.4; font-weight: 670; }
+.panel-title, .field-line, .bar-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* The two map layers only repaint on observation, resize or transition. */
+.scene {
+  grid-area: scene;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #0e233a;
+  user-select: none;
+  -webkit-user-select: none;
+  color: #fff;
+}
+.scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scene-bar {
+  position: absolute;
+  inset: 21px 21px auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.map-state, .transport button {
+  display: inline-flex;
+  align-items: center;
+  color: #ecfaff;
+  background: #10243be8;
+  border: 1px solid #accce854;
+  font-size: 14px;
+  font-weight: 640;
+  box-shadow: 0 2px 5px #020a1e25;
+  min-height: 39px;
+  gap: 9px;
+}
+.map-state { border-radius: 999px; padding: 0 15px; }
+.light { width: 9px; height: 9px; border-radius: 50%; background: #5bf1b4; box-shadow: 0 0 0 3px #5bf1b41c; }
+.map-state[data-state="comparison"] .light { background: #ffb15a; box-shadow: 0 0 0 3px #ffb15a26; }
+.transport { display: flex; align-items: center; gap: 9px; }
+.transport button { border-radius: 11px; padding-inline: 13px; }
+.transport button:hover { background: #23435c; }
+.transport button:focus-visible { outline-color: #bffeff; }
+.transport .icon { width: 19px; height: 19px; stroke-width: 2.15; }
+#reset { width: 39px; padding: 0; }
+#reveal[aria-pressed="true"] { color: #2f210f; border-color: #ffdb94; background: #ffca7d; }
+.telemetry {
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  bottom: 5%;
+  display: flex;
+  align-items: center;
+  color: #fff;
+  text-shadow: 0 1px 4px #020922;
+  pointer-events: none;
+}
+.reading { display: grid; gap: 3px; line-height: 1.14; min-width: 5.3em; }
+.reading + .reading { padding-left: 24px; margin-left: 16px; border-left: 1px solid #e2f7fd59; }
+.reading > span { font-size: 13px; font-weight: 540; color: #cee4eb; }
+.reading strong { font-size: clamp(22px, 1.85vw, 28px); letter-spacing: -.035em; font-weight: 670; color: #fff; }
+.reading.error strong { color: #ffcd88; }
+.scale { margin-left: auto; text-align: center; font-size: 12px; font-weight: 620; color: #d6ecf5; }
+.scale i { display: block; height: 6px; border: 2px solid currentColor; border-top: 0; margin-top: 3px; }
+#toast {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 86%;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 620;
+  background: #defdf7;
+  color: #0c4046;
+  box-shadow: 0 3px 14px #03122d52;
+  border-radius: 11px;
+  text-align: center;
+  pointer-events: none;
+}
+#overlayKey {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 620;
+  text-shadow: 0 1px 3px #001427;
+}
+.line-key { display: inline-flex; gap: 6px; align-items: center; }
+.line-key::before { content: ""; width: 22px; height: 0; border-top: 3px solid #6cffee; }
+.line-key.real::before { border-top: 3px dashed #ffbf67; }
+
+/* Drive controls */
+.controls, #drivePanel, #matchPanel, #resultPanel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 15px;
+}
+.controls { grid-area: controls; }
+#drivePanel, #matchPanel, #resultPanel { flex: 1; }
+#controlHeading, #matchPanel h2, #resultPanel h2 { font-size: clamp(21px, 1.67vw, 25px); }
+.intro p { margin-top: 9px; font-size: clamp(15px, 1.12vw, 17px); line-height: 1.46; }
+#keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 73px));
+  grid-template-rows: repeat(2, clamp(44px, 5.35vh, 52px));
+  justify-content: center;
+  gap: 9px;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+#keypad button {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  border: 1px solid var(--key-edge);
+  box-shadow: 0 3px 0 var(--key-edge);
+  background: var(--key);
+  color: var(--key-ink);
+  border-radius: 12px;
+  transition: background .08s, box-shadow .08s, transform .08s;
+}
+#keypad button[data-drive="N"] { grid-column: 2; }
+#keypad button[data-drive="W"] { grid-column: 1; }
+#keypad button:hover { background: var(--aqua); border-color: var(--teal); }
+#keypad button:active, #keypad .held {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--key-edge);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+#keypad .icon { width: 25px; height: 25px; stroke-width: 2.4; pointer-events: none; }
+#keypad button.wall { color: var(--muted); background: var(--soft); border-style: dashed; box-shadow: none; }
+#keypad button.wall .icon { opacity: .45; }
+.key-hint { text-align: center; font-size: 13px; color: var(--muted); margin-top: 11px; }
+.field-line label, .field-line > b { font-size: 16px; font-weight: 635; letter-spacing: -.014em; }
+.field-line output { font-weight: 700; font-size: clamp(26px, 2.15vw, 32px); line-height: 1.14; color: var(--rust); letter-spacing: -.05em; }
+.field-line small { font-size: .57em; font-weight: 610; letter-spacing: -.01em; }
+input[type="range"] {
+  display: block;
+  --fill: 50%;
+  --rail: linear-gradient(to right, var(--orange) 0 var(--fill), var(--faint) var(--fill) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 35px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  accent-color: var(--orange);
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -8px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: #ff7436;
+  box-shadow: 0 1px 5px #1d3d5d38, 0 0 0 1px #19344510;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  background: #ff7436;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px #25364240;
+}
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+.ticks { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.ticks .replay-hint { font-size: 12.5px; }
+.cta {
+  width: 100%;
+  min-height: clamp(51px, 6.55vh, 60px);
+  border-radius: 13px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  font-weight: 710;
+  color: #291909;
+  background: var(--orange);
+  box-shadow: inset 0 -2px 0 #ac39092e, 0 3px 6px #cf541015;
+}
+.cta:hover:enabled { background: #ff8a51; box-shadow: inset 0 -2px 0 #ac39092e, 0 4px 9px #d8682724; }
+.cta:active:enabled { background: #fa692a; box-shadow: inset 0 1px 2px #ac39094a; }
+.cta .icon { width: 23px; height: 23px; stroke-width: 2.2; }
+#batteryCount { color: var(--ink-teal); }
+#batteryCount.low { color: var(--rust); }
+.meter { height: 13px; margin-block: 12px; background: var(--soft); border-radius: 5px; position: relative; overflow: hidden; }
+.meter::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(5% - 2px), var(--paper) calc(5% - 2px) 5%); }
+.meter i { display: block; height: 100%; background: var(--teal); transform-origin: left center; }
+#batteryBar.low { background: var(--orange); }
+#choices { display: grid; gap: 9px; }
+#choices button {
+  background: var(--key);
+  border: 1px solid var(--key-edge);
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  justify-content: space-between;
+}
+#choices button:hover { border-color: var(--teal); background: var(--aqua); }
+#choices span { font-size: 14px; color: var(--muted); font-weight: 490; }
+#resultPanel { align-items: center; justify-content: center; text-align: center; gap: 23px; }
+#resultPanel h2 { justify-content: center; }
+#resultBadge { width: 78px; height: 78px; background: var(--aqua); border-radius: 50%; display: grid; place-items: center; color: var(--ink-teal); }
+#resultBadge .icon { width: 42px; height: 42px; }
+
+
+/* The log keeps the last reading of each estimated landmark, not just the
+   contacts that happen to remain in range. */
+.log { grid-area: plot; display: flex; flex-direction: column; gap: 14px; padding-bottom: 16px; }
+.badge { font-size: 13px; color: var(--ink-teal); font-weight: 610; padding: 5px 10px; border-radius: 8px; background: var(--aqua); white-space: nowrap; }
+.log-scroll { flex: 1; min-height: 145px; position: relative; }
+.log-scroll > div { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; }
+.log-scroll > div:focus-visible { outline-offset: 0; border-radius: 4px; }
+table { width: 100%; border-spacing: 0; text-align: left; }
+th, td { font-weight: 520; font-size: 14px; }
+th { font-weight: 570; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.log table { table-layout: fixed; }
+.log th { position: sticky; top: 0; z-index: 1; background: var(--paper); padding: 0 0 9px; }
+.log th:nth-child(1) { width: 25%; }
+.log th:nth-child(2) { width: 17%; }
+.log th:nth-child(3) { width: 21%; }
+.log th:nth-child(4) { width: 23%; }
+.log td { height: clamp(38px, 5.15vh, 51px); padding: 3px 0; white-space: nowrap; border-top: 1px solid var(--line); }
+.log td:last-child, .log th:last-child { text-align: right; padding-right: 6px; }
+.log td:last-child { color: var(--muted); font-size: 13px; }
+.log .now { color: var(--ink-teal); display: inline-flex; align-items: center; gap: 6px; font-weight: 630; }
+.log .now::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+.gem-name, .azimuth, .uncertainty-cell { display: flex; align-items: center; gap: 9px; }
+.gem-name { font-weight: 640; letter-spacing: -.01em; }
+.gem-name img { width: 28px; height: 29px; object-fit: contain; }
+.azimuth { gap: 6px; }
+.azimuth .icon { color: var(--teal); stroke-width: 2.25; }
+.azimuth small { font-size: 12px; color: var(--muted); }
+.uncertainty-cell i { height: 6px; border-radius: 6px; width: min(4.5vw, 68px); background: var(--soft); display: block; overflow: hidden; }
+.uncertainty-cell i::before { content: ""; display: block; height: 100%; background: var(--teal); width: var(--amount); border-radius: inherit; }
+.insights { grid-area: insights; display: flex; flex-direction: column; gap: 14px; justify-content: space-between; }
+#radiusPanel, .insight-group { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+#radiusPanel { gap: 8px; }
+#readouts { display: flex; gap: 18px; align-items: center; }
+.quantity { display: grid; gap: 2px; }
+.quantity + .quantity { border-left: 1px solid var(--faint); padding-left: 17px; }
+.quantity span { font-size: 13px; color: var(--muted); }
+.quantity strong { color: var(--ink-teal); font-size: clamp(24px, 2.1vw, 32px); letter-spacing: -.04em; font-weight: 680; line-height: 1.13; }
+#actualMetric strong { color: var(--rust); }
+.note { color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+#startDiagram { margin-left: auto; width: 78px; height: 78px; }
+#startDiagram text { font: 650 12px system-ui, sans-serif; fill: var(--ink-teal); }
+#startDiagram circle { stroke: var(--teal); fill: var(--aqua); }
+.chart-wrap { position: relative; flex: 1; min-height: 70px; }
+#plot { position: absolute; inset: 0; width: 100%; height: 100%; }
+#chartCaption { font-size: 12.5px; line-height: 1.35; }
+#loopSummary { font-size: 13px; color: var(--ink-teal); font-weight: 650; }
+
+/* Explanations follow the same two-by-two workspace. */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pad); margin-top: 23px; }
+.columns article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+.columns h3 { display: flex; align-items: center; gap: 9px; }
+.columns h3 span { flex: 0 0 25px; text-align: center; line-height: 25px; background: var(--aqua); border-radius: 50%; color: var(--ink-teal); font-size: 14px; }
+.columns p { margin-top: 8px; }
+.columns .live { font-size: 14px; color: var(--ink-teal); font-weight: 620; }
+.equation { min-height: 49px; font-size: 17px; display: flex; align-items: center; margin-top: 10px; }
+math { font-family: "Cambria Math", math; math-style: normal; }
+.text-link { font-size: 14px; color: var(--ink-teal); }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* Notebook */
+body:has(dialog[open]) { overflow: hidden; }
+dialog {
+  width: min(748px, calc(100% - 32px));
+  height: min(800px, 89vh);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 20px;
+  box-shadow: 0 24px 85px #00182454;
+}
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #071d328c; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 27px 10px; }
+.dialog-head h2 { font-size: 23px; }
+#closeNotes { background: var(--soft); width: 38px; height: 38px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 26px; padding-inline: 28px; border-bottom: 1px solid var(--faint); }
+.sheet-nav button { min-height: 44px; font-size: 14px; color: var(--muted); border-bottom: 3px solid transparent; }
+.sheet-nav [aria-pressed="true"] { border-color: var(--teal); color: var(--ink-teal); }
+.sheet-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 36px; scrollbar-gutter: stable; }
+.sheet-body:focus-visible { outline-offset: -3px; }
+.sheet-body h3 { margin: 24px 0 10px; font-size: 18px; }
+.sheet-body h3:first-child { margin-top: 0; }
+.sheet-body p, .sheet-body li { font-size: 14.5px; margin-top: 10px; line-height: 1.58; }
+.sheet-body ul, .sheet-body ol { padding-left: 20px; margin-top: 8px; }
+.sheet-body .license { font-size: 12px; }
+.sheet-body .box { background: var(--soft); border-radius: 10px; padding: 15px; }
+.sheet-body .formula { text-align: center; margin-block: 13px; overflow-x: auto; font-size: 18px; }
+.source-table { overflow-x: auto; margin-top: 12px; }
+.sheet-body th, .sheet-body td { font-size: 13.5px; padding: 8px 10px; border-bottom: 1px solid var(--faint); }
+.sheet-body th { background: var(--soft); }
+.test-actions { display: flex; align-items: center; gap: 16px; margin: 16px 0; flex-wrap: wrap; font-size: 14px; }
+#runTests { border-radius: 10px; background: var(--accent); color: var(--on-accent); padding: 0 18px; min-height: 45px; }
+#runTests:hover { box-shadow: 0 0 0 3px var(--rule); }
+.test-line { display: flex; align-items: start; gap: 10px; padding: 11px 0; border-top: 1px solid var(--faint); font-size: 14.5px; }
+.test-line .icon { margin-top: 2px; stroke-width: 2.6; color: var(--green); }
+.test-line.fail .icon { color: var(--danger); }
+.test-line p { font-size: 13.5px; margin: 3px 0 0; }
+details { border: 1px solid var(--faint); padding: 13px; border-radius: 10px; margin-top: 14px; }
+summary { cursor: pointer; font-size: 15px; font-weight: 620; }
+
+@media (max-height: 800px) and (min-width: 861px) {
+  :root {
+    --gutter: 18px; --pad: 22px; --gap: 17px; --top-height: 70px;
+    --scene-height: clamp(354px, 52.5vh, 420px); --data-height: clamp(203px, 28.5vh, 228px);
+  }
+  .controls, #drivePanel { gap: 12px; }
+  .intro p { margin-top: 7px; }
+  .key-hint { margin-top: 8px; }
+  .log { gap: 10px; padding-bottom: 10px; }
+  .log-scroll { min-height: 138px; }
+  .log td { height: 37px; }
+  #radiusPanel { gap: 6px; }
+  #startDiagram { width: 71px; height: 71px; }
+}
+@media (max-height: 705px) and (min-width: 861px) {
+  :root { --gutter: 13px; --top-height: 61px; --scene-height: 346px; --data-height: 187px; --gap: 14px; --pad: 17px; }
+  .mode-nav { padding: 4px; }
+  .mode-nav button { min-height: 36px; }
+  #drivePanel { gap: 10px; }
+  .intro p { line-height: 1.36; font-size: 14px; }
+  .cta { min-height: 45px; }
+  .field-line output { font-size: 23px; }
+  .log { gap: 7px; }
+  .log td { height: 34px; }
+  .log-scroll { min-height: 128px; }
+  #keypad { grid-template-rows: repeat(2, 38px); }
+  .key-hint { display: none; }
+  .chart-wrap { min-height: 56px; }
+}
+@media (max-width: 1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .tools .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1.94fr) minmax(335px, 1fr); }
+  .columns { gap: 18px; }
+  .columns article + article { padding-left: 18px; }
+  .log td { font-size: 13.5px; }
+  .log th { font-size: 12.5px; }
+  .reading + .reading { padding-left: 18px; margin-left: 12px; }
+  .reading { min-width: 4em; }
+  .uncertainty-cell i { width: 36px; }
+}
+@media (min-width: 861px) and (max-width: 1030px) {
+  .notes-launch span { display: none; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .intro p { font-size: 14.5px; }
+  .cta { font-size: 16px; }
+  .equation { font-size: 15px; }
+  .columns h3 { font-size: 16px; }
+  #controlHeading { font-size: 20px; }
+  .scene-bar { inset: 16px 16px auto; }
+  .uncertainty-cell i, .azimuth small { display: none; }
+  .log th:nth-child(1) { width: 26%; }
+  .log th:nth-child(4) { width: 21%; }
+  .gem-name { gap: 5px; }
+  .gem-name img { width: 22px; height: 24px; }
+}
+@media (max-width: 860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; }
+  .wrap { width: min(94%, 720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .tools button { min-height: 36px; }
+  .tools .theme-switch { width: 36px; }
+  .workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: clamp(260px, 54vw, 385px) auto auto 233px;
+    grid-template-areas: "scene" "controls" "insights" "plot";
+  }
+  .scene-bar { inset: 15px 15px auto; }
+  .controls, #drivePanel { gap: 15px; }
+  .intro p { margin-top: 6px; line-height: 1.4; }
+  #controlHeading { font-size: 20px; }
+  #keypad { grid-template-rows: repeat(2, 48px); }
+  .key-hint { display: none; }
+  .cta { min-height: 51px; }
+  .log { gap: 12px; padding-bottom: 15px; }
+  .log td { height: 43px; }
+  .columns { grid-template-columns: 1fr; gap: 18px; margin-top: 18px; }
+  .columns article + article { border-left: 0; border-top: 1px solid var(--faint); padding: 16px 0 0; }
+  .equation { min-height: 40px; }
+  .extra .panel-title { flex-wrap: wrap; gap: 12px; }
+  .chart-wrap { min-height: 96px; }
+  .insights { gap: 8px; }
+}
+@media (max-width: 1030px) {
+  #overlayKey { top: auto; bottom: 5%; right: 18px; left: auto; transform: none; flex-direction: column; gap: 4px; align-items: start; font-size: 12px; }
+  #overlayKey:not([hidden]) ~ .telemetry .scale { display: none; }
+}
+@media (max-width: 580px) {
+  :root { --pad: 18px; --gutter: 12px; --gap: 12px; --radius: 16px; }
+  .wrap { width: calc(100% - 24px); }
+  .workspace { grid-template-rows: clamp(258px, 70vw, 328px) auto auto 226px; }
+  .tools .notes-launch { width: 36px; padding: 0; }
+  .notes-launch span { display: none; }
+  h1 { font-size: 18px; letter-spacing: -.04em; }
+  .top-inner { gap: 10px 6px; padding: 10px 0; }
+  .mode-nav { gap: 0; }
+  .mode-nav .icon { display: none; }
+  .mode-nav button { padding-inline: 4px; font-size: clamp(12px, 3.32vw, 14px); min-height: 36px; letter-spacing: -.025em; }
+  .scene-bar { inset: 11px 11px auto; }
+  .transport { gap: 6px; }
+  .map-state, .transport button { min-height: 35px; font-size: 12px; padding-inline: 10px; gap: 6px; }
+  .transport .icon { width: 17px; }
+  #reset { width: 35px; }
+  .light { width: 8px; height: 8px; }
+  .telemetry { left: 14px; right: 14px; bottom: 11px; }
+  .reading { gap: 1px; min-width: 3em; }
+  .reading + .reading { padding-left: 12px; margin-left: 8px; }
+  .reading > span { font-size: 11.5px; }
+  .reading strong { font-size: 19px; }
+  .scale { font-size: 11px; }
+  #overlayKey { font-size: 10px; right: 11px; bottom: 10px; gap: 1px; }
+  .line-key::before { width: 15px; }
+  .line-key { gap: 4px; }
+  #toast { font-size: 12px; top: 20%; padding: 6px 10px; }
+  #drivePanel { gap: 14px; }
+  .intro p { font-size: 14px; }
+  .field-line label { font-size: 15px; }
+  .field-line output { font-size: 25px; }
+  .ticks { font-size: 12px; }
+  #keypad { grid-template-rows: repeat(2, 45px); grid-template-columns: repeat(3, minmax(0, 74px)); }
+  h2 { font-size: 17px; }
+  .log { gap: 12px; padding-inline: 13px; }
+  .log th { font-size: 11.5px; }
+  .log td { font-size: 12.5px; }
+  .log td:last-child { font-size: 11.5px; }
+  .log td:last-child, .log th:last-child { padding-right: 1px; }
+  .log th:nth-child(1) { width: 27%; }
+  .log th:nth-child(2) { width: 17%; }
+  .log th:nth-child(3) { width: 19%; }
+  .log th:nth-child(4) { width: 21%; }
+  .uncertainty-cell i, .azimuth small { display: none; }
+  .gem-name, .azimuth { gap: 3px; }
+  .gem-name img { width: 19px; height: 22px; }
+  .azimuth .icon { width: 14px; height: 14px; }
+  .badge { font-size: 12px; }
+  .dialog-head { padding: 14px 17px 5px; }
+  .dialog-head h2 { font-size: 20px; }
+  .sheet-nav { gap: 18px; padding-inline: 17px; }
+  .sheet-nav button { font-size: 13px; }
+  .sheet-body { padding: 16px; scrollbar-gutter: auto; }
+  .sheet-body th, .sheet-body td { font-size: 12px; padding: 7px; }
+  .sheet-body .formula { font-size: 15px; }
+  dialog { width: calc(100% - 16px); height: 94vh; border-radius: 15px; }
+}
+@media (max-width: 410px) {
+  .reading { min-width: 0; }
+  .reading + .reading { padding-left: 9px; margin-left: 8px; }
+  .reading > span { font-size: 11px; }
+  .reading strong { font-size: 18px; }
+  .telemetry { left: 11px; right: 11px; }
+  .log th { font-size: 11px; }
+  .log .now::before { display: none; }
+  .log th:nth-child(4) { width: 22%; }
+}
+@media (max-width: 370px) {
+  :root { --pad: 14px; }
+  .wrap { width: calc(100% - 18px); }
+  .mode-nav button { font-size: 11.5px; padding: 0 3px; }
+  .sheet-nav { gap: 12px; }
+  .map-state, .transport button { font-size: 11px; padding-inline: 7px; }
+  .gem-name img, .azimuth .icon { display: none; }
+  .log th:nth-child(1) { width: 25%; }
+  .log th:nth-child(4) { width: 24%; }
+  .log th { font-size: 10px; }
+  .log td, .log td:last-child { font-size: 11px; }
+  .reading + .reading { padding-left: 7px; margin-left: 6px; }
+  .reading > span { font-size: 10px; }
+  .reading strong { font-size: 16px; }
+  .line-key::before { width: 11px; }
+}
+@media (max-width: 580px) and (max-height: 745px) {
+  :root { --gutter: 10px; --pad: 15px; --gap: 10px; }
+  .top-inner { padding-block: 8px; gap: 8px; }
+  .workspace { grid-template-rows: clamp(211px, 35vh, 254px) auto auto 211px; }
+  #drivePanel { gap: 11px; }
+  .intro p { line-height: 1.35; margin-top: 4px; }
+  .cta { min-height: 46px; }
+  .telemetry { bottom: 8px; }
+  .log td { height: 41px; }
+  #toast { top: 22%; }
+}
+@media (max-width: 580px) and (max-height: 630px) {
+  :root { --gutter: 8px; --pad: 12px; --gap: 8px; }
+  .top-inner { padding-block: 6px; gap: 6px; }
+  .workspace { grid-template-rows: 209px auto auto 205px; }
+  #drivePanel { gap: 8px; }
+  #controlHeading { font-size: 18px; }
+  .intro p { font-size: 13px; }
+  .cta { min-height: 44px; }
+  .field-line output { font-size: 22px; }
+  input[type="range"] { height: 30px; }
+  .scene-bar { inset: 8px 9px auto; }
+  #keypad { grid-template-rows: repeat(2, 40px); }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+
+#map {
+  --fade: linear-gradient(transparent, black 15%, black 82%, transparent);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+#overlayKey, #toast { pointer-events: none; }
+#startDiagram { flex: 0 0 auto; }
+#resultPanel h2:focus, #matchTitle:focus { outline: none; }
+@media (min-width: 861px) and (max-height: 845px) {
+  #radiusPanel { gap: 6px; }
+  .chart-wrap { min-height: 59px; }
+}
+
+#scrollLog { scrollbar-gutter: stable; }
+#radiusPanel { gap: 6px; }
+@media (min-width: 861px) {
+  .chart-wrap { min-height: 50px; }
+  .insights:has(#loopSummary:not([hidden])) { padding-block: min(18px, var(--pad)); }
+}
+@media (max-width: 580px) {
+  #scrollLog { padding-inline-end: 4px; }
+  .numbered .gem-name img { width: 16px; }
+  .log th:nth-child(1) { width: 28%; }
+  .log th:nth-child(2) { width: 18%; }
+}
+@media (max-width: 399px) {
+  .numbered .gem-name img { display: none; }
+  .numbered .gem-name { font-size: 11.5px; }
+}
+@media (max-width: 370px) {
+  #scrollLog { scrollbar-gutter: auto; }
+  .log th:nth-child(1) { width: 26%; }
+  .log td:last-child { font-size: 10px; }
+}
+
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.5Q6 3 7.6 4L19 11Q20.5 12 19 13L7.6 20Q6 21 6 19.5Z"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 16C9 14 5.7 13.1 5.7 8.7a6.3 6.3 0 1 1 12.6 0c0 4.4-3.3 5.3-3.3 7.3H9Zm.5 3h5m-4 3h3M12 16v-5M9.8 9l2.2 2 2.2-2"/></symbol>
+  <symbol id="i-math" viewBox="0 0 24 24"><path d="M4 19q4 2 5-3l2-10q.8-4 5-3M5 10h9M14 13l6 6m-6 0 6-6"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3c0 5 1 7 5 7m9-7h4c0 5-1 7-5 7m-4 2v4m-5 3h10m-8 0v-2h6v2"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.4 14.2A8.7 8.7 0 0 1 9.8 3.6a8.8 8.8 0 1 0 10.6 10.6Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2.5 4v15Q8 18 12 21q4-3 9.5-2V4Q16 3 12 6v15"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8.1 8.1 0 1 1 2.3 8M4 4v6h6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12q4-7 10-7t10 7q-4 7-10 7T2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><path d="M7.2 5.3h9.6q3 0 3.8 4.6l1.2 6.2q.6 4-2.8 3l-3.5-3.5h-7L5 19q-3.4 1-2.8-3L3.4 10q.9-4.7 3.8-4.7Z"/><path d="M6 10.7h4m-2-2v4m7.5-1.1h.1m2-2h.1"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 20V4M4.7 11.3 12 4l7.3 7.3"/></symbol>
+  <symbol id="i-tour" viewBox="0 0 24 24"><path d="M15 3h2a5 5 0 0 1 0 10H7a4 4 0 0 0 0 8h3m5-18 3-2m-3 2 2.5 3"/><circle cx="7.5" cy="6" r="3"/><circle cx="16.5" cy="20.2" r="2.7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><path d="M14.5 2.8a9.5 9.5 0 1 0 6.8 6.7M12 12l8-8M13 7a5 5 0 1 0 4 4"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 9V4h5m13 5V4h-5M3 15v5h5m13-5v5h-5"/><path d="m8 10 4-4 4 4-4 8Z"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="6" width="17" height="12" rx="2.5"/><path d="M22 10v4M6 10v4m4-4v4m4-4v4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M5 21V4c5-5 9 4 15 0v10c-6 4-10-5-15 0"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.8 2.4Q12 12.5 12 14m0 3.3h.01"/></symbol>
+</svg>
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#163445"/>
+        <g transform="rotate(-7 20 20)">
+          <path d="M15 15l-2-9" stroke="#ffe4a7" stroke-width="2.1"/>
+          <circle cx="13" cy="6" r="2.3" fill="#73fae4"/>
+          <rect x="4" y="18" width="32" height="8" rx="3" fill="#ef7734"/>
+          <rect x="7" y="10.5" width="26" height="21" rx="8.5" fill="#ffac3d"/>
+          <rect x="9.7" y="14.8" width="20.6" height="13.2" rx="6.6" fill="#102837"/>
+          <path d="M16 20v2.8m8-2.8v2.8" stroke="#9ffff5" stroke-width="2.9" stroke-linecap="round"/>
+          <path d="M17 12h7" stroke="#fff1af" stroke-width="2" stroke-linecap="round"/>
+        </g>
+      </svg>
+      The Blind Robot
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog" title="Model and tests"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>Enable JavaScript to drive the robot. No connection is needed.</noscript>
+<main class="wrap">
+  <div class="workspace">
+    <section class="scene" id="scene" aria-label="Cave exploration map">
+      <canvas id="backdrop" aria-hidden="true"></canvas>
+      <canvas id="map" role="img" aria-label="Estimated map of crystal landmarks"></canvas>
+      <div class="scene-bar">
+        <div class="map-state" id="stateBadge"><i class="light"></i><span id="mapName">Robot’s map</span></div>
+        <div class="transport">
+          <button id="reveal" aria-pressed="false" title="Compare with the real cave"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg> <span id="showLabel">Show real cave</span></button>
+          <button id="reset" title="Reset this map (R)" aria-label="Reset map" aria-keyshortcuts="R"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div id="overlayKey" hidden><span class="line-key">Robot</span><span class="line-key real">Real</span></div>
+      <div class="telemetry">
+        <div class="reading"><span>Steps</span><strong id="steps">0</strong></div>
+        <div class="reading"><span>Landmarks</span><strong id="mapped">0</strong></div>
+        <div class="reading"><span>Loops</span><strong id="loops">0</strong></div>
+        <div class="reading error" id="mapMetric" title="Root mean square of current landmark position errors" hidden><span>Map error</span><strong id="mapError"></strong></div>
+        <div class="scale"><span id="scaleText">1 m</span><i id="scaleBar"></i></div>
+      </div>
+      <div id="toast" hidden role="status"></div>
+      <div id="reportMove" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    </section>
+
+    <section class="panel controls" aria-label="Experiment controls">
+      <div id="drivePanel">
+        <div class="intro">
+          <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use href="#i-drive"/></svg> <span id="driveTitle">Drive the robot</span></h2>
+          <p id="prompt">Find glowing crystals, then come back to one you know. Watch the map shift into place.</p>
+        </div>
+        <div>
+          <div id="keypad" role="group" aria-label="Drive one metre or hold to keep moving">
+            <button data-drive="N" aria-label="Drive north" aria-keyshortcuts="ArrowUp W" title="North (↑ or W)"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <button data-drive="W" aria-label="Drive west" aria-keyshortcuts="ArrowLeft A" title="West (← or A)"><svg class="icon" style="transform:rotate(-90deg)" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <button data-drive="S" aria-label="Drive south" aria-keyshortcuts="ArrowDown S" title="South (↓ or S)"><svg class="icon" style="transform:rotate(180deg)" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <button data-drive="E" aria-label="Drive east" aria-keyshortcuts="ArrowRight D" title="East (→ or D)"><svg class="icon" style="transform:rotate(90deg)" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          </div>
+          <p class="key-hint">Tap or hold · Arrow keys or WASD</p>
+        </div>
+        <div id="noiseBlock">
+          <div class="field-line">
+            <label for="noise">Sensor noise</label>
+            <output id="noiseValue" for="noise">1.0×</output>
+          </div>
+          <input id="noise" type="range" min="0" max="2" value="1" step="0.1" aria-describedby="noiseHint">
+          <div class="ticks"><span>Off</span><span id="noiseHint" class="replay-hint">Replays the same path</span><span>High</span></div>
+        </div>
+        <div id="powerBlock" hidden>
+          <div class="field-line"><b>Battery</b><output id="batteryCount"></output></div>
+          <div class="meter" aria-hidden="true"><i id="batteryBar"></i></div>
+          <div class="ticks"><span>1 charge per step</span><span>Fixed noise · 1.0×</span></div>
+        </div>
+        <button class="cta" id="demo" title="Start a practice loop from the beginning"><svg class="icon" aria-hidden="true"><use href="#i-tour"/></svg> <span id="demoLabel">Watch a loop</span></button>
+        <button class="cta" id="submit" hidden><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Submit map</button>
+      </div>
+      <div id="matchPanel" hidden>
+        <div class="intro">
+          <h2 tabindex="-1" id="matchTitle"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg> Same crystal?</h2>
+          <p id="question"></p>
+        </div>
+        <p class="note">The gap is the distance from this reading to a mark on your map. Pick a match or make a new mark.</p>
+        <div id="choices"></div>
+        <button class="cta" id="newGem">New crystal</button>
+      </div>
+      <div id="resultPanel" hidden>
+        <div id="resultBadge"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg></div>
+        <div class="intro">
+          <h2 tabindex="-1" id="resultTitle"></h2>
+          <p id="resultText"></p>
+        </div>
+        <button class="cta" id="again"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg> Try again</button>
+      </div>
+    </section>
+
+    <section class="panel log" aria-label="Landmarks in the robot’s map">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-radar"/></svg> Landmark log</h2>
+        <span class="badge" id="inRange"></span>
+      </div>
+      <div class="log-scroll">
+        <div tabindex="0" aria-label="Latest reading for each crystal. Scroll for earlier landmarks." id="scrollLog">
+          <table>
+            <caption class="sr-only">Last measured range and compass bearing; current 95% radius for each estimated position.</caption>
+            <thead><tr>
+              <th scope="col">Crystal</th>
+              <th scope="col" title="Last measured distance">Range</th>
+              <th scope="col" title="Compass direction, clockwise from north">Bearing</th>
+              <th scope="col" title="Radius of the current 95% position ring">95% radius</th>
+              <th scope="col" title="Last seen, in steps">Seen</th>
+            </tr></thead>
+            <tbody id="records"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel insights" aria-label="What the robot knows">
+      <div id="radiusPanel">
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg> Robot uncertainty</h2></div>
+        <div id="readouts">
+          <div class="quantity"><span>95% radius</span><strong id="robotRadius"></strong></div>
+          <div class="quantity" id="actualMetric" hidden><span>Actual error</span><strong id="robotError"></strong></div>
+          <svg id="startDiagram" viewBox="0 0 84 84" aria-hidden="true">
+            <circle cx="42" cy="42" r="38.5" stroke-dasharray="4 4" stroke-width="1.6"/>
+            <circle cx="42" cy="42" r="26" opacity=".55"/>
+            <path d="M42 42H80M42 39v6M80 39v6" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M42 37a5 5 0 1 1-.1 0" fill="currentColor"/>
+            <text x="42" y="60" text-anchor="middle">95%</text>
+          </svg>
+        </div>
+        <div class="chart-wrap" id="chartWrap" hidden>
+          <canvas id="plot" role="img" aria-label="Robot uncertainty over time"></canvas>
+        </div>
+        <p class="note" id="chartCaption"></p>
+        <p id="loopSummary" hidden></p>
+      </div>
+    </aside>
+  </div>
+
+  <section class="panel extra" id="understandMore" hidden>
+    <h2><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> SLAM · Simultaneous localization and mapping</h2>
+    <div class="columns">
+      <article>
+        <h3><span>1</span> Count the turns of the wheels</h3>
+        <p>The robot starts at a known spot. Its wheels tell it how far it moved, but the readings are a little off. Those tiny mistakes add up. The blue path bends.</p>
+        <p id="motionLesson" class="live"></p>
+      </article>
+      <article>
+        <h3><span>2</span> Listen for crystals</h3>
+        <p>A pulse tells the robot how far away a crystal is and in which direction. It adds that arrow to its best guess of where it is. If that guess is off, so is the new mark.</p>
+        <p id="readingLesson" class="live"></p>
+      </article>
+      <article>
+        <h3><span>3</span> Recognize an old friend</h3>
+        <p>A familiar crystal can show up somewhere unexpected. The robot uses the difference to correct itself, earlier steps and other crystals together. This is <strong>loop closure</strong>.</p>
+        <p id="loopLesson" class="live"></p>
+      </article>
+    </div>
+  </section>
+  <section class="panel extra" id="mathMore" hidden>
+    <div class="panel-title">
+      <h2><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> One joint estimate</h2>
+      <button id="equations" class="text-link" aria-haspopup="dialog">Full model <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></button>
+    </div>
+    <div class="columns">
+      <article>
+        <h3>Predict the position</h3>
+        <div class="equation">
+          <math><semantics><mrow><msup><mi>p</mi><mo>−</mo></msup><mo>=</mo><mi>p</mi><mo>+</mo><mi>u</mi><mo>,</mo><mspace width=".5em"/><msubsup><mi>P</mi><mn>00</mn><mo>−</mo></msubsup><mo>=</mo><msub><mi>P</mi><mn>00</mn></msub><mo>+</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">p^- = p + u,\quad P_{00}^- = P_{00}+q</annotation></semantics></math>
+        </div>
+        <p>Add the measured wheel displacement to the current position. Add the independent wheel variance to each position variance.</p>
+        <p class="live" id="mathMotion"></p>
+      </article>
+      <article>
+        <h3>Compare a reading</h3>
+        <div class="equation">
+          <math><semantics><mrow><mi>ν</mi><mo>=</mo><mi>z</mi><mo>−</mo><mo>(</mo><msub><mi>m</mi><mi>j</mi></msub><mo>−</mo><msup><mi>p</mi><mo>−</mo></msup><mo>)</mo></mrow><annotation encoding="application/x-tex">\nu=z-(m_j-p^-)</annotation></semantics></math>
+        </div>
+        <p>Convert range and bearing to a displacement. For an old landmark, subtract the displacement predicted by the current map.</p>
+        <p class="live" id="mathInnovation"></p>
+      </article>
+      <article>
+        <h3>Share the correction</h3>
+        <div class="equation">
+          <math><semantics><mrow><mi>K</mi><mo>=</mo><mfrac><mrow><mi>P</mi><msup><mi>H</mi><mi>T</mi></msup></mrow><mi>S</mi></mfrac><mo>,</mo><mspace width=".5em"/><msup><mi>μ</mi><mo>+</mo></msup><mo>=</mo><msup><mi>μ</mi><mo>−</mo></msup><mo>+</mo><mi>K</mi><mi>ν</mi></mrow><annotation encoding="application/x-tex">K=PH^T/S,\quad\mu^+=\mu^-+K\nu</annotation></semantics></math>
+        </div>
+        <p>The gain comes from the joint covariance. Every correlated position gets part of the correction. The values below use the first repeat in the latest scan.</p>
+        <p class="live" id="mathGain"></p>
+      </article>
+    </div>
+  </section>
+  <section class="panel extra" id="challengeMore" hidden>
+    <h2><svg class="icon" aria-hidden="true"><use href="#i-battery"/></svg> Mission rules</h2>
+    <div class="columns">
+      <article>
+        <h3>Survey the whole cave</h3>
+        <p>Make one mark for each of the 12 crystal beacons. This is a different cave. The real map is hidden. Dim arrows mean a rock blocks the next step.</p>
+      </article>
+      <article>
+        <h3>Choose your matches</h3>
+        <p>Some signals look identical. When one returns, the robot waits for you. Your choice changes the map. A small ring can still be wrong if you picked the wrong crystal.</p>
+      </article>
+      <article>
+        <h3>File a survey</h3>
+        <p>You have 62 steps. Submit early or let the battery run out. To pass, keep all matches consistent and the landmark root mean square error at or below 1.15 m.</p>
+      </article>
+    </div>
+  </section>
+</main>
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="dialog-head">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" title="Close (Esc)" aria-label="Close model and tests"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Lab notes">
+    <button data-sheet="model" aria-pressed="true">Model</button>
+    <button data-sheet="tests" aria-pressed="false">Tests</button>
+    <button data-sheet="sources" aria-pressed="false">Sources &amp; license</button>
+  </nav>
+  <div id="sheetBody" class="sheet-body" tabindex="0">
+    <section id="modelSheet">
+      <h3>Where am I? Where are the crystals?</h3>
+      <p><strong>Simultaneous localization and mapping (SLAM)</strong> means estimating both answers together. The robot starts with no map. The wheels help it guess where it went. A crystal tells it a direction and a distance, not where the crystal is on the map. An error in the robot’s position can therefore move several marks together.</p>
+      <p>Drive with the arrows or WASD, or hold a direction on screen. The round arrow or R starts a new map. <strong>Watch a loop</strong> drives a fixed practice route from the start. Take over at any point. Changing noise replays the same path with the same random draws, including all past observations.</p>
+      <h3>Read the map</h3>
+      <ul>
+        <li><strong>Teal trail:</strong> the estimated path, including corrections to past steps. A dot at the foot of a pin is its map position. The robot is drawn larger at the start. Characters and crystals are not to scale.</li>
+        <li><strong>Bright disk:</strong> the 3.65 m sensor footprint about the estimated position. Colored rays show the latest measured vectors. A ray may miss the mark because the robot combines several readings. The scrollable log keeps the last range and compass bearing for every mark, plus its current uncertainty.</li>
+        <li><strong>Small dotted rings:</strong> 95% position regions. A bigger ring means less certainty. These are individual estimates, not a guarantee that every mark is inside at once. An exact position has no ring.</li>
+        <li><strong>Gray bars:</strong> rock detected one step away. The painted cavern around the screen is scenery. Only point landmarks are estimated; wall contacts are local annotations, not inputs to SLAM.</li>
+        <li><strong>Show real cave:</strong> gold shows the walkable outline, actual path, actual robot (circle) and all real crystals (diamonds). The real and estimated maps share the start and compass. This comparison never changes the estimate. In the chart, vertical markers show returns; the dashed trace shows actual position error.</li>
+      </ul>
+      <h3>Assumptions and separation</h3>
+      <p>A point robot takes successful 1 m north, east, south or west steps on a static planar grid. North is up; internal axes are east and north. Heading is exact and does not need estimating. The start defines the local origin. A blocked step changes nothing. There is no inertia, wheel bias, height, compass drift or moving object.</p>
+      <p>The world alone knows the real positions, cell geometry and identities. It generates wheel displacements and anonymous beacon measurements. The mapper receives no commands, world coordinates, collision tests, visibility map, random seed or grading results. A separate referee and the optional comparison view can read truth. A signature, such as a crystal color, is a sensor reading, not an object ID.</p>
+      <p>Each arrival, including the start, gives one reading for every beacon within the true 3.65 m radius, in all directions. Pulses pass through rock. There are no missed detections, spurious echoes, latency or uncertainty in appearance. Non-detections and the motion grid are not used as constraints. This is a deliberate simplification, not a physical model of lidar.</p>
+      <p>The wheel displacement has independent zero-mean normal error with standard deviation 0.22 m per axis at 1.0×. The relative beacon vector has independent normal error of 0.16 m per axis, then is encoded as range and bearing. The two polar channels therefore do <em>not</em> have independent constant noise. Errors are independent across sensors and steps. The slider multiplies both standard deviations, not their variances.</p>
+      <h3>Linear Gaussian SLAM</h3>
+      <p>The single covariance table is shared by two independent coordinates with the same variances. For one coordinate the state mean contains the robot first and then all crystal positions. The covariance is in square metres. The robot starts with zero variance; unknown crystals have no prior location. The following updates are exact for these linear observations with correct matches.</p>
+      <p><strong>1. Predict.</strong> Add measured wheel displacement to the robot. Add its per-axis error variance to the first diagonal entry only. Static crystal positions and all cross-covariances stay unchanged.</p>
+      <div class="formula box">
+        <math><semantics><mrow><msup><mi>p</mi><mo>−</mo></msup><mo>=</mo><mi>p</mi><mo>+</mo><mi>u</mi><mo>,</mo><mspace width=".5em"/><msubsup><mi>P</mi><mn>00</mn><mo>−</mo></msubsup><mo>=</mo><msub><mi>P</mi><mn>00</mn></msub><mo>+</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">p^-=p+u,\quad P^-_{00}=P_{00}+q</annotation></semantics></math>
+      </div>
+      <p><strong>2. Decode.</strong> Internally the bearing is counterclockwise from east in radians. The log converts it to compass degrees clockwise from north. A reading of range and angle becomes a displacement vector:</p>
+      <div class="formula box">
+        <math><semantics><mrow><mi>z</mi><mo>=</mo><mi>ρ</mi><msup><mrow><mo>(</mo><mi>cos</mi><mi>θ</mi><mo>,</mo><mi>sin</mi><mi>θ</mi><mo>)</mo></mrow><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">z=\rho(\cos\theta,\sin\theta)^T</annotation></semantics></math>
+      </div>
+      <p><strong>3. Add a new mark.</strong> Put it at the current robot position plus the measured displacement. Copy the robot’s covariance row and column, adding the independent reading variance to the new diagonal. Do not fuse this reading a second time. Here the index <i>i</i> ranges over the old state.</p>
+      <div class="formula box">
+        <math><semantics><mrow><msub><mi>m</mi><mi>j</mi></msub><mo>=</mo><mi>p</mi><mo>+</mo><mi>z</mi><mo>,</mo><mspace width=".55em"/><msub><mi>P</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><msub><mi>P</mi><mrow><mi>i</mi><mn>0</mn></mrow></msub><mo>,</mo><mspace width=".55em"/><msub><mi>P</mi><mrow><mi>j</mi><mi>j</mi></mrow></msub><mo>=</mo><msub><mi>P</mi><mn>00</mn></msub><mo>+</mo><mi>r</mi></mrow><annotation encoding="application/x-tex">m_j=p+z,\quad P_{ij}=P_{i0},\quad P_{jj}=P_{00}+r</annotation></semantics></math>
+      </div>
+      <p><strong>4. Correct a repeat.</strong> Take the same steps for each axis. The observation row <i>H</i> subtracts the robot component from the matched crystal component. The innovation is measured minus predicted displacement. Its variance includes the two cross terms. Each measurement uses the state left by the previous one.</p>
+      <div class="formula box">
+        <math><semantics><mrow><mi>ν</mi><mo>=</mo><mi>z</mi><mo>−</mo><mi>H</mi><msup><mi>μ</mi><mo>−</mo></msup><mo>,</mo><mspace width=".7em"/><mi>S</mi><mo>=</mo><mi>H</mi><msup><mi>P</mi><mo>−</mo></msup><msup><mi>H</mi><mi>T</mi></msup><mo>+</mo><mi>r</mi></mrow><annotation encoding="application/x-tex">\nu=z-H\mu^-,\quad S=HP^-H^T+r</annotation></semantics></math>
+        <br><br>
+        <math><semantics><mrow><mi>K</mi><mo>=</mo><mfrac><mrow><msup><mi>P</mi><mo>−</mo></msup><msup><mi>H</mi><mi>T</mi></msup></mrow><mi>S</mi></mfrac><mo>,</mo><mspace width=".7em"/><msup><mi>μ</mi><mo>+</mo></msup><mo>=</mo><msup><mi>μ</mi><mo>−</mo></msup><mo>+</mo><mi>K</mi><mi>ν</mi></mrow><annotation encoding="application/x-tex">K=P^-H^T/S,\quad\mu^+=\mu^-+K\nu</annotation></semantics></math>
+        <br><br>
+        <math><semantics><mrow><msup><mi>P</mi><mo>+</mo></msup><mo>=</mo><msup><mi>P</mi><mo>−</mo></msup><mo>−</mo><mi>K</mi><mi>S</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">P^+=P^--KSK^T</annotation></semantics></math>
+      </div>
+      <p>At zero noise the motion and relative vectors are exact. A repeated exact reading with zero innovation variance is redundant and skipped, not divided by zero.</p>
+      <p><strong>Past steps and loops.</strong> Before a prediction, the outgoing position becomes a passive state. Its mean and cross-covariances with the robot and landmarks are updated by the same equations. Past–past covariances do not enter any observation and need not be stored. The corrected trail is therefore a smoothed estimate, not a line bent toward a known answer. With <i>n</i> active states and <i>t</i> past poses, memory and work per repeat scale as <math><semantics><mrow><mi>O</mi><mo>(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>+</mo><mi>t</mi><mi>n</mi><mo>)</mo></mrow><annotation encoding="application/x-tex">O(n^2+tn)</annotation></semantics></math>. A practice map holds 400 steps.</p>
+      <p>We call a repeat a return if the sightings are at least four step numbers apart. Returns within the next three steps count as the same loop. This counter only labels the chart; the filter uses <em>every</em> recognized reading. Connecting a distant part of a path to an earlier part can reduce uncertainty across the map, but an individual noisy update can still increase actual error.</p>
+      <h3>Uncertainty and truth</h3>
+      <p>A point’s normalized squared position error has a chi-square distribution with two degrees of freedom under the stated noise and correct associations. For equal axis variances the 95% region is a circle. The expected normalized squared error is 2, not 1.</p>
+      <div class="formula box">
+        <math><semantics><mrow><msub><mi>R</mi><mn>95</mn></msub><mo>=</mo><msqrt><mrow><mn>5.99146</mn><msub><mi>P</mi><mrow><mi>j</mi><mi>j</mi></mrow></msub></mrow></msqrt><mo>,</mo><mspace width=".8em"/><mi>ε</mi><mo>=</mo><mfrac><mrow><msubsup><mi>e</mi><mi>x</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>e</mi><mi>y</mi><mn>2</mn></msubsup></mrow><msub><mi>P</mi><mrow><mi>j</mi><mi>j</mi></mrow></msub></mfrac></mrow><annotation encoding="application/x-tex">R_{95}=\sqrt{5.99146P_{jj}},\quad\epsilon=(e_x^2+e_y^2)/P_{jj}</annotation></semantics></math>
+      </div>
+      <p>The robot’s actual error is the distance to the true robot. Map error is the root mean square (RMS) of the position errors for mapped landmarks only. There is no fitted alignment. The timeline shows what was known at each step, not the uncertainty of the smoothed history. Landmark log bars fill at 2 m; values and map rings are not capped.</p>
+      <div class="formula box">
+        <math><semantics><mrow><msub><mi>E</mi><mtext>map</mtext></msub><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msup><mrow><mo>‖</mo><msub><mover><mi>m</mi><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mi>m</mi><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup></mrow></msqrt></mrow><annotation encoding="application/x-tex">E_{\rm map}=\sqrt{\frac1n\sum_{j=1}^{n}\|\hat m_j-m_j\|^2}</annotation></semantics></math>
+      </div>
+      <h3>What changes in Challenge?</h3>
+      <p>Practice signatures are unique. In Challenge, signatures can repeat, but identical signals are sufficiently separated that two successive sightings must be the same source. When a signature returns after a gap, the driver chooses a correspondence. The displayed gap is between the new projected reading and the existing estimate, not a distance to the truth. Choosing a mark fuses the observation with the usual weight, even if the choice is wrong. No gate, undo or oracle silently fixes it.</p>
+      <p>The objective is a complete <em>landmark</em> map, not a survey of every floor cell. Each successful move costs one of 62 charges. A valid submission needs all 12 beacons, one mark per beacon, consistent assignments throughout and landmark RMS at most 1.15 m. This is graded only at submission or depletion. There is no automatic route or answer key in the controls.</p>
+      <p class="box">These are classroom assumptions, not measured hardware specifications. Calibration covers only the stated noise model and correct matches. A confident estimate can be very wrong after a false match. The test route and the two authored caves are examples, not general performance guarantees.</p>
+    </section>
+    <section id="testsSheet" hidden>
+      <h3>Check the estimator on this device</h3>
+      <p>Run the checks below without moving your robot. All computations are local. Timing varies with the browser and other activity.</p>
+      <div class="test-actions">
+        <button id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Run tests</button>
+        <span id="testState" role="status" aria-live="polite"></span>
+      </div>
+      <div id="results"></div>
+      <h3>How to reproduce this</h3>
+      <p>The 38-move practice loop is fixed. The display uses a repeatable illustrative noise draw (seed 295) so a visible correction can be replayed. The challenge uses its own seed. No demonstration outcome is used to select or exclude test runs.</p>
+      <p>Each of 2,000 trials runs the practice route at 1.0× noise up to the first return. Trial seeds are successive nonzero multiples of <code>0x9e3779b1</code> in 32-bit arithmetic. The simulator uses xorshift32 with shifts 13, 17 and 5, discards the first 12 draws and converts uniform pairs into two normal samples. This is a deterministic experiment, not physical sensor data.</p>
+      <p>Coverage is the fraction of true positions in their rings. The expected radial RMS is the square root of the mean sum of axis variances. The calibration checks compare steps 35 and 36. They use a regression tolerance, not a formal joint confidence test. Errors of different crystals on one map are correlated, so individual coverage is also checked across runs. The paired improvement uses one error difference per trial.</p>
+    </section>
+    <section id="sourcesSheet" hidden>
+      <h3>Public methods and references</h3>
+      <p>The simulation is self-contained. These optional links open public references when you are online.</p>
+      <ol>
+        <li><a href="https://aegean.ai/aiml-common/lectures/rse/slam" target="_blank" rel="noopener noreferrer">Simultaneous Localization and Mapping</a>, sections on the one-dimensional sensor, correlation and prediction. This model uses one copy of the linear update per axis with a shared covariance.</li>
+        <li><a href="https://web.mit.edu/2.166/www/handouts/SLAM_tutorial2.pdf" target="_blank" rel="noopener noreferrer">SLAM, Part II</a>, sections on state augmentation, retained poses, data association and loop closure. Passive history rows here follow directly from the joint covariance update.</li>
+        <li><a href="https://stanfordasl.github.io/PoRA-I/aa274a_aut2021/pdfs/lecture/lecture_18.pdf" target="_blank" rel="noopener noreferrer">Principles of Robot Autonomy I, lecture 18</a>, online and full SLAM, range and bearing, signatures and unknown correspondences. The challenge uses a human decision, not automatic maximum likelihood.</li>
+        <li><a href="https://www.itl.nist.gov/div898/handbook/eda/section3/eda3674.htm" target="_blank" rel="noopener noreferrer">NIST: critical values of the chi-square distribution</a>, two degrees of freedom, and <a href="https://kalman-filter.com/normalized-estimation-error-squared/" target="_blank" rel="noopener noreferrer">Normalized estimation error squared</a>, repeated-run consistency checks.</li>
+        <li><a href="https://www.jstatsoft.org/article/view/v008i14" target="_blank" rel="noopener noreferrer">Xorshift RNGs</a> and <a href="https://doi.org/10.1214/aoms/1177706645" target="_blank" rel="noopener noreferrer">A Note on the Generation of Random Normal Deviates</a>, uniform generation and the two-uniform normal transform.</li>
+        <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Performance/now" target="_blank" rel="noopener noreferrer">High-resolution timing in the browser</a>. The batching protocol, error thresholds, cave geometry, artwork, encounters and game rules are specific to this simulation.</li>
+      </ol>
+      <h3>Free and open source · MIT-0</h3>
+      <p>View the page source for the full implementation. The mapper, simulator, tests and display are separate scripts. The simulation and original illustrations, including both card images, are offered under <a href="https://spdx.org/licenses/MIT-0.html" target="_blank" rel="noopener noreferrer">MIT No Attribution</a>. There is no tracking. Only the light or dark choice is stored locally.</p>
+      <p class="license">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+      <p class="license">THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+    </section>
+  </div>
+</dialog>
+<template id="machineArt">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 510" width="1040" height="1020">
+<defs>
+  <linearGradient id="hull" x2=".32" y2="1">
+    <stop stop-color="#fff7bb"/><stop offset=".14" stop-color="#ffde65"/>
+    <stop offset=".52" stop-color="#ffab22"/><stop offset=".78" stop-color="#f67915"/>
+    <stop offset="1" stop-color="#bd4117"/>
+  </linearGradient>
+  <linearGradient id="front" x1=".3" x2=".6" y2="1">
+    <stop stop-color="#fff8cd"/><stop offset=".32" stop-color="#ffe986"/>
+    <stop offset=".72" stop-color="#ffb929"/><stop offset="1" stop-color="#fa751b"/>
+  </linearGradient>
+  <linearGradient id="rim" x1=".3" y1=".1" x2=".55" y2="1">
+    <stop stop-color="#b24b15"/><stop offset=".39" stop-color="#fa8b15"/>
+    <stop offset="1" stop-color="#fff08e"/>
+  </linearGradient>
+  <linearGradient id="steel" x2=".3" y2="1">
+    <stop stop-color="#b1ced7"/><stop offset=".18" stop-color="#587489"/>
+    <stop offset=".48" stop-color="#2e5066"/><stop offset="1" stop-color="#10243c"/>
+  </linearGradient>
+  <linearGradient id="tire" x1="0" y1="0" x2="1" y2=".35">
+    <stop stop-color="#597689"/><stop offset=".35" stop-color="#273e56"/>
+    <stop offset=".68" stop-color="#102337"/><stop offset="1" stop-color="#345371"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".2" y2="1">
+    <stop stop-color="#153850"/><stop offset=".3" stop-color="#10253b"/>
+    <stop offset=".72" stop-color="#071328"/><stop offset="1" stop-color="#0a3952"/>
+  </linearGradient>
+  <linearGradient id="glint" x1=".34" x2=".69" y2="1">
+    <stop stop-color="#e4fcff" stop-opacity=".54"/><stop offset="1" stop-color="#68d7ff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="bead" cx=".34" cy=".24" r=".77">
+    <stop stop-color="#fff"/><stop offset=".22" stop-color="#b9fff6"/>
+    <stop offset=".71" stop-color="#27e1dc"/><stop offset="1" stop-color="#0784aa"/>
+  </radialGradient>
+  <radialGradient id="aura">
+    <stop stop-color="#0dfffa" stop-opacity=".75"/><stop offset="1" stop-color="#07defc" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="pixels" x2="0" y2="1">
+    <stop stop-color="#fff"/><stop offset=".52" stop-color="#98fff8"/><stop offset="1" stop-color="#24eadc"/>
+  </linearGradient>
+  <g id="wheel" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M40 0H87C147 -2 147 144 89 145L39 145C-20 144 -19 2 40 0Z" fill="url(#tire)" stroke="#091832" stroke-width="8"/>
+    <path d="M46 3H85Q102 3 112 18L76 18Q62 5 46 3Z" fill="#7894a9"/>
+    <path d="M71 22L114 22M81 43L124 43M85 67L129 67M84 91L128 91M78 114L120 114M65 133L107 133" fill="none" stroke="#091931" stroke-width="9"/>
+    <path d="M80 29H111M89 50H119M94 74H121M92 98H117M83 121H108" fill="none" stroke="#49617f" stroke-width="4.5"/>
+    <ellipse cx="42" cy="72" rx="44" ry="72" fill="#23394d" stroke="#08192e" stroke-width="7"/>
+    <path d="M10 28C28 -9 65 -5 77 39" fill="none" stroke="#7197a4" stroke-width="5"/>
+    <ellipse cx="40" cy="72" rx="32" ry="54" fill="#0c1d31" stroke="#456276" stroke-width="4"/>
+    <ellipse cx="38" cy="72" rx="23" ry="39" fill="url(#hull)" stroke="#03192b" stroke-width="5"/>
+    <ellipse cx="37" cy="72" rx="16" ry="31" fill="url(#steel)" stroke="#ffdd71" stroke-width="4"/>
+    <ellipse cx="36" cy="72" rx="8" ry="17" fill="#0c2039"/>
+    <path d="M22 116Q34 132 52 124" stroke="#4b697b" stroke-width="4" fill="none"/>
+  </g>
+  <g id="eyes">
+    <ellipse cx="0" cy="0" rx="43" ry="55" fill="url(#aura)" opacity=".74"/>
+    <rect x="-15" y="-28" width="30" height="55" rx="15" fill="url(#pixels)" stroke="#45fffa" stroke-width="2"/>
+    <rect x="-10" y="-23" width="8" height="16" rx="4" fill="white"/>
+  </g>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+  <!-- Axle, segmented tires and the two shock absorbers. -->
+  <path d="M99 364L390 341L434 403L385 446L146 455L94 416Z" fill="#0b1b30" stroke="#071429" stroke-width="9"/>
+  <path d="M170 390H388L371 420L193 440Z" fill="url(#steel)"/>
+  <use href="#wheel" transform="translate(468 321) scale(-1 1)"/>
+  <path d="M145 265Q245 225 374 287L383 361Q381 401 344 412L183 414Q152 405 147 378Z" fill="url(#hull)" stroke="#0e2134" stroke-width="9"/>
+  <path d="M199 336Q262 350 367 324L364 370Q353 401 325 401L238 404Q212 401 201 381Z" fill="#ffbb36"/>
+  <path d="M164 316L195 333L210 402L173 388Z" fill="#be4414"/>
+  <path d="M215 375Q213 353 232 353L333 347Q351 347 351 365Q351 386 332 387L233 392Q217 393 215 375Z" fill="#843918"/>
+  <path d="M219 372Q219 357 233 357L331 351Q346 350 346 365T332 380L235 386Q219 386 219 372Z" fill="#213649"/>
+  <path d="M239 366V377M252 365V376M265 364V375" stroke="#ffd24e" stroke-width="6"/>
+  <path d="M284 370L328 367" stroke="#1ddbdd" stroke-width="11" opacity=".34"/>
+  <path d="M284 370L328 367" stroke="#9cfff4" stroke-width="6"/>
+  <path d="M214 399L335 394" stroke="#ffe383" stroke-width="5"/>
+  <path d="M129 328Q160 361 220 363L209 311L119 287Z" fill="#b3411b"/>
+  <use href="#wheel" transform="translate(48 342) rotate(-3)"/>
+  <path d="M47 362C44 325 66 304 105 305L158 305Q203 306 206 361L177 367Q157 322 93 330Q70 332 47 362Z" fill="url(#hull)" stroke="#122038" stroke-width="8"/>
+  <path d="M60 336Q80 306 151 315" fill="none" stroke="#ffeda4" stroke-width="6"/>
+  <path d="M382 301Q451 286 469 339Q471 351 452 348L387 334Z" fill="url(#hull)" stroke="#102138" stroke-width="8"/>
+  <!-- Floating head on a gimbal. -->
+  <g transform="rotate(-5 249 212)">
+    <path d="M117 104L99 33" stroke="#08223a" stroke-width="19"/>
+    <path d="M116 104L98 33" stroke="#799cab" stroke-width="9"/>
+    <path d="M111 88L99 42" stroke="#c7f3ee" stroke-width="3"/>
+    <circle cx="97" cy="28" r="20" fill="url(#bead)" stroke="#092136" stroke-width="7"/>
+    <circle cx="92" cy="21" r="5" fill="white"/>
+    <path d="M89 86Q112 69 142 71L160 99L103 117Z" fill="url(#steel)" stroke="#102433" stroke-width="7"/>
+    <path d="M398 156Q467 111 467 228Q464 271 406 263Z" fill="url(#hull)" stroke="#0e2134" stroke-width="9"/>
+    <path d="M436 166Q455 180 450 216" stroke="#fff1ac" stroke-width="7" fill="none"/>
+    <path d="M80 183Q84 73 206 57Q283 46 348 70C415 93 438 144 433 217Q428 302 351 326Q254 353 148 315C94 292 74 244 80 183Z" fill="url(#hull)" stroke="#0c2034" stroke-width="10"/>
+    <path d="M114 249C172 323 324 343 405 276Q376 326 281 327Q182 329 145 294Z" fill="#d25119"/>
+    <path d="M89 175C119 81 172 68 244 64Q144 90 139 173Q118 172 89 175Z" fill="#ffef98"/>
+    <path d="M123 120Q161 66 275 62Q321 61 356 80Q247 50 160 120Z" fill="#fff7cc"/>
+    <path d="M136 164Q135 88 227 64" stroke="#d3600f" stroke-width="5" fill="none"/>
+    <path d="M142 159Q142 94 228 66" stroke="#fffcbd" stroke-width="4" fill="none"/>
+    <path d="M231 61Q272 55 297 61Q272 74 267 103L202 111Q206 82 231 61Z" fill="#fff0a4"/>
+    <path d="M245 60Q267 58 282 60Q259 75 256 99L217 102Q224 76 245 60Z" fill="#ff7431"/>
+    <path d="M112 164Q110 136 120 128" stroke="#fffadc" stroke-width="8" fill="none"/>
+    <!-- Visor: double lip and a curved, reflective display. -->
+    <path d="M141 202C142 120 205 104 277 103C366 100 407 126 416 189Q426 285 339 302Q264 316 206 295C159 280 138 246 141 202Z" fill="url(#rim)"/>
+    <path d="M153 204C153 136 204 113 277 113Q394 110 404 194C411 267 361 288 311 293C205 302 152 274 153 204Z" fill="url(#steel)" stroke="#542e1d" stroke-width="6"/>
+    <path d="M164 201C164 145 218 128 279 126Q381 122 391 194Q402 268 310 280C221 287 163 262 164 201Z" fill="url(#glass)" stroke="#05192b" stroke-width="8"/>
+    <path d="M170 191Q173 127 290 131C359 131 378 153 385 185Q365 158 314 166L199 195Q174 202 170 191Z" fill="url(#glint)"/>
+    <path d="M185 165Q205 138 272 136" fill="none" stroke="#b8e6ee" stroke-width="5" opacity=".73"/>
+    <path d="M193 255Q266 299 361 257" fill="none" stroke="#378094" stroke-width="5" opacity=".45"/>
+    <use href="#eyes" x="227" y="200"/>
+    <use href="#eyes" x="338" y="200"/>
+    <path d="M266 231Q284 252 301 231" fill="none" stroke="#17d4d6" stroke-width="11" opacity=".3"/>
+    <path d="M266 230Q284 251 301 230" fill="none" stroke="#9cfff5" stroke-width="7"/>
+    <path d="M204 230L218 230M350 230L364 230" fill="none" stroke="#ff9063" stroke-width="7" opacity=".97"/>
+    <path d="M205 310Q280 336 352 313" fill="none" stroke="#ffd04f" stroke-width="5"/>
+    <!-- Receiver pod. -->
+    <path d="M89 157L113 157Q149 163 149 225C145 270 121 280 94 274Q63 267 59 212Q58 165 89 157Z" fill="url(#steel)" stroke="#0a1f33" stroke-width="8"/>
+    <ellipse cx="87" cy="214" rx="41" ry="62" fill="url(#hull)" stroke="#112337" stroke-width="8"/>
+    <path d="M56 195Q68 144 97 166" fill="none" stroke="#fffcc4" stroke-width="7"/>
+    <ellipse cx="83" cy="215" rx="26" ry="41" fill="#893915"/>
+    <ellipse cx="80" cy="213" rx="25" ry="39" fill="url(#steel)" stroke="#ffdf6d" stroke-width="4"/>
+    <ellipse cx="80" cy="213" rx="16" ry="28" fill="#101f34"/>
+    <path d="M78 192Q64 210 79 233" fill="none" stroke="#57fff5" stroke-width="6"/>
+    <circle cx="119" cy="288" r="7" fill="#8f3613"/><circle cx="118" cy="287" r="4" fill="#ffc35f"/>
+    <path d="M392 125Q410 142 415 169" stroke="#fff7b5" stroke-width="6" fill="none"/>
+  </g>
+</g>
+</svg>
+</template>
+<script id="slam-core">
+/* Standalone, DOM-free, planar landmark SLAM. No world or controls in scope.
+   A packet contains displacement and variance, or an appearance, range, bearing
+   and variance. Positions are relative to our own start, not to a survey datum.
+   With known heading and equal independent axis noise, the two coordinates
+   have identical covariance tables. Store that table once. See Model. */
+const Slam = (() => {
+  'use strict';
+  const threshold = -2 * Math.log(0.05);
+  const radius = variance => Math.sqrt(threshold * Math.max(0, variance));
+  const offset = ({range, bearing}) => ({
+    x: range * Math.cos(bearing),
+    y: range * Math.sin(bearing)
+  });
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  class Mapper {
+    constructor() {
+      this.step = 0;
+      this.points = [{x: 0, y: 0}]; // Slot 0 is always the current robot.
+      this.P = [[0]];
+      this.history = [];
+    }
+
+    predict({dx, dy, q}) {
+      const robot = this.points[0];
+      // Freeze the outgoing pose as a passive state. Its covariances with
+      // active states suffice; no past-past entries enter any observation.
+      this.history.push({x: robot.x, y: robot.y, cross: this.P[0].slice()});
+      this.step++;
+      robot.x += dx;
+      robot.y += dy;
+      this.P[0][0] += q;
+    }
+
+    // A signature is visible, a landmark identity is not. A continuous sighting
+    // can be tracked. For ambiguous reappearances, null means ask the driver.
+    candidates(reading) {
+      const slots = [];
+      for (let j = 1; j < this.points.length; j++) {
+        if (this.points[j].tag === reading.tag) slots.push(j);
+      }
+      return slots;
+    }
+
+    associate(reading, askOnReturn = false) {
+      const slots = this.candidates(reading);
+      if (!slots.length) return 0;  // 0 as a decision means add a new landmark.
+      const recent = slots.find(j => this.points[j].last === this.step - 1);
+      if (recent !== undefined) return recent;
+      return askOnReturn ? null : slots[0];
+    }
+
+    preview(reading, slot) {
+      const z = offset(reading);
+      const robot = this.points[0];
+      const target = {x: robot.x + z.x, y: robot.y + z.y};
+      if (!slot) return {target, z};
+      const m = this.points[slot];
+      const vx = target.x - m.x;
+      const vy = target.y - m.y;
+      const P = this.P;
+      const S = P[0][0] + P[slot][slot] - 2 * P[0][slot] + reading.r;
+      return {target, z, vx, vy, S, mismatch: Math.hypot(vx, vy)};
+    }
+
+    insert(target, reading) {
+      const {points, P, history} = this;
+      const slot = points.length;
+      // New feature = robot + independent relative reading. Copy the entire
+      // robot column and row, not just the variance. Do not use the fix twice.
+      const row = P[0].slice();
+      for (let i = 0; i < slot; i++) P[i].push(P[i][0]);
+      row.push(P[0][0] + reading.r);
+      P.push(row);
+      for (const old of history) old.cross.push(old.cross[0]);
+      points.push({...target, tag: reading.tag, count: 0, first: this.step});
+      return slot;
+    }
+
+    correct(slot, {vx, vy, S}) {
+      // H has -1 at the robot, +1 at this crystal. w = P Hᵀ.
+      if (S <= 0) return 0; // Repeated exact measurements give no new information.
+      const {P, points} = this;
+      const n = points.length;
+      const w = new Float64Array(n);
+      for (let i = 0; i < n; i++) w[i] = P[i][slot] - P[i][0];
+      for (let i = 0; i < n; i++) {
+        const gain = w[i] / S;
+        points[i].x += gain * vx;
+        points[i].y += gain * vy;
+        for (let k = 0; k <= i; k++) {
+          const value = P[i][k] - gain * w[k];
+          P[k][i] = P[i][k] = i === k ? Math.max(0, value) : value;
+        }
+      }
+      // These are the very same rows of the joint update, not a visual warp.
+      for (const old of this.history) {
+        const row = old.cross;
+        const gain = (row[slot] - row[0]) / S;
+        old.x += gain * vx;
+        old.y += gain * vy;
+        for (let i = 0; i < n; i++) row[i] -= gain * w[i];
+      }
+      return w[0] / S;
+    }
+
+    observe(reading, decision) {
+      const info = this.preview(reading, decision);
+      const fresh = decision === 0;
+      const prior = this.P[0][0];
+      const slot = fresh ? this.insert(info.target, reading) : decision;
+      const m = this.points[slot];
+      const gap = fresh ? 0 : this.step - m.last;
+      const gain = fresh ? 0 : this.correct(slot, info);
+      m.count++;
+      m.last = this.step;
+      m.reading = reading;
+      return {...info, slot, fresh, prior, gap, gain, reading, posterior: this.P[0][0],
+              loop: gap >= 4};  // Event label only. Every repeat is fused.
+    }
+  }
+  return Object.freeze({Mapper, radius, threshold, distance, offset});
+})();
+</script>
+<script id="cave-instruments">
+/* The virtual instrument bench. World coordinates never enter the mapper.
+   The scan is a fresh array of four-field measurements. True identities stay on
+   the scoring side of the interface, even when signatures repeat. */
+const Cavern = (() => {
+  'use strict';
+  const reach = 3.65, wheelSD = 0.22, scanSD = 0.16;
+  const battery = 62, limit = 400;
+  const axes = Object.freeze({N: [0, 1], E: [1, 0], S: [0, -1], W: [-1, 0]});
+  const tour = 'E'.repeat(11) + 'N'.repeat(8) + 'W'.repeat(11) + 'S'.repeat(8);
+
+  // Integer traversable cells inside a union of rounded axis-aligned galleries.
+  // Crystals are point beacons. Their decoration has no collision footprint.
+  const practice = {
+    galleries: [
+      [-4, 0, 11, 0, 2.35], [0, -2, 0, 8, 2.05], [11, 0, 11, 8, 2.37],
+      [-1, 8, 11, 8, 2.15], [-3, 0, -3, 0, 2.86], [7, -1, 8, -1, 2.25],
+      [11, 7, 11, 7, 2.95], [4, 8, 4, 9, 2.46], [0, 7, 0, 7, 2.75]
+    ],
+    gems: [
+      [-3.12, 0.86, 'Tide'], [3.17, 1.00, 'Sun'], [1.50, -2.00, 'Bloom'],
+      [6.65, -1.65, 'Flare'], [12.35, 1.13, 'Leaf'], [9.56, 4.70, 'Frost'],
+      [12.44, 8.75, 'Petal'], [7.10, 9.42, 'Moon'], [3.67, 6.73, 'Mint'],
+      [-0.88, 9.65, 'Spark'], [-1.66, 5.00, 'Plum']
+    ]
+  };
+  const expedition = {
+    galleries: [
+      [-8, 0, 8, 0, 2.18], [-8, -3, -8, 8, 1.88], [8, 0, 8, 8, 2.41],
+      [-8, 8, 8, 8, 2.33], [0, -4, 0, 1, 2.15], [-8, 8, -8, 8, 2.86],
+      [8, 6, 8, 6, 2.83], [1, 6, 1, 8, 2.14], [-6, -3, -6, -3, 2.13]
+    ],
+    gems: [
+      [-2.7, 1.1, 'Tide'], [2.89, 0.57, 'Sun'], [0.35, -4.76, 'Bloom'],
+      [7.52, -1.16, 'Flare'], [9.27, 3.93, 'Tide'], [8.85, 9.25, 'Bloom'],
+      [4.21, 7.43, 'Leaf'], [-0.85, 8.43, 'Sun'], [-5.20, 9.15, 'Flare'],
+      [-8.76, 7.12, 'Leaf'], [-8.25, 2.81, 'Bloom'], [-7.40, -3.82, 'Sun']
+    ]
+  };
+
+  function walkable(cave, x, y) {
+    return cave.galleries.some(([x0, y0, x1, y1, r]) => {
+      const dx = Math.max(0, x0 - x, x - x1);
+      const dy = Math.max(0, y0 - y, y - y1);
+      return dx * dx + dy * dy <= r * r;
+    });
+  }
+
+  // Reproducible open-interval uniforms and pairs of independent standard normals.
+  function normalPairs(seed) {
+    let state = seed | 0 || 1;
+    function uniform() {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      return ((state >>> 0) + 0.5) / 4294967296;
+    }
+    for (let i = 0; i < 12; i++) uniform();
+    return sd => {
+      const length = sd * Math.sqrt(-2 * Math.log(uniform()));
+      const angle = 2 * Math.PI * uniform();
+      return [length * Math.cos(angle), length * Math.sin(angle)];
+    };
+  }
+
+  class World {
+    constructor(challenge, noise, seed) {
+      this.plan = challenge ? expedition : practice;
+      this.path = [{x: 0, y: 0}];
+      this.wheel = noise * wheelSD;
+      this.scan = noise * scanSD;
+      this.pair = normalPairs(seed);
+      this.ids = [];
+    }
+    get pose() { return this.path[this.path.length - 1]; }
+    blocked(key) {
+      const [dx, dy] = axes[key];
+      return !walkable(this.plan, this.pose.x + dx, this.pose.y + dy);
+    }
+    feelers() { return Object.keys(axes).filter(k => this.blocked(k)); }
+    drive(key) {
+      if (this.blocked(key)) return null;
+      const [x, y] = axes[key];
+      this.path.push({x: this.pose.x + x, y: this.pose.y + y});
+      const [ex, ey] = this.pair(this.wheel);
+      return {dx: x + ex, dy: y + ey, q: this.wheel ** 2};
+    }
+    measure() {
+      const readings = [];
+      this.ids = [];
+      const robot = this.pose;
+      this.plan.gems.forEach(([x, y, tag], id) => {
+        const dx = x - robot.x, dy = y - robot.y;
+        if (dx * dx + dy * dy > reach * reach) return;
+        const [ex, ey] = this.pair(this.scan);
+        const a = dx + ex, b = dy + ey;
+        this.ids.push(id); // Answer key kept here for the external referee only.
+        readings.push({tag, range: Math.hypot(a, b), bearing: Math.atan2(b, a), r: this.scan ** 2});
+      });
+      return readings;
+    }
+  }
+  return Object.freeze({World, walkable, axes, reach, wheelSD, scanSD, tour, battery, limit});
+})();
+</script>
+<script id="experiment">
+/* Experiment coordinator and independent scoring. No DOM or canvas. Results of
+   grading never choose a measurement, a correspondence or a control. */
+const Lab = (() => {
+  'use strict';
+  const gradeLimit = 1.15;
+  const practiceSeed = 295;
+  const challengeSeed = 239;
+
+  class Referee {
+    constructor(world) {
+      this.world = world;
+      this.identity = [null];
+      this.conflict = false;
+    }
+    record(index, slot) {
+      const id = this.world.ids[index];
+      const prior = this.identity.indexOf(id);
+      if ((prior > 0 && prior !== slot) ||
+          (this.identity[slot] !== undefined && this.identity[slot] !== id)) {
+        this.conflict = true;
+      }
+      if (this.identity[slot] === undefined) this.identity[slot] = id;
+    }
+    point(slot) {
+      if (!slot) return this.world.pose;
+      const [x, y] = this.world.plan.gems[this.identity[slot]];
+      return {x, y};
+    }
+    mapError(model, count = model.points.length - 1) {
+      if (count === 0) return 0;
+      let sum = 0;
+      for (let i = 1; i <= count; i++) {
+        sum += Slam.distance(model.points[i], this.point(i)) ** 2;
+      }
+      return Math.sqrt(sum / count);
+    }
+    grade(model) {
+      const complete = model.points.length === 1 + this.world.plan.gems.length;
+      const valid = complete && !this.conflict;
+      const error = valid ? this.mapError(model) : null;
+      return {valid, error, won: valid && error <= gradeLimit};
+    }
+  }
+
+  class Trip {
+    constructor(challenge = false, noise = 1, seed = challenge ? challengeSeed : practiceSeed) {
+      this.challenge = challenge;
+      this.noise = noise;
+      this.seed = seed;
+      this.world = new Cavern.World(challenge, noise, seed);
+      this.referee = new Referee(this.world);
+      this.model = new Slam.Mapper();
+      this.route = '';
+      this.loops = 0;
+      this.samples = [];
+      this.walls = [];
+      this.lastReturn = null;
+      this.finished = null;
+      this.motion = null;
+      this.pending = null;
+      this.startScan();
+    }
+    get remaining() {
+      return (this.challenge ? Cavern.battery : Cavern.limit) - this.model.step;
+    }
+    get waiting() { return this.pending !== null; }
+    move(key) {
+      if (this.waiting || this.finished || !this.remaining) return false;
+      const motion = this.world.drive(key);
+      if (!motion) return false;
+      this.route += key;
+      this.motion = motion;
+      this.model.predict(motion);
+      this.startScan();
+      return true;
+    }
+    startScan() {
+      this.walls.push(this.world.feelers());
+      this.batch = this.world.measure();
+      this.fixes = [];
+      this.oldCount = this.model.points.length - 1;
+      this.before = this.challenge ? null : this.referee.mapError(this.model);
+      this.continueScan();
+    }
+    continueScan(decision) {
+      const model = this.model;
+      this.pending = null;
+      while (this.fixes.length < this.batch.length) {
+        const i = this.fixes.length;
+        const reading = this.batch[i];
+        const choice = decision ?? model.associate(reading, this.challenge);
+        if (choice === null) {
+          this.pending = reading;
+          return;
+        }
+        decision = undefined;
+        const fix = model.observe(reading, choice);
+        this.referee.record(i, fix.slot);
+        this.fixes.push(fix);
+      }
+      const loop = this.fixes.find(fix => fix.loop);
+      const closed = loop && (!this.lastReturn || model.step - this.lastReturn.step >= 4);
+      if (closed) {
+        this.loops++;
+        this.lastReturn = {
+          slot: loop.slot, step: model.step, before: this.before,
+          after: this.challenge ? null : this.referee.mapError(model, this.oldCount)
+        };
+      }
+      this.samples.push({
+        step: model.step, loop: !!closed, radius: Slam.radius(model.P[0][0]),
+        error: this.challenge ? null : Slam.distance(model.points[0], this.world.pose),
+        rms: this.challenge ? null : this.referee.mapError(model)
+      });
+      if (!this.remaining && this.challenge) this.submit();
+    }
+    submit() {
+      if (this.challenge && !this.waiting && !this.finished) {
+        this.finished = this.referee.grade(this.model);
+      }
+    }
+    replay(noise) {
+      if (this.challenge) return this;
+      const next = new Trip(false, noise, this.seed);
+      for (const key of this.route) next.move(key);
+      return next;
+    }
+  }
+  return Object.freeze({Trip, gradeLimit, practiceSeed, challengeSeed});
+})();
+</script>
+<script id="slam-tests">
+/* Independent, re-runnable verification harness. Uses only the simulation and
+   public mapper API. No UI state is read or mutated, and no network is needed. */
+const Verification = (() => {
+  'use strict';
+  const trials = 2000, batchSize = 320;
+  const near = (a, b) => Math.abs(a - b) < 1e-10;
+  const wait = () => new Promise(resolve => setTimeout(resolve, 0));
+  const fixed = (x, digits = 3) => x.toFixed(digits);
+  const tourRun = (noise, seed) => {
+    const t = new Lab.Trip(false, noise, seed);
+    for (const key of Cavern.tour) t.move(key);
+    return t;
+  };
+
+  function checks() {
+    const results = [];
+    const check = (title, pass, detail) => results.push({title, pass: !!pass, detail});
+    const zero = tourRun(0);
+    let worst = 0;
+    function compareKnown(t) {
+      const path = t.model.history.concat(t.model.points[0]);
+      path.forEach((p, i) => { worst = Math.max(worst, Slam.distance(p, t.world.path[i])); });
+      t.model.points.forEach((p, i) => { worst = Math.max(worst, Slam.distance(p, t.referee.point(i))); });
+    }
+    compareKnown(zero);
+    const off = tourRun(1.8).replay(0);
+    compareKnown(off);
+    check('No noise, including a replay', worst < 1e-10 && zero.route === Cavern.tour &&
+          zero.model.points.length === 1 + zero.world.plan.gems.length && zero.model.P.flat().every(x => x === 0),
+          `All ${zero.world.path.length} poses and ${zero.model.points.length - 1} crystals. Maximum discrepancy ${worst.toExponential(2)} m.`);
+
+    const observation = (range, tag = 'Sun') => ({range, bearing: 0, tag, r: 0.04});
+    const k = new Slam.Mapper();
+    k.observe(observation(3), 0);
+    k.predict({dx: 1.2, dy: 0, q: 0.1});
+    k.observe(observation(1, 'Tide'), 0);
+    const init = near(k.P[2][0], 0.1) && near(k.P[2][2], 0.14) && near(k.P[2][1], 0);
+    const fix = k.observe(observation(2), 1);
+    check('Independent scalar check', init && near(fix.S, 0.18) && near(fix.gain, -5 / 9) &&
+          near(k.P[0][0], 0.1 - 0.01 / 0.18) && near(k.points[0].x, 1.2 - 1 / 9) &&
+          near(k.points[2].x, 2.2 - 1 / 9),
+          'A second observation of one beacon moves a different beacon through the cross-covariance.');
+
+    const w = new Cavern.World(false, 1, 141);
+    const a = new Slam.Mapper(), b = new Slam.Mapper();
+    let contract = true, covariance = true;
+    for (const key of [''].concat([...Cavern.tour])) {
+      if (key) {
+        const u = w.drive(key);
+        contract &&= Object.keys(u).sort().join() === 'dx,dy,q';
+        a.predict(u);
+        b.predict(JSON.parse(JSON.stringify(u)));
+      }
+      const batch = w.measure();
+      for (const s of batch) {
+        contract &&= Object.keys(s).sort().join() === 'bearing,r,range,tag';
+        a.observe(s, a.associate(s));
+      }
+      const copy = JSON.parse(JSON.stringify(batch));
+      for (const s of copy.reverse()) b.observe(s, b.associate(s));
+      covariance &&= a.P.every((row, i) => row.every((v, j) =>
+        v === a.P[j][i] && row[i] >= 0 && v * v <= row[i] * a.P[j][j] + 1e-12));
+    }
+    const same = a.points.every(p => Slam.distance(p, b.points.find(q => q.tag === p.tag)) < 1e-10);
+    check('Sensor-only replay', contract && same && a.history.every((p, i) => Slam.distance(p, b.history[i]) < 1e-10),
+          'Cloned packets in reverse scan order reproduce the same map and smoothed path. No coordinates or hidden IDs in the scan.');
+    check('Covariance invariants', covariance, 'Symmetry, nonnegative diagonals and all pairwise correlation bounds at every step.');
+
+    const t = new Lab.Trip();
+    let largestShift = 0;
+    for (const key of Cavern.tour) {
+      const past = t.model.history.map(p => ({x: p.x, y: p.y}));
+      t.move(key);
+      if (t.lastReturn) {
+        past.forEach((p, i) => { largestShift = Math.max(largestShift, Slam.distance(p, t.model.history[i])); });
+        break;
+      }
+    }
+    const loop = t.lastReturn;
+    check('Loop moves earlier poses', loop && loop.after < loop.before && largestShift > 0.1 &&
+          t.model.history[0].x === 0 && t.model.history[0].y === 0,
+          `A past pose shifts by ${fixed(largestShift, 2)} m in the demo. The start stays anchored.`);
+
+    const clash = new Slam.Mapper();
+    clash.observe(observation(2), 0);
+    for (let i = 0; i < 9; i++) clash.predict({dx: 1, dy: 0, q: 0.05});
+    const unknown = clash.associate(observation(2), true);
+    clash.observe(observation(2), 1); // Deliberately merge incompatible synthetic readings.
+    const badShift = Math.abs(9 - clash.points[0].x);
+    const gems = new Cavern.World(true, 1, 23).plan.gems;
+    const separated = gems.every(([x, y, tag], i) => gems.every(([a, b, code], j) =>
+      i === j || tag !== code || Math.hypot(a - x, b - y) > 2 * Cavern.reach + 1));
+    check('Look-alike stress test', separated && unknown === null && badShift > 5,
+          `Ambiguity waits for a choice. A forced false match in a separate two-beacon example shifts the robot ${fixed(badShift, 2)} m.`);
+
+    const wall = new Lab.Trip(true);
+    while (!wall.waiting && wall.remaining && !wall.world.blocked('S')) wall.move('S');
+    const n = wall.model.step;
+    check('Blocked motion is not odometry', !wall.waiting && !wall.move('S') && wall.model.step === n &&
+          wall.remaining === Cavern.battery - n, 'A wall consumes neither a new reading nor a battery step.');
+    return results;
+  }
+
+  function stats() {
+    return {n: 0, inside: 0, e2: 0, expected: 0, nees: 0};
+  }
+  function sample(s, t, j) {
+    const variance = t.model.P[j][j];
+    const err2 = Slam.distance(t.model.points[j], t.referee.point(j)) ** 2;
+    const nees = err2 / variance;
+    s.n++;
+    s.inside += Number(nees <= Slam.threshold);
+    s.nees += nees;
+    s.e2 += err2;
+    s.expected += 2 * variance;
+  }
+  function summary(s) {
+    return {coverage: s.inside / s.n, nees: s.nees / s.n,
+            observed: Math.sqrt(s.e2 / s.n), predicted: Math.sqrt(s.expected / s.n)};
+  }
+  function snapshot() {
+    return {robot: stats(), map: stats(), perGem: []};
+  }
+  function collect(s, t) {
+    sample(s.robot, t, 0);
+    for (let j = 1; j < t.model.points.length; j++) {
+      sample(s.map, t, j);
+      sample(s.perGem[j - 1] ??= stats(), t, j);
+    }
+  }
+  function describe(s) {
+    return {robot: summary(s.robot), map: summary(s.map), perGem: s.perGem.map(summary)};
+  }
+
+  async function repeated(progress) {
+    // Same path, fresh noise, no outcome selection. Use the first return scan
+    // only. The pre-scan and post-scan map score uses the SAME old crystals.
+    const before = snapshot(), after = snapshot();
+    let pre = 0, post = 0, diff2 = 0, improved = 0;
+    const reference = tourRun(1, 1);
+    const step = reference.lastReturn.step;
+    const prefix = Cavern.tour.slice(0, step - 1);
+    for (let i = 0; i < trials; i++) {
+      const seed = Math.imul(i + 1, 0x9e3779b1) >>> 0;
+      const t = new Lab.Trip(false, 1, seed);
+      for (const key of prefix) t.move(key);
+      collect(before, t);
+      t.move(Cavern.tour[step - 1]);
+      const loop = t.lastReturn;
+      if (!loop || t.model.points.length - 1 !== t.oldCount) throw Error('Return protocol changed');
+      collect(after, t);
+      pre += loop.before;
+      post += loop.after;
+      diff2 += (loop.before - loop.after) ** 2;
+      improved += Number(loop.after < loop.before);
+      if (i % 64 === 63) {
+        progress(`Trial ${i + 1} of ${trials}`);
+        await wait();
+      }
+    }
+    const mean = (pre - post) / trials;
+    const se = Math.sqrt((diff2 / trials - mean ** 2) / (trials - 1));
+    return {trials, step, before: describe(before), after: describe(after), pre: pre / trials,
+            post: post / trials, mean, se, percent: 100 * (pre - post) / pre, improved};
+  }
+
+  async function timing(progress) {
+    // Batch each operation to put sub-ms timings above typical clock precision.
+    // Packets are generated outside the timed region, seeded separately per map.
+    const worlds = Array.from({length: batchSize}, (_, i) => new Cavern.World(false, 1, i + 711));
+    const maps = worlds.map(() => new Slam.Mapper());
+    const rows = [];
+    for (const key of [''].concat([...Cavern.tour])) {
+      const moves = key ? worlds.map(w => w.drive(key)) : null;
+      const scans = worlds.map(w => w.measure());
+      const tick = performance.now();
+      if (moves) {
+        for (let i = 0; i < batchSize; i++) maps[i].predict(moves[i]);
+      }
+      const middle = performance.now();
+      for (let i = 0; i < batchSize; i++) {
+        const m = maps[i];
+        for (const reading of scans[i]) m.observe(reading, m.associate(reading));
+      }
+      const end = performance.now();
+      rows.push({predict: moves ? (middle - tick) / batchSize : 0, scan: (end - middle) / batchSize,
+                 total: (end - tick) / batchSize, sightings: scans[0].length});
+      if (rows.length % 10 === 0) {
+        progress(`Timing step ${rows.length - 1}`);
+        await wait();
+      }
+    }
+    const times = rows.slice(1).map(row => row.total).sort((a, b) => a - b);
+    const mean = times.reduce((a, b) => a + b, 0) / times.length;
+    return {rows, batchSize, mean, peak: times[times.length - 1], p95: times[Math.ceil(0.95 * times.length) - 1]};
+  }
+
+  async function run(progress = () => {}) {
+    const results = checks();
+    const mc = await repeated(progress);
+    const calibrated = [mc.before, mc.after].every(s => [s.robot, s.map, ...s.perGem].every(x =>
+      Math.abs(x.coverage - 0.95) < 0.027 && Math.abs(x.nees - 2) < 0.2));
+    results.push({title: 'Repeated-trial calibration', pass: calibrated,
+      detail: 'For the robot and every crystal, before and after: coverage within 2.7 percentage points of 95% and mean normalized squared error within 0.2 of 2.'});
+    results.push({title: 'Paired map accuracy', pass: mc.mean > 3 * mc.se,
+      detail: `The mean improvement exceeds three standard errors. ${mc.improved} of ${mc.trials} maps improved.`});
+    const clock = await timing(progress);
+    return {results, mc, clock};
+  }
+  return Object.freeze({run, checks, trials});
+})();
+</script>
+<script id="artwork">
+/* Original scenery and stone sprites. The painted border is a frame, never a
+   description of a wall. It doesn't depend on the world or on the estimate. */
+const Artwork = (() => {
+  'use strict';
+  const colors = {
+    Tide:  ['#57ffef', '#13c9e6', '#1572ac', '#bffaff'],
+    Sun:   ['#ffdf67', '#ffae28', '#eb542a', '#fff8bd'],
+    Bloom: ['#d8a1ff', '#ac65ff', '#7043dd', '#f5d9ff'],
+    Flare: ['#ff9960', '#ff6557', '#be3261', '#ffe0a2'],
+    Leaf:  ['#9dfb85', '#45d888', '#138388', '#e8ffb1'],
+    Frost: ['#92caff', '#6093ff', '#3c57c2', '#d9faff'],
+    Petal:  ['#ff9bc9', '#fa59ad', '#9d378c', '#ffe4f2'],
+    Moon:  ['#b7caff', '#889aff', '#5e53c6', '#def5ff'],
+    Mint:  ['#6fffc0', '#20d09f', '#048692', '#d6ffed'],
+    Spark: ['#fff383', '#f6c126', '#d86a24', '#ffffce'],
+    Plum:  ['#ec9aff', '#de5dff', '#8543c3', '#ffe3ff']
+  };
+  const tau = Math.PI * 2;
+  function path(g, d, fill, line, width = 1) {
+    const p = new Path2D(d);
+    if (fill) {
+      g.fillStyle = fill;
+      g.fill(p);
+    }
+    if (line) {
+      g.strokeStyle = line;
+      g.lineWidth = width;
+      g.stroke(p);
+    }
+  }
+  function glow(g, x, y, rx, ry, color) {
+    g.save();
+    g.translate(x, y);
+    g.scale(rx, ry);
+    const light = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    light.addColorStop(0, color);
+    light.addColorStop(1, color.slice(0, 7) + '00');
+    g.fillStyle = light;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+  function dot(g, x, y, r, color) {
+    g.beginPath();
+    g.arc(x, y, r, 0, tau);
+    g.fillStyle = color;
+    g.fill();
+  }
+  function glint(g, x, y, r, color) {
+    g.save();
+    g.translate(x, y);
+    g.scale(r / 10, r / 10);
+    path(g, 'M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12', color);
+    g.restore();
+  }
+  function shard(g, x, y, tilt, scale, palette) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(tilt);
+    g.scale(scale, scale);
+    const [light, mid, deep, ice] = palette;
+    path(g, 'M-14 8L-17-24L-3-46L13-32L18-23L12 12L-1 20Z', deep, ice, 2);
+    path(g, 'M-3-46L-1-17L-17-24Z', ice);
+    path(g, 'M-3-46L13-32L18-23L-1-17Z', light);
+    path(g, 'M-3-46L4-23L-1-17Z', '#ffffffb5');
+    path(g, 'M-1-17L18-23L9 3L-1 20Z', mid);
+    path(g, 'M-17-24L-1-17L-1 20L-14 9Z', light);
+    path(g, 'M-17-24L-9-20L-8 12L-14 9Z', ice);
+    path(g, 'M-1-17L-1 19L-8 13Z', mid);
+    path(g, 'M-1-17L18-23L9-10Z', '#ffffff6f');
+    path(g, 'M-16-24L-1-17L0 13M-1-17L14-23', null, '#ffffffaf', 1.4);
+    g.restore();
+  }
+  function gem(g, tag, x, y, size, shine = true) {
+    const palette = colors[tag];
+    g.save();
+    g.translate(x, y);
+    g.scale(size / 64, size / 64);
+    g.lineJoin = 'round';
+    if (shine) glow(g, 0, -9, 79, 79, palette[1] + '80');
+    glow(g, 0, 21, 44, 12, '#01172ac9');
+    shard(g, -17, 9, -0.66, 0.61, palette);
+    shard(g, 17, 7, 0.57, 0.73, palette);
+    shard(g, 0, 2, -0.035, 1, palette);
+    shard(g, -10, 18, -0.93, 0.29, palette);
+    if (shine) {
+      glint(g, -22, -29, 8, palette[3]);
+      glint(g, 23, -39, 5, '#ffffff');
+    }
+    g.restore();
+  }
+  function mushrooms(g, x, y, size, pink) {
+    g.save();
+    g.translate(x, y);
+    g.scale(size, size);
+    const base = pink ? '#795bd1' : '#1c93bb';
+    const cap = pink ? '#d293ff' : '#44ede7';
+    const shine = pink ? '#ffd8ff' : '#c6fffb';
+    glow(g, 0, -23, 64, 64, cap + '49');
+    for (const [u, v, angle, ratio] of [[0, 0, 0.3, 1], [-15, 2, -0.42, .59], [12, 5, .68, .42]]) {
+      g.save();
+      g.translate(u, v);
+      g.rotate(angle);
+      g.scale(ratio, ratio);
+      path(g, 'M-4 0Q-7-18-1-32H4Q0-19 4 0Z', base);
+      path(g, 'M-1-3Q-6-21-1-29L2-27Q-2-14-1-3', cap);
+      path(g, 'M-24-26Q-22-45 0-46Q17-46 23-26Q22-18-2-18Q-26-18-24-26Z', cap);
+      path(g, 'M-22-25Q-2-35 22-25Q15-14-7-19Q-21-20-22-25', base);
+      path(g, 'M-20-26Q0-31 19-26Q4-23-20-26', shine);
+      path(g, 'M-16-32Q-10-44 2-43L-3-39Q-9-39-16-32Z', shine);
+      dot(g, 9, -36, 2, shine);
+      dot(g, 3, -33, 1.5, shine);
+      g.restore();
+    }
+    g.restore();
+  }
+
+  function backdrop(g, width, height, card = false) {
+    g.save();
+    g.scale(width / 960, height / 520);
+    let seed = 1719;
+    function random() {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    }
+    const bg = g.createLinearGradient(0, 0, 0, 520);
+    bg.addColorStop(0, '#070f28');
+    bg.addColorStop(.48, '#112944');
+    bg.addColorStop(.9, '#0b1932');
+    bg.addColorStop(1, '#050d20');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 960, 520);
+    glow(g, 469, 236, 496, 350, card ? '#287d99da' : '#14577093');
+    glow(g, 30, 285, 260, 270, '#287b9b81');
+    glow(g, 922, 306, 258, 270, '#5856af65');
+    // The lower shelf and distant blue mineral strata.
+    path(g, 'M0 346L105 347L168 359L218 359L244 367L331 369L391 377L609 369L719 369L797 340L855 349L960 333V520H0Z', '#12324e55');
+    for (let i = 0; i < 64; i++) {
+      const x = random() * 960, y = 349 + random() * 137, w = 12 + random() * 49;
+      path(g, `M${x} ${y}l${w * .35} -2h${w}l-8 3Z`, i % 2 ? '#64bec315' : '#050b271e');
+    }
+    // Crags are deliberately asymmetric. Each silhouette gets just a few
+    // light-facing facets rather than a single repeated texture.
+    function side(right) {
+      g.save();
+      if (right) {
+        g.translate(960, 0);
+        g.scale(-1, 1);
+      }
+      const far = right ? '#282d58' : '#133656';
+      const lit = right ? '#4b4881' : '#205876';
+      const edge = right ? '#686299' : '#328192';
+      const deep = right ? '#131b39' : '#0b1c36';
+      const rim = right ? '#343b6a' : '#1b4060';
+      g.save();
+      if (right) g.scale(1.04, 0.87);
+      path(g, 'M0 0H391L350 18L323 25L316 41L301 52L292 82L271 65L249 62L240 88L216 110L209 136L194 108L159 129L141 183L125 208L117 246L90 279L79 357L0 386Z', far);
+      path(g, 'M316 40L300 53L292 82L286 48L301 38L350 18Z M271 65L247 63L209 136L215 92L235 61L255 49Z M156 104L159 129L142 181L123 167Z', lit);
+      path(g, 'M295 70L302 52L322 27L306 55L292 82Z M211 128L220 103L244 70L238 92L218 111L209 136Z', edge);
+      path(g, 'M0 0H238L199 62L156 104L119 176L114 220L87 268L74 318L0 369Z', '#101d3c');
+      path(g, 'M0 0H289L267 28L219 48L189 74L144 91L123 133L103 164L93 208L71 227L45 290H0Z', deep);
+      path(g, 'M157 53L196 15L256 0L267 28L219 48L178 80L144 91Z', rim);
+      path(g, 'M146 89L195 57L219 48L186 77Z M266 27L225 35L246 11L289 0Z M88 128L116 82L143 91L120 144L97 186Z', lit);
+      path(g, 'M102 164L94 208L78 215L86 154L120 134Z', rim);
+      g.restore();
+      // Thin mineral threads dangling from the ceiling.
+      for (let i = 0; i < 10; i++) {
+        const x = 89 + random() * 194;
+        const y = 41 + random() * 99 + (259 - x) * .39;
+        const tint = right ? '#ab9aff' : '#71fff3';
+        path(g, `M${x} 0q-8 ${y * .58} 0 ${y}`, null, tint + '39', 1.15);
+        glow(g, x, y, 9, 13, tint + '6d');
+        dot(g, x, y, i % 3 === 0 ? 2.2 : 1.1, tint + 'd5');
+      }
+      // Middle ground, including the broken ledges under the mushrooms.
+      g.save();
+      if (right) {
+        g.translate(0, -29);
+        g.scale(1.11, 1.08);
+      }
+      path(g, 'M0 188L32 204L51 249L72 244L97 269L111 301L140 291L164 352L201 376L289 391L253 408L0 450Z', far);
+      path(g, 'M50 248L69 226L90 263L94 294L121 347L85 325L71 264Z M112 302L140 291L171 361L141 341L123 324Z', lit);
+      path(g, 'M140 291L166 344L142 322Z M69 226L94 272L95 287Z M83 327L137 346L179 347L209 377L159 365Z', edge);
+      path(g, 'M0 316L61 295L100 327L145 348L175 371L240 382L267 401L223 434L0 437Z', deep);
+      path(g, 'M49 324L70 296L98 328L143 348L90 338Z M130 360L171 370L235 382L180 389L155 385Z', rim);
+      path(g, 'M170 369L236 381L247 388L207 380Z M243 390L279 392L264 399Z', lit);
+      g.restore();
+      // Foreground proscenium.
+      path(g, 'M0 0H201L160 20L135 21L119 58L103 61L76 109L61 163L40 189L36 257L59 320L97 336L108 379L163 393L255 426L293 464L0 484Z', '#07122a');
+      path(g, 'M0 147L27 46L89 2L116 20L67 46L76 109L61 163L53 124L43 113Z M42 186L61 163L40 240L32 264L20 225Z', deep);
+      path(g, 'M48 152L62 86L124 40L96 80L76 109L62 159Z M109 63L142 0L169 10L137 22L122 57Z', rim);
+      path(g, 'M111 64L143 16L123 51Z M53 132L63 86L81 73L68 104Z M41 188L57 168L41 212Z', lit);
+      path(g, 'M0 340L53 298L102 286L134 323L122 349L151 360L125 391L59 399L0 395Z', deep);
+      path(g, 'M52 298L100 287L134 323L77 323L49 335L21 328Z M123 350L151 360L101 368L67 357Z', rim);
+      path(g, 'M53 299L102 286L129 316L98 295Z M77 323L132 321L111 330Z M72 357L125 350L147 360L107 355Z', lit);
+      mushrooms(g, right ? 93 : 82, 310, right ? 1.23 : .95, right);
+      mushrooms(g, right ? 169 : 150, 386, .64, !right);
+      path(g, 'M0 348L42 336L96 383L152 387L210 421L281 424L333 455L410 466L473 520H0Z', '#081326');
+      path(g, 'M0 349L45 336L94 381L148 388L209 422L166 416L144 401L72 401Z M194 415L269 420L323 455L234 433Z', deep);
+      path(g, 'M0 349L45 336L77 364L44 351Z M97 383L154 386L202 417L133 394Z M182 411L231 417L252 425L210 421Z', rim);
+      g.restore();
+    }
+    side(false);
+    side(true);
+    path(g, 'M120 0L312 24L367 53L391 43L409 63L422 30L460 11L584 25L599 49L610 34L641 47L674 41L719 0Z', '#101f3bd8');
+    path(g, 'M191 0H734L651 26L593 18L557 25L520 17L401 25L354 20L334 31L265 20Z', '#060e25');
+    glow(g, 95, 295, 120, 172, '#13cbd32c');
+    glow(g, 870, 260, 127, 196, '#9961f52c');
+    // Airborne light and small reflections.
+    for (let i = 0; i < 143; i++) {
+      const x = 20 + random() * 920, y = 21 + random() * 424;
+      if (x > 250 && x < 710 && random() > .35) continue;
+      const color = i % 4 ? '#69eaed' : '#ffcd79';
+      if (i % 7 === 0) {
+        glow(g, x, y, 10, 10, color + '55');
+        glint(g, x, y, 2 + random() * 2, color + 'd4');
+      } else {
+        dot(g, x, y, random() * 1.6 + .3, color + (i % 3 ? '6b' : 'b1'));
+      }
+    }
+    const shade = g.createLinearGradient(0, 0, 0, 520);
+    shade.addColorStop(0, '#04091b6e');
+    shade.addColorStop(.25, '#04091b00');
+    shade.addColorStop(.7, '#04091b00');
+    shade.addColorStop(1, card ? '#04091b44' : '#04091bce');
+    g.fillStyle = shade;
+    g.fillRect(0, 0, 960, 520);
+    g.restore();
+  }
+  return Object.freeze({backdrop, colors, gem, glow, dot, glint});
+})();
+</script>
+<script id="baseline">
+/* Measured run. Model & tests can repeat it offline. */
+const recordedRun = {
+  "results": [
+    {
+      "title": "No noise, including a replay",
+      "pass": true,
+      "detail": "All 39 poses and 11 crystals. Maximum discrepancy 1.78e-15 m."
+    },
+    {
+      "title": "Independent scalar check",
+      "pass": true,
+      "detail": "A second observation of one beacon moves a different beacon through the cross-covariance."
+    },
+    {
+      "title": "Sensor-only replay",
+      "pass": true,
+      "detail": "Cloned packets in reverse scan order reproduce the same map and smoothed path. No coordinates or hidden IDs in the scan."
+    },
+    {
+      "title": "Covariance invariants",
+      "pass": true,
+      "detail": "Symmetry, nonnegative diagonals and all pairwise correlation bounds at every step."
+    },
+    {
+      "title": "Loop moves earlier poses",
+      "pass": true,
+      "detail": "A past pose shifts by 0.69 m in the demo. The start stays anchored."
+    },
+    {
+      "title": "Look-alike stress test",
+      "pass": true,
+      "detail": "Ambiguity waits for a choice. A forced false match in a separate two-beacon example shifts the robot 7.64 m."
+    },
+    {
+      "title": "Blocked motion is not odometry",
+      "pass": true,
+      "detail": "A wall consumes neither a new reading nor a battery step."
+    },
+    {
+      "title": "Repeated-trial calibration",
+      "pass": true,
+      "detail": "For the robot and every crystal, before and after: coverage within 2.7 percentage points of 95% and mean normalized squared error within 0.2 of 2."
+    },
+    {
+      "title": "Paired map accuracy",
+      "pass": true,
+      "detail": "The mean improvement exceeds three standard errors. 1581 of 2000 maps improved."
+    }
+  ],
+  "mc": {
+    "trials": 2000,
+    "step": 36,
+    "before": {
+      "robot": {
+        "coverage": 0.9385,
+        "nees": 2.0556269,
+        "observed": 0.5835727,
+        "predicted": 0.5756226
+      },
+      "map": {
+        "coverage": 0.9502727,
+        "nees": 2.0105819,
+        "observed": 0.3799736,
+        "predicted": 0.3775449
+      },
+      "perGem": [
+        {
+          "coverage": 0.949,
+          "nees": 2.0371411,
+          "observed": 0.2283655,
+          "predicted": 0.2262742
+        },
+        {
+          "coverage": 0.9605,
+          "nees": 1.9258947,
+          "observed": 0.1578323,
+          "predicted": 0.1608402
+        },
+        {
+          "coverage": 0.9575,
+          "nees": 1.9833672,
+          "observed": 0.1601869,
+          "predicted": 0.1608572
+        },
+        {
+          "coverage": 0.9535,
+          "nees": 1.9733432,
+          "observed": 0.2240705,
+          "predicted": 0.2255789
+        },
+        {
+          "coverage": 0.9465,
+          "nees": 2.0022113,
+          "observed": 0.3527594,
+          "predicted": 0.3525645
+        },
+        {
+          "coverage": 0.947,
+          "nees": 2.0101476,
+          "observed": 0.3944722,
+          "predicted": 0.3934752
+        },
+        {
+          "coverage": 0.949,
+          "nees": 2.0334818,
+          "observed": 0.4206619,
+          "predicted": 0.4171844
+        },
+        {
+          "coverage": 0.9495,
+          "nees": 2.05952,
+          "observed": 0.4456606,
+          "predicted": 0.4391736
+        },
+        {
+          "coverage": 0.9475,
+          "nees": 2.0353152,
+          "observed": 0.4682147,
+          "predicted": 0.4641349
+        },
+        {
+          "coverage": 0.948,
+          "nees": 2.0266734,
+          "observed": 0.5113767,
+          "predicted": 0.5080004
+        },
+        {
+          "coverage": 0.945,
+          "nees": 2.0293052,
+          "observed": 0.5467188,
+          "predicted": 0.5427569
+        }
+      ]
+    },
+    "after": {
+      "robot": {
+        "coverage": 0.9495,
+        "nees": 2.0113845,
+        "observed": 0.2038004,
+        "predicted": 0.2032228
+      },
+      "map": {
+        "coverage": 0.9486818,
+        "nees": 2.009614,
+        "observed": 0.2671256,
+        "predicted": 0.2657128
+      },
+      "perGem": [
+        {
+          "coverage": 0.9515,
+          "nees": 1.9804611,
+          "observed": 0.1886105,
+          "predicted": 0.1895386
+        },
+        {
+          "coverage": 0.9565,
+          "nees": 1.9320197,
+          "observed": 0.1459431,
+          "predicted": 0.1484885
+        },
+        {
+          "coverage": 0.9545,
+          "nees": 1.9832756,
+          "observed": 0.1551659,
+          "predicted": 0.1558188
+        },
+        {
+          "coverage": 0.949,
+          "nees": 1.9896211,
+          "observed": 0.2102009,
+          "predicted": 0.2107484
+        },
+        {
+          "coverage": 0.9505,
+          "nees": 1.9908756,
+          "observed": 0.2954522,
+          "predicted": 0.2961284
+        },
+        {
+          "coverage": 0.946,
+          "nees": 1.9909652,
+          "observed": 0.3100301,
+          "predicted": 0.3107327
+        },
+        {
+          "coverage": 0.9475,
+          "nees": 2.0256242,
+          "observed": 0.3304739,
+          "predicted": 0.328377
+        },
+        {
+          "coverage": 0.9435,
+          "nees": 2.0502657,
+          "observed": 0.3208058,
+          "predicted": 0.3168488
+        },
+        {
+          "coverage": 0.945,
+          "nees": 2.0377636,
+          "observed": 0.3167523,
+          "predicted": 0.3138036
+        },
+        {
+          "coverage": 0.9495,
+          "nees": 2.0557445,
+          "observed": 0.3061215,
+          "predicted": 0.3019425
+        },
+        {
+          "coverage": 0.942,
+          "nees": 2.0691373,
+          "observed": 0.2649535,
+          "predicted": 0.2604894
+        }
+      ]
+    },
+    "pre": 0.3551485,
+    "post": 0.2542858,
+    "mean": 0.1008626,
+    "se": 0.0028766,
+    "percent": 28.4001333,
+    "improved": 1581
+  },
+  "clock": {
+    "rows": [
+      {
+        "predict": 0,
+        "scan": 0.00125,
+        "total": 0.00125,
+        "sightings": 3
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0028125,
+        "total": 0.003125,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0003125,
+        "total": 0.000625,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.000625,
+        "total": 0.000625,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.0009375,
+        "total": 0.0009375,
+        "sightings": 3
+      },
+      {
+        "predict": 0,
+        "scan": 0.00125,
+        "total": 0.00125,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.00125,
+        "total": 0.00125,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.000625,
+        "total": 0.000625,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.00125,
+        "total": 0.0015625,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0009375,
+        "total": 0.00125,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0009375,
+        "total": 0.00125,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.000625,
+        "total": 0.0009375,
+        "sightings": 1
+      },
+      {
+        "predict": 0,
+        "scan": 0.0009375,
+        "total": 0.0009375,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0025,
+        "total": 0.0028125,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.00125,
+        "total": 0.00125,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.00125,
+        "total": 0.00125,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.0009375,
+        "total": 0.0009375,
+        "sightings": 1
+      },
+      {
+        "predict": 0,
+        "scan": 0.0021875,
+        "total": 0.0021875,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.00125,
+        "total": 0.0015625,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.00125,
+        "total": 0.0015625,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.008125,
+        "total": 0.0084375,
+        "sightings": 3
+      },
+      {
+        "predict": 0,
+        "scan": 0.0096875,
+        "total": 0.0096875,
+        "sightings": 3
+      },
+      {
+        "predict": 0,
+        "scan": 0.006875,
+        "total": 0.006875,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.00625,
+        "total": 0.0065625,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0065625,
+        "total": 0.006875,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.0103125,
+        "total": 0.0103125,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0090625,
+        "total": 0.009375,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.00375,
+        "total": 0.0040625,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0040625,
+        "total": 0.004375,
+        "sightings": 2
+      },
+      {
+        "predict": 0,
+        "scan": 0.005,
+        "total": 0.005,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0009375,
+        "scan": 0.005625,
+        "total": 0.0065625,
+        "sightings": 2
+      },
+      {
+        "predict": 0.000625,
+        "scan": 0.0040625,
+        "total": 0.0046875,
+        "sightings": 2
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0025,
+        "total": 0.0028125,
+        "sightings": 1
+      },
+      {
+        "predict": 0,
+        "scan": 0.0025,
+        "total": 0.0025,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0025,
+        "total": 0.0028125,
+        "sightings": 1
+      },
+      {
+        "predict": 0.0003125,
+        "scan": 0.0034375,
+        "total": 0.00375,
+        "sightings": 1
+      },
+      {
+        "predict": 0,
+        "scan": 0.0071875,
+        "total": 0.0071875,
+        "sightings": 3
+      },
+      {
+        "predict": 0,
+        "scan": 0.0071875,
+        "total": 0.0071875,
+        "sightings": 3
+      },
+      {
+        "predict": 0,
+        "scan": 0.0071875,
+        "total": 0.0071875,
+        "sightings": 3
+      }
+    ],
+    "batchSize": 320,
+    "mean": 0.0037418,
+    "peak": 0.0103125,
+    "p95": 0.0096875
+  }
+};
+</script>
+<script id="map-display">
+/* Rendering and camera. Only the explicit comparison overlay uses the survey
+   key. The robot's view is fitted to its own estimates and contact sensors. */
+const SurveyMap = (() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const map = $('map');
+  const bg = $('backdrop');
+  const g = map.getContext('2d');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const tau = 2 * Math.PI;
+  const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+  const mix = (a, b, f) => a + (b - a) * f;
+  const {colors, dot, glow} = Artwork;
+  const robot = new Image();
+  const stones = {};
+  const thumbnails = {};
+  let width = 0, height = 0, density = 1;
+  let last = null, request = 0, room = null;
+  robot.onload = () => { if (last) paint(last); };
+  robot.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    $('machineArt').content.querySelector('svg').outerHTML
+  );
+
+  // Cache art at a higher resolution than the largest icon instead of running
+  // gradients, facets and glints on every frame of a correction.
+  for (const tag of Object.keys(colors)) {
+    const stone = document.createElement('canvas');
+    stone.width = stone.height = 276;
+    const c = stone.getContext('2d');
+    c.scale(2, 2);
+    Artwork.gem(c, tag, 69, 81, 64);
+    stones[tag] = stone;
+    const thumb = document.createElement('canvas');
+    thumb.width = thumb.height = 76;
+    Artwork.gem(thumb.getContext('2d'), tag, 38, 51, 62, false);
+    thumbnails[tag] = thumb.toDataURL();
+  }
+
+  function sizeCanvas(canvas, w, h, scale) {
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    const context = canvas.getContext('2d');
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    return context;
+  }
+  function fit() {
+    width = map.clientWidth;
+    height = map.clientHeight;
+    density = Math.min(window.devicePixelRatio || 1, 2);
+    sizeCanvas(map, width, height, density);
+    Artwork.backdrop(sizeCanvas(bg, width, height, density), width, height);
+    if (last) last.camera = frame(last);
+  }
+
+  function terrain(plan) {
+    if (room && room.plan === plan) return room;
+    const fill = new Path2D(), rim = new Path2D();
+    const bounds = [];
+    for (let x = -20; x <= 20; x++) {
+      for (let y = -20; y <= 20; y++) {
+        if (!Cavern.walkable(plan, x, y)) continue;
+        fill.rect(x - .5, y - .5, 1, 1);
+        for (const [dx, dy] of Object.values(Cavern.axes)) {
+          if (Cavern.walkable(plan, x + dx, y + dy)) continue;
+          const a = x + .5 * dx, b = y + .5 * dy;
+          rim.moveTo(a - .5 * dy, b + .5 * dx);
+          rim.lineTo(a + .5 * dy, b - .5 * dx);
+          bounds.push({x: a, y: b});
+        }
+      }
+    }
+    room = {fill, rim, bounds, plan};
+    return room;
+  }
+
+  function snapshot(trip, compare) {
+    const model = trip.model;
+    const points = model.points.map((m, i) => ({x: m.x, y: m.y, tag: m.tag,
+      r: Slam.radius(model.P[i][i]), active: m.last === model.step}));
+    const history = model.history.map(({x, y}) => ({x, y}));
+    const pending = trip.pending && model.preview(trip.pending, 0).target;
+    const reports = trip.fixes.map(f => ({slot: f.slot, vector: f.z, range: f.reading.range}));
+    const truth = compare && !trip.challenge ? {
+      ground: terrain(trip.world.plan), path: trip.world.path.slice(),
+      gems: trip.world.plan.gems, correspondences: trip.referee.identity.slice()
+    } : null;
+    const scene = {
+      points, history, pending, reports, truth, walls: trip.walls.slice(),
+      count: model.step, direction: trip.route.slice(-1), challenge: trip.challenge,
+      candidates: pending ? model.candidates(trip.pending) : [],
+      loop: trip.lastReturn?.step === model.step
+    };
+    scene.camera = frame(scene);
+    return scene;
+  }
+
+  function frame(scene) {
+    const small = width < 540;
+    const top = small ? 46 : 65;
+    const bottom = small ? 52 : 78;
+    const usable = height - top - bottom;
+    let x0 = -4.5, x1 = 4.5, y0 = -2.68, y1 = 2.70;
+    function include(p, margin, roof) {
+      x0 = Math.min(x0, p.x - margin);
+      x1 = Math.max(x1, p.x + margin);
+      y0 = Math.min(y0, p.y - margin);
+      y1 = Math.max(y1, p.y + roof);
+    }
+    scene.history.forEach(p => include(p, .68, .68));
+    scene.points.forEach((p, i) => {
+      const pad = Math.max(i ? .58 : .83, p.r + .08);
+      include(p, pad, Math.max(i ? 1.15 : 1.62, pad));
+    });
+    if (scene.pending) include(scene.pending, .76, .87);
+    if (scene.truth) scene.truth.ground.bounds.forEach(p => include(p, .34, .34));
+    const scale = Math.min((width - (small ? 25 : 66)) / (x1 - x0), usable / (y1 - y0));
+    return {x: (x1 + x0) / 2, y: (y1 + y0) / 2, s: scale, center: top + usable / 2};
+  }
+
+  function circle(x, y, radius, fill, stroke, weight, dash = []) {
+    if (radius < .2) return;
+    g.beginPath();
+    g.arc(x, y, radius, 0, tau);
+    if (fill) {
+      g.fillStyle = fill;
+      g.fill();
+    }
+    if (stroke) {
+      g.setLineDash(dash);
+      g.strokeStyle = stroke;
+      g.lineWidth = weight;
+      g.stroke();
+      g.setLineDash([]);
+    }
+  }
+  function line(a, b, color, weight = 1, dash = []) {
+    g.setLineDash(dash);
+    g.beginPath();
+    g.moveTo(a.x, a.y);
+    g.lineTo(b.x, b.y);
+    g.strokeStyle = color;
+    g.lineWidth = weight;
+    g.stroke();
+    g.setLineDash([]);
+  }
+  function chip(x, y, label, color, fs = 12, paper = '#0b203be8') {
+    g.font = `640 ${fs}px system-ui, sans-serif`;
+    const w = Math.ceil(g.measureText(label).width) + 14, h = fs + 9;
+    const r = Math.min(8, h / 2);
+    g.beginPath();
+    g.moveTo(x - w / 2 + r, y - h / 2);
+    g.arcTo(x + w / 2, y - h / 2, x + w / 2, y, r);
+    g.arcTo(x + w / 2, y + h / 2, x, y + h / 2, r);
+    g.arcTo(x - w / 2, y + h / 2, x - w / 2, y, r);
+    g.arcTo(x - w / 2, y - h / 2, x, y - h / 2, r);
+    g.closePath();
+    g.fillStyle = paper;
+    g.fill();
+    g.lineWidth = 1;
+    g.strokeStyle = color + '66';
+    g.stroke();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = color;
+    g.fillText(label, x, y + .1);
+  }
+  function route(path, color, thickness, dash = []) {
+    if (path.length < 2) return;
+    g.beginPath();
+    path.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
+    g.lineWidth = thickness;
+    g.strokeStyle = color;
+    g.setLineDash(dash);
+    g.stroke();
+    g.setLineDash([]);
+  }
+  function grid(origin, scale) {
+    const spacing = scale * (scale < 12 ? 2 : 1);
+    const x0 = origin.x % spacing, y0 = origin.y % spacing;
+    g.beginPath();
+    for (let x = x0; x < width; x += spacing) {
+      g.moveTo(x, 0);
+      g.lineTo(x, height);
+    }
+    for (let y = y0; y < height; y += spacing) {
+      g.moveTo(0, y);
+      g.lineTo(width, y);
+    }
+    g.strokeStyle = '#8ff1ed15';
+    g.lineWidth = .85;
+    g.stroke();
+    g.beginPath();
+    for (let x = x0; x < width; x += spacing) {
+      for (let y = y0; y < height; y += spacing) {
+        g.rect(x - .8, y - .8, 1.6, 1.6);
+      }
+    }
+    g.fillStyle = '#a7eff537';
+    g.fill();
+  }
+  function groundTruth(scene, project, s) {
+    const ground = scene.truth.ground;
+    const origin = project({x: 0, y: 0});
+    g.save();
+    g.translate(origin.x, origin.y);
+    g.scale(s, -s);
+    g.fillStyle = '#ffc46d18';
+    g.fill(ground.fill);
+    g.strokeStyle = '#281730a6';
+    g.lineWidth = 5 / s;
+    g.stroke(ground.rim);
+    g.strokeStyle = '#ffbf6bc6';
+    g.lineWidth = 1.65 / s;
+    g.stroke(ground.rim);
+    g.restore();
+  }
+  function realMarks(scene, project, s, points) {
+    const warm = '#ffbf65';
+    const path = scene.truth.path.map(p => project(p));
+    route(path, '#31192fa6', 4.6, [6, 5]);
+    route(path, warm, 2.5, [6, 5]);
+    const robotSpot = path[path.length - 1];
+    line(robotSpot, points[0], '#ffc769e5', 1.5, [2, 3]);
+    circle(robotSpot.x, robotSpot.y, 6, '#402034', warm, 2);
+    dot(g, robotSpot.x, robotSpot.y, 2, '#ffe1a5');
+    scene.truth.gems.forEach(([x, y], id) => {
+      const p = project({x, y});
+      const match = scene.truth.correspondences.indexOf(id);
+      if (match > 0) line(p, points[match], '#ffca86cb', 1.1, [2, 3]);
+      const r = clamp(.38 * s, 4.5, 7);
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(Math.PI / 4);
+      g.lineWidth = 2;
+      g.strokeStyle = warm;
+      g.fillStyle = '#221c33c9';
+      g.fillRect(-r * .7, -r * .7, r * 1.4, r * 1.4);
+      g.strokeRect(-r * .7, -r * .7, r * 1.4, r * 1.4);
+      g.restore();
+    });
+  }
+  function contactMarks(scene, routePoints, s) {
+    const shown = new Set();
+    scene.walls.forEach((keys, i) => {
+      const p = routePoints[i];
+      if (!p) return;
+      for (const k of keys) {
+        const [dx, north] = Cavern.axes[k], dy = -north;
+        const x = p.x + dx * s * .57, y = p.y + dy * s * .57;
+        const key = `${Math.round(x / 4)}:${Math.round(y / 4)}:${k}`;
+        if (shown.has(key)) continue;
+        shown.add(key);
+        const a = {x: x - dy * s * .43, y: y + dx * s * .43};
+        const b = {x: x + dy * s * .43, y: y - dx * s * .43};
+        line(a, b, '#060c21cc', clamp(s * .27, 4, 10));
+        line(a, b, '#9daac8', clamp(s * .1, 1.4, 4));
+      }
+    });
+  }
+  function ring(p, r, color) {
+    if (r <= 0) return;
+    circle(p.x, p.y, r, color + '20', '#04132891', 2.8, [3, 3.4]);
+    circle(p.x, p.y, r, null, color, 1.5, [3, 3.4]);
+  }
+  function machine(p, size, facing, large) {
+    const centerY = p.y - size * (large ? .17 : .39);
+    const floor = centerY + .44 * size;
+    glow(g, p.x, floor, .67 * size, size * .2, '#03102ade');
+    glow(g, p.x, centerY, size * .9, size * .9, '#3aeed832');
+    g.save();
+    g.translate(p.x, centerY);
+    if (facing === 'W') g.scale(-1, 1);
+    if (robot.complete && robot.naturalWidth) {
+      g.drawImage(robot, -.51 * size, -.5 * size, 1.02 * size, size);
+    } else {
+      dot(g, 0, 0, .31 * size, '#ffa43c');
+    }
+    g.restore();
+  }
+
+  function paint(scene, prev = null, f = 1, echo = 0) {
+    const {camera} = scene;
+    const from = prev ? prev.camera : camera;
+    const s = mix(from.s, camera.s, f);
+    const ox = width / 2 - s * mix(from.x, camera.x, f);
+    const oy = camera.center + s * mix(from.y, camera.y, f);
+    const small = width < 540;
+    const project = p => ({x: ox + s * p.x, y: oy - s * p.y});
+    const tween = (p, prior) => prior ? project({
+      x: mix(prior.x, p.x, f), y: mix(prior.y, p.y, f)
+    }) : project(p);
+    const points = scene.points.map((p, j) => tween(p, prev?.points[j]));
+    const center = points[0];
+    const history = scene.history.map((p, i) => tween(p, prev?.history[i]));
+    const trail = history.concat(center);
+    const scanRadius = s * Cavern.reach;
+    const first = !scene.truth && scene.count === 0;
+    const gemSize = clamp(s * (first ? .96 : .77), small ? 13 : 16, first ? 68 : 45);
+    const botSize = clamp(s * (first ? 2.26 : 1.48), small ? 26 : 32, first ? 161 : 85);
+    const size = prev && !prev.count && !prev.truth ? mix(Math.min(prev.camera.s * 2.26, 161), botSize, f) : botSize;
+    g.clearRect(0, 0, width, height);
+    g.save();
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    const pad = small ? 40 : 56;
+    // A soft mask at the HUD edges keeps the sensor footprint continuous.
+    if (scene.truth) groundTruth(scene, project, s);
+    else {
+      route(trail, '#28bddd11', scanRadius * 1.88);
+      route(trail, '#23bed913', scanRadius * 1.37);
+    }
+    glow(g, center.x, center.y, scanRadius * 1.18, scanRadius * 1.18, '#0adfc94c');
+    const light = g.createRadialGradient(center.x, center.y, scanRadius * .49, center.x, center.y, scanRadius);
+    light.addColorStop(0, '#69f8e404');
+    light.addColorStop(1, '#4ae8ce1c');
+    circle(center.x, center.y, scanRadius, light, '#74e9e453', 1.2, [4, 7]);
+    if (first) {
+      circle(center.x, center.y, scanRadius * .72, null, '#76ede62e', 1.2);
+      circle(center.x, center.y, scanRadius * .48, null, '#76ede630', 1.2);
+    }
+    grid({x: ox, y: oy}, s);
+    if (!scene.truth) contactMarks(scene, trail, s);
+    if (prev && echo > 0) {
+      g.globalAlpha = echo;
+      route(prev.history.concat(prev.points[0]).map(project), '#ffe4ff', 2, [3, 4]);
+      prev.points.slice(1).forEach(p => {
+        const q = project(p);
+        circle(q.x, q.y, 3, null, '#efd7ff', 1);
+      });
+      g.globalAlpha = 1;
+    }
+    route(trail, '#06172ba8', 6);
+    route(trail, '#58efde', 3);
+    for (const step of history) {
+      if (s >= 11) dot(g, step.x, step.y, 1.6, '#e4fff9');
+    }
+    if (history.length) {
+      circle(ox, oy, 5.2, '#102639', '#b8fffa', 2.1);
+      dot(g, ox, oy, 1.9, '#7cfff7');
+    }
+    if (scene.truth) realMarks(scene, project, s, points);
+    const labels = [];
+    for (const reading of scene.reports) {
+      const {slot, vector, range} = reading;
+      const color = colors[scene.points[slot].tag][0];
+      const q = {x: center.x + s * vector.x, y: center.y - s * vector.y};
+      line(center, q, '#04152ca3', 3);
+      line(center, q, color, 1.65, [5, 5]);
+      dot(g, q.x, q.y, 2.8, color);
+      if (!scene.truth && !scene.pending && s >= 29 && range * s > (small ? 67 : 104)) {
+        const label = {x: mix(center.x, q.x, .61), y: mix(center.y, q.y, .61)};
+        if (q.y > center.y && first) {
+          label.x = mix(center.x, q.x, .38) - (small ? 18 : 29);
+          label.y = mix(center.y, q.y, .63);
+        } else if (Math.abs(label.x - center.x) < size * .48 && q.y > center.y) {
+          label.x += small ? 22 : 28;
+        }
+        const covered = points.some((p, i) => i && Math.abs(label.x - p.x) < .5 * gemSize + 20 &&
+          Math.abs(label.y - (p.y - gemSize * .5)) < .48 * gemSize + 9);
+        const overlap = labels.some(l => Math.abs(l.x - label.x) < 55 && Math.abs(l.y - label.y) < 22);
+        if (!covered && !overlap && label.x > 30 && label.x < width - 30 && label.y < height - pad - 10) {
+          labels.push({...label, text: `${range.toFixed(1)} m`, color});
+        }
+      }
+    }
+    if (scene.pending) {
+      const q = project(scene.pending);
+      line(center, q, '#fffce2', 1.8, [5, 4]);
+      circle(q.x, q.y, 7, '#112636', '#fffce2', 2);
+    }
+    points.forEach((p, i) => {
+      const state = scene.points[i];
+      const r = s * mix(prev?.points[i]?.r ?? state.r, state.r, f);
+      ring(p, r, i ? colors[state.tag][0] : '#aafff7');
+    });
+    // Each pictogram is a pin. The dot at its foot is the metric position.
+    for (let j = 1; j < points.length; j++) {
+      const p = points[j], m = scene.points[j];
+      const side = gemSize * (m.active ? 1 : .82);
+      const scale = side / 64;
+      const anchor = Math.min(5, side * .22);
+      g.globalAlpha = m.active ? 1 : .89;
+      g.drawImage(stones[m.tag], p.x - 69 * scale, p.y - 103 * scale - anchor, 138 * scale, 138 * scale);
+      g.globalAlpha = 1;
+      circle(p.x, p.y, m.active ? 3.4 : 2.6, colors[m.tag][0], '#0c172c', 1.2);
+    }
+    for (const label of labels) chip(label.x, label.y, label.text, label.color, small ? 10.5 : 13);
+    machine(center, size, scene.direction, first);
+    if (!first) circle(center.x, center.y, 3.4, '#d7fff8', '#0d5b5b', 1.5);
+    if (scene.pending) {
+      for (const j of scene.candidates) {
+        const p = points[j];
+        chip(p.x, p.y + 13, '#' + j, '#b8fcff', small ? 10 : 12);
+      }
+      const spot = project(scene.pending);
+      chip(spot.x, spot.y - 14, '?', '#fff9c7', 14);
+    }
+    g.restore();
+    const factor = s > 28 ? 1 : s > 14 ? 2 : 5;
+    const pixels = (s * factor).toFixed(1) + 'px';
+    if ($('scaleBar').style.width !== pixels) $('scaleBar').style.width = pixels;
+    const caption = `${factor} m`;
+    if ($('scaleText').textContent !== caption) $('scaleText').textContent = caption;
+  }
+
+  function draw(trip, compare, animate = false) {
+    cancelAnimationFrame(request);
+    request = 0;
+    if (width !== map.clientWidth || height !== map.clientHeight || !width) fit();
+    if (!width || !height) return;
+    const prev = last;
+    const current = snapshot(trip, compare);
+    last = current;
+    map.setAttribute('aria-label', `${compare ? 'Estimate and actual cave' : 'Estimated map'}. ` +
+      `${current.count} steps, ${current.points.length - 1} marks, ${trip.loops} loops. North is up.`);
+    if (!animate || !prev || reduce.matches) {
+      paint(current);
+      return;
+    }
+    const duration = current.loop ? 970 : 150;
+    const start = performance.now();
+    let lastFrame = -1;
+    function tick(now) {
+      const time = Math.min(1, Math.max(0, (now - start) / duration));
+      if (now - lastFrame >= 30 || time >= 1) {
+        lastFrame = now;
+        const eased = time * time * (3 - 2 * time);
+        paint(current, prev, eased, current.loop ? Math.sin(Math.PI * time) * .68 : 0);
+      }
+      request = time < 1 ? requestAnimationFrame(tick) : 0;
+    }
+    request = requestAnimationFrame(tick);
+  }
+  function resize() {
+    if (width === map.clientWidth && height === map.clientHeight &&
+        density === Math.min(window.devicePixelRatio || 1, 2)) return;
+    fit();
+    if (last && !request) paint(last);
+  }
+  return {draw, resize, thumbnails, sizeCanvas};
+})();
+</script>
+<script id="display">
+/* User interface. Movement is event driven. No simulation clock or redraw
+   loop runs while the robot is idle. The two caves keep separate sessions. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const all = selector => Array.from(document.querySelectorAll(selector));
+  const visible = (id, on) => { $(id).toggleAttribute('hidden', !on); };
+  const write = (id, content) => {
+    if ($(id).textContent !== String(content)) $(id).textContent = content;
+  };
+  const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const swapIcon = (id, name) => $(id).querySelector('use').setAttribute('href', '#i-' + name);
+  const metres = v => v.toFixed(2) + ' m';
+  const angle = bearing => (Math.round(90 - bearing * 180 / Math.PI) + 360) % 360;
+  const direction = degrees => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8];
+  const keys = {arrowup: 'N', arrowleft: 'W', arrowdown: 'S', arrowright: 'E', w: 'N', a: 'W', s: 'S', d: 'E'};
+  const drives = all('[data-drive]');
+  const modes = all('[data-mode]');
+  let mode = 'play';
+  let practice = new Lab.Trip();
+  let challenge = null;
+  let trip = practice;
+  let compare = false;
+  let repeatTimer = 0, held = '', source = '';
+  let tourTimer = 0, playing = false;
+  let noticeTimer = 0;
+  const comparing = () => compare && !trip.challenge;
+
+  function notice(message, duration = 1750) {
+    clearTimeout(noticeTimer);
+    write('toast', message || '');
+    visible('toast', !!message);
+    if (message) noticeTimer = setTimeout(() => visible('toast', false), duration);
+  }
+
+  function plot() {
+    const chart = $('plot');
+    if ($('chartWrap').hidden || !chart.clientWidth) return;
+    const w = chart.clientWidth, h = chart.clientHeight;
+    const g = SurveyMap.sizeCanvas(chart, w, h, Math.min(2, window.devicePixelRatio || 1));
+    const css = getComputedStyle(document.documentElement);
+    const color = name => css.getPropertyValue('--' + name).trim();
+    const data = trip.waiting ? trip.samples.concat({radius: Slam.radius(trip.model.P[0][0])}) : trip.samples;
+    const end = Math.max(5, data.length - 1);
+    const floor = h - 17, left = 35, right = w - 12;
+    const height = floor - 8;
+    const high = Math.max(.5, ...data.map(sample => Math.max(sample.radius, comparing() ? sample.error : 0)));
+    const ceiling = Math.ceil(high * 2) / 2;
+    const x = i => left + (right - left) * i / end;
+    const y = value => floor - height * value / ceiling;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.fillStyle = color('muted');
+    g.font = '11px system-ui, sans-serif';
+    g.textAlign = 'right';
+    g.textBaseline = 'middle';
+    for (let i = 0; i <= 2; i++) {
+      const m = ceiling * i / 2;
+      const v = y(m);
+      g.fillText(String(+m.toFixed(2)), left - 6, v);
+      g.beginPath();
+      g.moveTo(left, v);
+      g.lineTo(right, v);
+      g.lineWidth = 1;
+      g.strokeStyle = color('faint');
+      g.stroke();
+    }
+    g.textAlign = 'center';
+    for (const step of [0, Math.floor(end / 2), end]) g.fillText(step, x(step), h - 6);
+    for (const d of data) {
+      if (!d.loop) continue;
+      g.beginPath();
+      g.setLineDash([2, 3]);
+      g.moveTo(x(d.step), 6);
+      g.lineTo(x(d.step), floor);
+      g.strokeStyle = color('muted');
+      g.stroke();
+      g.setLineDash([]);
+    }
+    function series(key, lineColor, dashed) {
+      g.beginPath();
+      data.forEach((d, i) => {
+        if (i) g.lineTo(x(i), y(d[key]));
+        else g.moveTo(x(i), y(d[key]));
+      });
+      g.lineWidth = 2.25;
+      g.strokeStyle = lineColor;
+      if (dashed) g.setLineDash([4, 4]);
+      g.stroke();
+      g.setLineDash([]);
+      const n = data.length - 1;
+      if (!dashed) {
+        g.lineTo(x(n), floor);
+        g.lineTo(left, floor);
+        const shade = g.createLinearGradient(0, 0, 0, floor);
+        shade.addColorStop(0, lineColor + '36');
+        shade.addColorStop(1, lineColor + '03');
+        g.fillStyle = shade;
+        g.fill();
+      }
+      Artwork.dot(g, x(n), y(data[n][key]), 3.6, lineColor);
+    }
+    series('radius', color('teal'), false);
+    if (comparing()) series('error', color('rust'), true);
+    chart.setAttribute('aria-label', `Robot position, metres by step. Current 95% radius ${$('robotRadius').textContent}.` +
+      (comparing() ? ` Actual error ${$('robotError').textContent}.` : ''));
+  }
+
+  function updateLog() {
+    const model = trip.model;
+    const order = model.points.slice(1).map((gem, i) => ({...gem, slot: i + 1}));
+    order.sort((a, b) => b.last - a.last || a.slot - b.slot);
+    write('inRange', trip.waiting ? 'Matching…' : `${trip.batch.length} in range`);
+    $('records').innerHTML = order.map(gem => {
+      const degrees = angle(gem.reading.bearing);
+      const compass = direction(degrees);
+      const radius = Slam.radius(model.P[gem.slot][gem.slot]);
+      const label = trip.challenge ? `#${gem.slot} ${gem.tag}` : gem.tag;
+      const age = model.step - gem.last;
+      const time = age ? `<span title="${age} steps ago">${age} ago</span>` : '<span class="now">Now</span>';
+      const amount = Math.min(100, 100 * radius / 2);
+      return `<tr>
+        <td><span class="gem-name"><img alt="" src="${SurveyMap.thumbnails[gem.tag]}">${label}</span></td>
+        <td>${metres(gem.reading.range)}</td>
+        <td><span class="azimuth" title="${degrees}° clockwise from north">
+          <svg class="icon" aria-hidden="true" style="transform:rotate(${degrees}deg)"><use href="#i-arrow"/></svg>
+          ${degrees}° <small>${compass}</small></span></td>
+        <td><span class="uncertainty-cell"><i aria-hidden="true" style="--amount:${amount}%"></i>${metres(radius)}</span></td>
+        <td>${time}</td>
+      </tr>`;
+    }).join('');
+    $('scrollLog').scrollTop = 0;
+  }
+
+  function readouts() {
+    const m = trip.model;
+    const reveal = comparing();
+    const r = Slam.radius(m.P[0][0]);
+    const initial = m.step === 0;
+    write('steps', m.step);
+    write('mapped', (m.points.length - 1) + (trip.challenge ? '/12' : ''));
+    write('loops', trip.loops);
+    write('robotRadius', metres(r));
+    visible('startDiagram', initial && !reveal);
+    visible('chartWrap', !initial);
+    visible('mapMetric', reveal);
+    visible('actualMetric', reveal);
+    if (reveal) {
+      const sample = trip.samples[trip.samples.length - 1];
+      write('robotError', metres(sample.error));
+      write('mapError', metres(sample.rms));
+    }
+    let caption = 'The start is known. The dotted rings show where the robot and crystals could be. Bigger rings mean less certainty.';
+    if (initial && !trip.noise) caption = 'Noise is off. Every position is exact, so the uncertainty rings shrink to points.';
+    if (initial && reveal) caption = 'Gold diamonds show real crystals. The gold circle is the actual robot. The map error compares only crystals already found.';
+    if (!initial) {
+      caption = reveal ? 'Metres by step · Radius in teal, actual error dashed.' : 'Metres by step · The dotted rings are 95% estimates.';
+      if (r === 0) caption = 'Noise is off. The robot knows its exact position, so the uncertainty ring shrinks to a point.';
+      if (trip.challenge) caption = 'Metres by step · These rings assume your matches are correct.';
+    }
+    if (trip.waiting) caption = 'Provisional position · Waiting for your choice.';
+    write('chartCaption', caption);
+    const returned = trip.lastReturn;
+    visible('loopSummary', !!returned);
+    if (returned) {
+      const label = `Loop at step ${returned.step}`;
+      write('loopSummary', reveal ? `${label} · Map error ${returned.before.toFixed(2)} → ${metres(returned.after)}` :
+        `${label} · ${m.points[returned.slot].tag} seen again`);
+    }
+    write('reportMove', `Step ${m.step}. ${m.points.length - 1} landmarks. Robot uncertainty radius ${metres(r)}.`);
+    plot();
+  }
+
+  function lessons() {
+    visible('understandMore', mode === 'understand');
+    visible('mathMore', mode === 'mathematics');
+    visible('challengeMore', trip.challenge);
+    if (trip.challenge || mode === 'play') return;
+    const m = trip.model, motion = trip.motion;
+    const fix = trip.fixes.find(f => !f.fresh) || trip.fixes[0];
+    const sighting = fix?.reading;
+    if (mode === 'understand') {
+      write('motionLesson', motion ? `The wheels just reported ${metres(Math.hypot(motion.dx, motion.dy))}.` : 'Try one step. What do the wheels report?');
+      const degrees = sighting ? angle(sighting.bearing) : 0;
+      write('readingLesson', sighting ? `${sighting.tag}: ${metres(sighting.range)}, ${degrees}° ${direction(degrees)}.` : 'No crystals in range. Only the wheels can help.');
+      const seen = trip.lastReturn;
+      write('loopLesson', seen ? `${m.points[seen.slot].tag} closed a loop on step ${seen.step}.` : 'What might change if you return to the start?');
+    } else {
+      const p = m.points[0];
+      const pair = (x, y) => `(${x.toFixed(2)}, ${y.toFixed(2)}) m`;
+      write('mathMotion', motion ? `Wheels: ${pair(motion.dx, motion.dy)}. Updated position: ${pair(p.x, p.y)}.` : 'The origin is fixed. Position variance: 0 m².');
+      if (!fix) {
+        write('mathInnovation', 'No measurements in range.');
+        write('mathGain', `Prediction only. Variance: ${m.P[0][0].toFixed(4)} m² per axis.`);
+      } else if (fix.fresh) {
+        write('mathInnovation', `New: ${sighting.tag}. Relative vector ${pair(fix.z.x, fix.z.y)}.`);
+        write('mathGain', 'New landmarks inherit position uncertainty. No correction yet.');
+      } else {
+        write('mathInnovation', `${sighting.tag} residual: ${pair(fix.vx, fix.vy)}. Innovation variance: ${fix.S.toFixed(4)} m².`);
+        write('mathGain', `Robot gain: ${fix.gain.toFixed(3)}. Position variance: ${fix.prior.toFixed(4)} → ${fix.posterior.toFixed(4)} m².`);
+      }
+    }
+  }
+
+  const instructions = {
+    play: ['Drive the robot', 'Find glowing crystals, then come back to one you know. Watch the map shift into place.'],
+    understand: ['How does SLAM work?', 'The robot builds a map and finds itself on it at the same time. Drive a little, then show the real cave.'],
+    mathematics: ['Follow the estimate', 'Compare the wheel reading with the corrected position. The equations below update with each step.'],
+    challenge: ['Map the whole cave', 'Find all 12 crystals on one charge. Some look alike. A wrong match can bend your map.']
+  };
+  function controls() {
+    const m = trip.model;
+    const mission = trip.challenge;
+    $('scrollLog').classList.toggle('numbered', mission);
+    const low = trip.remaining <= 10;
+    visible('reveal', !mission);
+    visible('overlayKey', comparing());
+    visible('drivePanel', !trip.waiting && !trip.finished);
+    visible('matchPanel', trip.waiting);
+    visible('resultPanel', !!trip.finished);
+    visible('demo', !mission);
+    visible('noiseBlock', !mission);
+    visible('submit', mission);
+    visible('powerBlock', mission);
+    $('reveal').setAttribute('aria-pressed', String(comparing()));
+    write('showLabel', comparing() ? 'Hide real cave' : 'Show real cave');
+    $('stateBadge').dataset.state = comparing() ? 'comparison' : 'map';
+    write('mapName', comparing() ? 'Compare' : 'Robot’s map');
+    write('driveTitle', instructions[mode][0]);
+    let prompt = instructions[mode][1];
+    if (playing) prompt = 'Watch the path grow. When a familiar crystal comes back into range, look at the whole map.';
+    if (!mission && !trip.remaining) prompt = 'This map has reached 400 steps. Reset to start another trip.';
+    write('prompt', prompt);
+    for (const btn of drives) {
+      const blocked = trip.walls[m.step].includes(btn.dataset.drive);
+      btn.classList.toggle('wall', blocked);
+      btn.disabled = !trip.remaining;
+      const name = btn.getAttribute('aria-label').split(',')[0];
+      btn.setAttribute('aria-label', name + (blocked ? ', blocked by rock' : ''));
+    }
+    if (mission) {
+      $('batteryCount').innerHTML = `${trip.remaining} <small>/ ${Cavern.battery}</small>`;
+      $('batteryCount').classList.toggle('low', low);
+      $('batteryBar').classList.toggle('low', low);
+      $('batteryBar').style.transform = `scaleX(${trip.remaining / Cavern.battery})`;
+      if (trip.waiting) {
+        const s = trip.pending;
+        write('question', `${s.tag} signal · ${metres(s.range)} at ${angle(s.bearing)}°. Have you mapped this one before?`);
+        $('choices').innerHTML = m.candidates(s).map(j => {
+          const gap = m.preview(s, j).mismatch;
+          return `<button data-match="${j}">Match #${j} ${s.tag} <span>Gap ${metres(gap)}</span></button>`;
+        }).join('');
+      }
+      if (trip.finished) {
+        const grade = trip.finished;
+        const result = grade.won ? 'Cave mapped!' : !trip.remaining ? 'Out of charge' : 'Map submitted';
+        swapIcon('resultBadge', grade.won ? 'cup' : 'pin');
+        write('resultTitle', result);
+        const score = grade.valid ? `Landmark error: ${metres(grade.error)}. ` : '';
+        const feedback = grade.won ? `All 12 crystals mapped with ${trip.remaining} steps to spare.` :
+          grade.valid ? 'This survey missed the accuracy target.' : 'The survey needs one consistent mark for each of the 12 crystals.';
+        write('resultText', score + feedback);
+      }
+    } else {
+      $('noise').value = trip.noise;
+      $('noise').style.setProperty('--fill', `${50 * trip.noise}%`);
+      $('noise').setAttribute('aria-valuetext', trip.noise ? `${trip.noise.toFixed(1)} times normal` : 'Off');
+      write('noiseValue', `${trip.noise.toFixed(1)}×`);
+      write('demoLabel', playing ? 'Stop the loop' : trip.route ? 'Watch a new loop' : 'Watch a loop');
+      swapIcon('demo', playing ? 'stop' : 'tour');
+      $('demo').title = playing ? 'Stop here and take the wheel' : 'Start a practice loop from the beginning';
+    }
+  }
+
+  function refresh(animate = false) {
+    controls();
+    lessons();
+    updateLog();
+    readouts();
+    SurveyMap.draw(trip, comparing(), animate);
+  }
+  function stopHeld() {
+    clearTimeout(repeatTimer);
+    held = '';
+    source = '';
+    drives.forEach(btn => btn.classList.remove('held'));
+  }
+  function stopTour() {
+    clearTimeout(tourTimer);
+    if (playing) {
+      playing = false;
+      controls();
+    }
+  }
+  function freeze() {
+    stopHeld();
+    stopTour();
+  }
+  function restart() {
+    freeze();
+    notice('');
+    if (trip.challenge) {
+      challenge = new Lab.Trip(true);
+      trip = challenge;
+    } else {
+      practice = new Lab.Trip(false, trip.noise);
+      trip = practice;
+      compare = false;
+    }
+    refresh();
+  }
+  function chooseMode(next) {
+    freeze();
+    notice('');
+    mode = next;
+    if (mode === 'challenge') challenge ??= new Lab.Trip(true);
+    trip = mode === 'challenge' ? challenge : practice;
+    for (const btn of modes) btn.setAttribute('aria-pressed', String(btn.dataset.mode === next));
+    refresh();
+  }
+  function reportStep() {
+    const closed = trip.lastReturn && trip.lastReturn.step === trip.model.step;
+    if (closed) {
+      const name = trip.model.points[trip.lastReturn.slot].tag;
+      notice(`Loop closed · ${name} recognized`, 2150);
+    }
+    if (!trip.remaining) stopHeld();
+    if (trip.waiting || trip.finished) {
+      stopHeld();
+      notice('');
+    }
+    refresh(true);
+    if (trip.waiting) $('matchTitle').focus({preventScroll: true});
+    if (trip.finished) $('resultTitle').focus({preventScroll: true});
+  }
+  function move(direction) {
+    if (trip.waiting || trip.finished || !trip.remaining) return false;
+    if (!trip.move(direction)) {
+      notice('Rock ahead · Try another direction', 1100);
+      return false;
+    }
+    reportStep();
+    return true;
+  }
+  function takeover(key, input) {
+    if (trip.waiting || trip.finished || !trip.remaining) return;
+    freeze();
+    notice('');
+    held = key;
+    source = input;
+    drives.find(btn => btn.dataset.drive === key).classList.add('held');
+    function advance(delay) {
+      if (!move(key)) {
+        stopHeld();
+        return;
+      }
+      if (!held) return;
+      const closed = trip.lastReturn?.step === trip.model.step;
+      repeatTimer = setTimeout(() => advance(200), closed ? 1140 : delay);
+    }
+    advance(380);
+  }
+
+  // A step may replace the pad with a decision under the same finger. Cancel
+  // the compatibility click for that gesture, never the next deliberate tap.
+  if (window.PointerEvent) {
+    $('keypad').addEventListener('touchstart', e => e.preventDefault(), {passive: false});
+  }
+  drives.forEach(btn => {
+    btn.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      btn.setPointerCapture(e.pointerId);
+      takeover(btn.dataset.drive, e.pointerId);
+    });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      btn.addEventListener(name, e => { if (source === e.pointerId) stopHeld(); });
+    }
+    // Keyboard activation and screen readers dispatch clicks without pointerdown.
+    btn.addEventListener('click', e => {
+      if (e.detail === 0 || !window.PointerEvent) {
+        freeze();
+        move(btn.dataset.drive);
+      }
+    });
+  });
+  window.addEventListener('keydown', e => {
+    if ($('notes').open || e.altKey || e.ctrlKey || e.metaKey) return;
+    const name = e.key.toLowerCase();
+    if (name === 'r' && !e.repeat) {
+      restart();
+      return;
+    }
+    if (name === 'escape') {
+      freeze();
+      return;
+    }
+    if (name.startsWith('arrow') && e.target === $('noise')) return;
+    if (!keys[name] || trip.waiting || trip.finished) return;
+    e.preventDefault();
+    if (!e.repeat) takeover(keys[name], name);
+  });
+  window.addEventListener('keyup', e => { if (e.key.toLowerCase() === source) stopHeld(); });
+  window.addEventListener('blur', stopHeld);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) freeze(); });
+  modes.forEach(btn => btn.addEventListener('click', () => chooseMode(btn.dataset.mode)));
+  $('reset').addEventListener('click', restart);
+  $('again').addEventListener('click', restart);
+  $('reveal').addEventListener('click', () => {
+    if (trip.challenge) return;
+    compare = !compare;
+    notice('');
+    refresh();
+  });
+  $('noise').addEventListener('input', () => {
+    if (trip.challenge) return;
+    stopHeld();
+    notice('');
+    practice = trip.replay(Number($('noise').value));
+    trip = practice;
+    refresh();
+  });
+  $('demo').addEventListener('click', () => {
+    if (trip.challenge) return;
+    if (playing) {
+      stopTour();
+      return;
+    }
+    stopHeld();
+    notice('');
+    practice = new Lab.Trip(false, trip.noise);
+    trip = practice;
+    playing = true;
+    refresh();
+    function next() {
+      const key = Cavern.tour[trip.model.step];
+      if (!key || !move(key)) {
+        stopTour();
+        return;
+      }
+      const loop = trip.lastReturn?.step === trip.model.step;
+      if (trip.model.step === Cavern.tour.length) stopTour();
+      else tourTimer = setTimeout(next, loop ? 2250 : 305);
+    }
+    tourTimer = setTimeout(next, 390);
+  });
+  function decide(slot) {
+    if (!trip.waiting) return;
+    trip.continueScan(slot);
+    reportStep();
+  }
+  $('choices').addEventListener('click', e => {
+    const choice = e.target.closest('[data-match]');
+    if (choice) decide(Number(choice.dataset.match));
+  });
+  $('newGem').addEventListener('click', () => decide(0));
+  $('submit').addEventListener('click', () => {
+    freeze();
+    trip.submit();
+    refresh();
+    $('resultTitle').focus({preventScroll: true});
+  });
+
+  const themeSwitch = $('themeSwitch');
+  const showTheme = () => themeSwitch.setAttribute('aria-pressed', String(Theme.get() === 'dark'));
+  themeSwitch.addEventListener('click', () => {
+    Theme.set(Theme.get() === 'dark' ? 'light' : 'dark');
+    showTheme();
+    plot();
+  });
+  showTheme();
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(SurveyMap.resize).observe($('scene'));
+    new ResizeObserver(plot).observe($('chartWrap'));
+  }
+  window.addEventListener('resize', () => {
+    SurveyMap.resize();
+    plot();
+  });
+
+  const sheets = all('[data-sheet]');
+  function chooseSheet(next) {
+    for (const btn of sheets) {
+      const active = next === btn.dataset.sheet;
+      btn.setAttribute('aria-pressed', String(active));
+      visible(btn.dataset.sheet + 'Sheet', active);
+    }
+    $('sheetBody').scrollTop = 0;
+  }
+  function openModel() {
+    freeze();
+    chooseSheet('model');
+    $('notes').showModal();
+  }
+  $('openNotes').addEventListener('click', openModel);
+  $('equations').addEventListener('click', openModel);
+  $('closeNotes').addEventListener('click', () => $('notes').close());
+  sheets.forEach(btn => btn.addEventListener('click', () => chooseSheet(btn.dataset.sheet)));
+  $('notes').addEventListener('click', event => {
+    if (event.target !== $('notes')) return;
+    const box = $('notes').getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
+      $('notes').close();
+    }
+  });
+  function renderResults({results, mc, clock}, reference) {
+    const n = results.filter(r => r.pass).length;
+    const label = reference ? 'Recorded in Chrome' : 'This run';
+    write('testState', `${label} · ${n} of ${results.length} passed`);
+    const percent = x => (100 * x).toFixed(2) + '%';
+    const rows = [];
+    for (const phase of ['before', 'after']) {
+      for (const what of ['robot', 'map']) {
+        const data = mc[phase][what];
+        const name = what === 'robot' ? 'Robot' : 'Landmarks';
+        rows.push(`<tr><td>${name}, ${phase}</td><td>${percent(data.coverage)}</td>
+          <td>${data.observed.toFixed(3)}</td><td>${data.predicted.toFixed(3)}</td><td>${data.nees.toFixed(3)}</td></tr>`);
+      }
+    }
+    const individual = mc.before.perGem.map((data, i) => {
+      const after = mc.after.perGem[i];
+      return `<tr><td>${i + 1}</td><td>${percent(data.coverage)}</td><td>${percent(after.coverage)}</td>
+        <td>${data.nees.toFixed(3)}</td><td>${after.nees.toFixed(3)}</td></tr>`;
+    });
+    const ticks = clock.rows.map((row, i) => `<tr><td>${i}</td><td>${row.sightings}</td>
+      <td>${row.predict.toFixed(5)}</td><td>${row.scan.toFixed(5)}</td><td>${row.total.toFixed(5)}</td></tr>`);
+    const tests = results.map(r => `<div class="test-line${r.pass ? '' : ' fail'}">
+      ${icon(r.pass ? 'check' : 'close')}<div><strong>${r.pass ? 'Pass' : 'Fail'} · ${r.title}</strong><p>${r.detail}</p></div>
+    </div>`);
+    $('results').innerHTML = `
+      <p class="box"><strong>${mc.trials.toLocaleString('en-US')} trials · ${mc.percent.toFixed(1)}% lower mean map error.</strong>
+        At step ${mc.step}, the first return scan changed the mean of the per-run landmark RMS errors from
+        <strong>${mc.pre.toFixed(3)} m to ${mc.post.toFixed(3)} m</strong> for the same ${mc.before.perGem.length} marks.
+        The mean drop was ${mc.mean.toFixed(3)} m (standard error ${mc.se.toFixed(4)} m).
+        ${mc.improved} maps improved. A single map can get worse.</p>
+      <h3>Do the rings fit the errors?</h3>
+      <p>The target coverage is 95%. Measured and predicted radial RMS are in metres. The target for mean normalized squared error (NEES) is 2. “Before” is the end of step ${mc.step - 1}; “after” includes all measurements on step ${mc.step}.</p>
+      <div class="source-table"><table>
+        <thead><tr><th>Position</th><th>Inside</th><th>Measured</th><th>Predicted</th><th>NEES</th></tr></thead>
+        <tbody>${rows.join('')}</tbody>
+      </table></div>
+      <details><summary>Each landmark, in discovery order</summary>
+        <div class="source-table"><table><thead><tr><th>Mark</th><th>Inside before</th><th>Inside after</th><th>NEES before</th><th>NEES after</th></tr></thead>
+          <tbody>${individual.join('')}</tbody></table></div>
+      </details>
+      <h3>Time per SLAM step</h3>
+      <p><strong>${clock.mean.toFixed(4)} ms mean</strong> · ${clock.p95.toFixed(4)} ms at the 95th percentile · ${clock.peak.toFixed(4)} ms slowest step mean.
+      ${reference ? 'Recorded offline in desktop Chrome 159, headless. Run again to measure this device.' : 'Measured here with the browser clock.'}</p>
+      <p>Each row averages ${clock.batchSize} estimators receiving one step, including association, insertion, corrections and trail smoothing. Excludes sensor generation, grading, UI and paint. The summary uses the 38 movement rows, not the initial scan. Clock resolution can round short batches to zero; garbage collection can cause spikes.</p>
+      <details><summary>Timing at every step · milliseconds</summary>
+        <div class="source-table"><table><thead><tr><th>Step</th><th>Signals</th><th>Predict</th><th>Update</th><th>Total</th></tr></thead>
+          <tbody>${ticks.join('')}</tbody></table></div>
+      </details>
+      <h3>Checks</h3>${tests.join('')}`;
+  }
+  $('runTests').addEventListener('click', async () => {
+    $('runTests').disabled = true;
+    write('testState', 'Running checks…');
+    visible('results', false);
+    try {
+      const result = await Verification.run(progress => write('testState', progress));
+      renderResults(result, false);
+      visible('results', true);
+    } catch (error) {
+      write('testState', 'Test stopped: ' + error.message);
+    } finally {
+      $('runTests').disabled = false;
+    }
+  });
+  renderResults(recordedRun, true);
+  refresh();
+})();
+</script>
+</body>
+</html>

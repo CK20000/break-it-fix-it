@@ -1,0 +1,2442 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0
+     The Broken Robot Arm. Full license in Model & tests → Sources & license.
+     Single-file source. arm-physics → physics-tests → arm-display.
+     No imports, remote assets, accounts, analytics or saved scores. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f6f6">
+<meta name="description" content="Drag a two-link underwater robot arm. Explore joint speeds, the velocity ellipse and damping, then try a four-second tracking challenge.">
+<title>The Broken Robot Arm</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect fill='%23163543' width='40' height='40' rx='10'/%3E%3Cpath fill='none' d='M9 29l8-18 13 10' stroke='%23ff8845' stroke-linecap='round' stroke-linejoin='round' stroke-width='6'/%3E%3Ccircle fill='%2390f6e7' cx='30' cy='21' r='4'/%3E%3C/svg%3E">
+<script>
+/* Light or dark. The home page can ask for one with #theme=dark or #theme=light. */
+const Theme = (() => {
+  const key = 'break-it-theme';
+  const ok = v => v === 'dark' || v === 'light';
+  const asked = (location.hash.match(/^#theme=(dark|light)$/) || [])[1];
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch (e) { /* storage can be off */ }
+  function set(v) {
+    document.documentElement.dataset.theme = v;
+    document.querySelector('meta[name=theme-color]').content = v === 'dark' ? '#0f1722' : '#f4f6f6';
+    try { localStorage.setItem(key, v); } catch (e) { /* the choice lasts for this visit */ }
+  }
+  const get = () => document.documentElement.dataset.theme;
+  if (asked || ok(saved)) set(asked || saved);
+  else document.documentElement.dataset.theme = 'light';
+  // Forget the request in the address, so a reload keeps the latest choice.
+  if (asked) location.replace('#');
+  return { get, set };
+})();
+</script>
+
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152f3d;
+  --muted: #536875;
+  --faint: #dfe7ea;
+  --teal: #047f83;
+  --ink-teal: #096369;
+  --orange: #ff783d;
+  --rust: #bd440e;
+  --danger: #b83329;
+  --green: #13754f;
+  --radius: 20px;
+  --gap: clamp(16px, 1.6vw, 24px);
+  --pad: clamp(22px, 2.05vw, 32px);
+  --top-height: clamp(74px, 9.1vh, 88px);
+  --scene-height: clamp(382px, min(52vh, 38vw), 536px);
+  --data-height: clamp(214px, min(29vh, 23vw), 292px);
+  --gutter: clamp(20px, 3.15vh, 34px);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background: #f4f6f6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .54em;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background-color .14s, box-shadow .14s, color .14s, transform .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 3px solid #05799b;
+  outline-offset: 4px;
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+[hidden] { display: none !important; }
+::selection { background: #b6ece6; }
+a { color: var(--ink-teal); text-underline-offset: 3px; }
+sub { font-size: .73em; vertical-align: -.23em; line-height: 0; }
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wrap { width: min(1320px, 92%); margin-inline: auto; }
+.top { background: #fff; border-bottom: 1px solid var(--faint); }
+.top-inner { min-height: var(--top-height); display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(19px, 1.62vw, 24px); font-weight: 750; letter-spacing: -.043em; line-height: 1.1; white-space: nowrap; }
+.logo { width: 1.66em; height: 1.66em; flex-shrink: 0; }
+.mode-nav { display: flex; border-radius: 14px; padding: 5px; gap: 2px; background: #f0f4f5; }
+.mode-nav button {
+  font-size: clamp(14px, 1.06vw, 16px);
+  letter-spacing: -.015em;
+  font-weight: 590;
+  color: #435b68;
+  min-height: 40px;
+  padding-inline: clamp(13px, 1.25vw, 21px);
+  border-radius: 10px;
+}
+.mode-nav button:hover, .notes-launch:hover, #closeNotes:hover { background: #e5edef; color: #0a4656; }
+.mode-nav [aria-pressed="true"] { color: #fff; background: #163945; box-shadow: 0 2px 4px #11293720; }
+.mode-nav [aria-pressed="true"]:hover { background: #224d5a; color: #fff; }
+.mode-nav button:first-child .icon { width: 1.13em; fill: currentColor; stroke-width: 1.25; }
+.notes-launch { font-size: 14px; font-weight: 610; color: #304d5a; border: 1px solid #d4dfe3; border-radius: 11px; padding: 0 15px; min-height: 41px; }
+.notes-launch .icon { width: 19px; height: 19px; }
+main { padding-block: var(--gutter); }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(344px, 1fr);
+  grid-template-rows: minmax(var(--scene-height), auto) minmax(var(--data-height), auto);
+  grid-template-areas: "scene controls" "plot insights";
+  gap: var(--gap);
+}
+.panel, .scene { border-radius: var(--radius); min-width: 0; box-shadow: 0 2px 5px #1a354307, 0 1px 1px #1a354305; }
+.panel { background: #fff; border: 1px solid #dfe6e8; padding: var(--pad); }
+h2 { display: flex; align-items: center; gap: .54em; font-weight: 710; font-size: clamp(18px, 1.39vw, 21px); line-height: 1.3; letter-spacing: -.032em; }
+h2 .icon { color: var(--teal); width: 1.16em; height: 1.16em; stroke-width: 2; }
+p { color: var(--muted); line-height: 1.55; font-size: 15px; }
+.panel-title, .field-line, .fixed, .bar-label, .limit-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scene {
+  grid-area: scene;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #a4d8ed;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+}
+.ocean, .mechanism { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.scene-bar { position: absolute; top: 21px; right: 21px; left: 21px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+.arm-state, .transport button { background: #fffefaed; box-shadow: 0 2px 5px #0b314512; }
+.arm-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.15;
+  border-radius: 999px;
+  padding: 10px 15px 10px 14px;
+  color: #185540;
+  pointer-events: auto;
+}
+.light { width: 9px; height: 9px; border-radius: 50%; background: #15a775; box-shadow: 0 0 0 3px #18ad7818; }
+.arm-state[data-state="unstable"] { color: #94241c; background: #fff5ee; }
+.arm-state[data-state="unstable"] .light { background: #e85536; box-shadow: 0 0 0 3px #e555361c; }
+.arm-state[data-state="paused"] { color: #284c60; }
+.arm-state[data-state="paused"] .light { background: #557889; box-shadow: none; }
+.transport { display: flex; gap: 9px; pointer-events: auto; }
+.transport button { width: 39px; height: 39px; border-radius: 11px; }
+.transport button:hover:enabled { background: #fff; box-shadow: 0 2px 10px #163b4c22; }
+.transport .icon { width: 20px; height: 20px; stroke-width: 2.3; }
+.telemetry { position: absolute; left: var(--pad); right: var(--pad); bottom: 5%; display: flex; align-items: center; color: #fff; text-shadow: 0 1px 4px #041f2b6b; pointer-events: none; }
+.reading { display: grid; gap: 3px; line-height: 1.14; min-width: 6.15em; }
+.reading + .reading { padding-left: 25px; margin-left: 6px; border-left: 1px solid #e2f7fd65; }
+.reading > span { font-size: 13px; font-weight: 520; color: #e0eff3; }
+.reading strong { font-size: clamp(22px, 1.85vw, 28px); letter-spacing: -.035em; font-weight: 670; }
+.reading small { font-size: .78em; font-weight: 560; margin-left: 2px; }
+.clock { display: flex; gap: 7px; align-items: center; margin-left: auto; align-self: flex-end; padding-bottom: 3px; color: #eef9fc; font-weight: 570; font-size: 15px; }
+.clock .icon { width: 18px; height: 18px; }
+/* Main controls */
+.controls { grid-area: controls; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.intro p { margin-top: 11px; font-size: clamp(15px, 1.15vw, 17px); line-height: 1.52; }
+#controlHeading { font-size: clamp(21px, 1.67vw, 25px); }
+#controlHeading .icon { width: 1.06em; height: 1.06em; }
+.field-line label { font-size: 16px; font-weight: 630; letter-spacing: -.014em; }
+.field-line output { font-weight: 700; font-size: clamp(30px, 2.45vw, 37px); color: var(--rust); line-height: 1.16; letter-spacing: -.05em; white-space: nowrap; }
+.field-line output small { font-size: .58em; font-weight: 600; letter-spacing: -.016em; }
+.slider { --thumb: 24px; margin-top: 7px; }
+input[type="range"] {
+  display: block;
+  --fill: 0%;
+  --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #dfe7e9 var(--fill) 100%);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 36px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  accent-color: var(--orange);
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 8px; background: var(--rail); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(4px - var(--thumb) / 2);
+  background: #ff7436;
+  border: 3px solid white;
+  box-shadow: 0 1px 5px #25364240, 0 0 0 1px #1934450d;
+  border-radius: 50%;
+}
+input[type="range"]::-moz-range-thumb { width: calc(var(--thumb) - 6px); height: calc(var(--thumb) - 6px); background: #ff7436; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px #25364240; }
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 6px #ff71302b, 0 1px 5px #1a365340; }
+.scale-ticks { display: flex; justify-content: space-between; margin-inline: calc(var(--thumb) / 2 - 15px); font-size: 13px; color: var(--muted); }
+.scale-ticks span { width: 30px; text-align: center; }
+.scale-ticks span::before { content: ""; display: block; width: 1px; height: 5px; background: #bacbd0; margin: 0 auto 4px; }
+.fixed { padding-top: 18px; border-top: 1px solid var(--faint); font-size: 14px; color: var(--muted); font-weight: 530; }
+.fixed > span { display: inline-flex; gap: 7px; align-items: center; }
+.fixed .icon { width: 16px; height: 16px; }
+.cta {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: clamp(52px, 6.55vh, 60px);
+  border-radius: 13px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  font-weight: 720;
+  color: #291909;
+  background: var(--orange);
+  box-shadow: inset 0 -2px 0 #ac39092e, 0 3px 6px #cf541015;
+}
+.cta:hover { background: #ff8a51; box-shadow: inset 0 -2px 0 #ac39092e, 0 4px 9px #d8682724; }
+.cta:active { background: #fa692a; box-shadow: inset 0 1px 2px #ac39094a; }
+.action-label { display: inline-flex; gap: 10px; align-items: center; }
+.cta .icon { width: 24px; height: 24px; stroke-width: 2.15; }
+kbd { padding: 2px 6px; border-radius: 6px; background: #f1f5f6; border: 1px solid #d6e0e4; font: 560 12px/1.4 system-ui, sans-serif; letter-spacing: 0; }
+.cta kbd { position: absolute; right: 16px; color: #502209; border-color: #8c380743; background: #fff2; }
+/* Measurement panels */
+.plot { grid-area: plot; display: flex; flex-direction: column; gap: 18px; padding-bottom: 21px; }
+.chart-wrap { position: relative; flex: 1; min-height: 96px; }
+.chart-wrap canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.legend, .legend span { display: flex; align-items: center; }
+.legend { gap: 22px; font-size: 13px; color: #465d6b; font-weight: 530; }
+.legend span { gap: 7px; }
+.actual, .seen { display: inline-block; width: 23px; height: 3px; border-radius: 3px; }
+.actual { background: var(--teal); }
+.seen { background: repeating-linear-gradient(to right, #f3722e 0 6px, transparent 6px 9px); }
+.insights { grid-area: insights; display: flex; }
+.mode-panel { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 14px; min-width: 0; }
+.note { color: var(--muted); font-size: 13px; font-weight: 500; }
+.mode-panel p { font-size: 14px; line-height: 1.45; }
+.positive { color: var(--green); }
+.negative { color: var(--danger); }
+.limit-line { font-size: 14px; color: var(--muted); }
+.limit-line b { font-size: 16px; font-weight: 660; color: var(--ink); }
+.limit-line .positive { color: var(--green); }
+.limit-line .negative { color: var(--danger); }
+.score-metrics { display: grid; gap: 6px; }
+.verdict { font-size: 13px; background: #eaf1f3; border-radius: 24px; padding: 5px 12px; color: #3b5b66; font-weight: 600; }
+.verdict.positive { color: var(--green); background: #e2f6ee; }
+.verdict.negative { color: var(--danger); background: #ffede9; }
+/* Mode explanations */
+.extra { margin-top: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pad); margin-top: 23px; }
+.columns > article + article { border-left: 1px solid var(--faint); padding-left: var(--pad); }
+h3 { font-size: 17px; letter-spacing: -.024em; font-weight: 660; line-height: 1.4; }
+article p { margin-top: 8px; }
+.explain h3 { display: flex; align-items: center; gap: 9px; }
+.explain h3 span { flex: 0 0 25px; text-align: center; line-height: 25px; background: #e3f4f3; border-radius: 50%; color: var(--ink-teal); font-size: 14px; }
+.text-link, .best { font-size: 14px; color: var(--ink-teal); }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* Model notebook */
+body:has(dialog[open]) { overflow: hidden; }
+dialog { width: min(740px, calc(100% - 32px)); max-width: none; height: min(800px, 89vh); max-height: none; color: var(--ink); border: 0; border-radius: 20px; box-shadow: 0 24px 85px #0018244d; padding: 0; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #09263587; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 27px 10px; }
+.dialog-head h2 { font-size: 23px; }
+#closeNotes { background: #f1f5f6; width: 36px; height: 36px; border-radius: 10px; }
+.sheet-nav { display: flex; gap: 26px; padding-inline: 28px; border-bottom: 1px solid var(--faint); }
+.sheet-nav button { min-height: 44px; font-size: 14px; color: #5e737e; border-bottom: 3px solid transparent; }
+.sheet-nav [aria-pressed="true"] { border-color: var(--teal); color: var(--ink-teal); }
+.sheet-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 36px; scrollbar-gutter: stable; }
+.sheet-body:focus-visible { outline: 2px solid #188887; outline-offset: -2px; }
+.sheet-body h3 { margin: 24px 0 10px; font-size: 18px; }
+.sheet-body h3:first-child { margin-top: 0; }
+.sheet-body p, .sheet-body li { font-size: 14.5px; margin-top: 10px; color: #405762; line-height: 1.58; }
+.sheet-body ul, .sheet-body ol { padding-left: 20px; margin-top: 8px; }
+.sheet-body .license { font-size: 12px; color: var(--muted); }
+.sheet-body .quiet { background: #fff3e9; color: #833712; padding: 14px; border-radius: 9px; }
+.formula-list { display: grid; gap: 16px; justify-items: center; overflow-x: auto; padding: 16px; margin: 14px 0; background: #f1f6f7; border-radius: 9px; font-size: 18px; }
+.source-table { margin-top: 18px; overflow-x: auto; }
+table { width: 100%; border-spacing: 0; text-align: left; font-size: 13.5px; }
+td, th { padding: 9px; border-bottom: 1px solid var(--faint); }
+th { font-weight: 630; background: #eef4f4; }
+.test-actions { display: flex; align-items: center; gap: 18px; margin: 18px 0 22px; font-size: 15px; flex-wrap: wrap; }
+.run-tests { border-radius: 10px; background: var(--ink-teal); color: #fff; min-height: 45px; padding: 0 18px; }
+.run-tests:hover { background: #124653; }
+.test-line { display: flex; align-items: start; gap: 9px; padding: 11px 0; border-top: 1px solid var(--faint); font-size: 14.5px; }
+.test-line strong { font-weight: 640; }
+.test-line .icon { margin-top: 2px; stroke-width: 2.6; }
+.test-line p { margin: 3px 0 0; font-size: 13.5px; }
+details { border: 1px solid var(--faint); padding: 13px; border-radius: 10px; margin-top: 14px; }
+summary { cursor: pointer; font-size: 15px; font-weight: 620; }
+
+@media (max-height: 800px) and (min-width: 861px) {
+  :root { --gutter: 18px; --pad: 23px; --gap: 17px; --top-height: 70px; --scene-height: clamp(356px, 52.6vh, 416px); --data-height: clamp(194px, 28.5vh, 222px); }
+  .controls { gap: 14px; }
+  .intro p { margin-top: 8px; }
+  .fixed { padding-top: 15px; }
+  .plot { padding-bottom: 17px; gap: 14px; }
+}
+@media (max-height: 705px) and (min-width: 861px) {
+  :root { --gutter: 14px; --top-height: 62px; --scene-height: 338px; --data-height: 179px; --gap: 14px; --pad: 18px; }
+  .mode-nav { padding: 4px; }
+  .mode-nav button { min-height: 36px; }
+  .controls { gap: 12px; }
+  .intro p { line-height: 1.42; font-size: 15px; }
+  .cta { min-height: 48px; }
+  .fixed { padding-top: 11px; }
+  .reading strong { font-size: 21px; }
+  .plot { gap: 10px; padding-bottom: 13px; }
+}
+@media (max-width: 1160px) {
+  .wrap { width: 95%; }
+  .top-inner { gap: 12px; }
+  h1 { font-size: 19px; gap: 9px; }
+  .mode-nav button { padding-inline: 12px; gap: 6px; font-size: 14px; }
+  .notes-launch { padding-inline: 11px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1.94fr) minmax(335px, 1fr); }
+  .slider { margin-top: 4px; }
+  .cta kbd { right: 10px; }
+  .columns { gap: 18px; }
+  .columns > article + article { padding-left: 18px; }
+}
+@media (min-width: 861px) and (max-width: 1030px) {
+  .notes-launch span { display: none; }
+  .mode-nav button { padding-inline: 10px; font-size: 13.5px; }
+  .top-inner { gap: 8px; }
+  .legend { gap: 12px; }
+  .intro p { font-size: 14.5px; }
+  .cta { font-size: 16px; }
+  .action-label { gap: 7px; }
+  .cta kbd { font-size: 11px; }
+  .extra h3 { font-size: 16px; }
+  #controlHeading { font-size: 20px; }
+  .scene-bar { inset: 16px 16px auto; }
+}
+@media (max-width: 860px) {
+  :root { --gap: 14px; --pad: 22px; --gutter: 16px; --radius: 17px; }
+  .wrap { width: min(94%, 720px); }
+  .top-inner { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; padding-block: 12px; }
+  .mode-nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding: 4px; border-radius: 12px; }
+  .mode-nav button { flex: 1 1 auto; min-height: 37px; padding: 0 8px; border-radius: 9px; }
+  .notes-launch { min-height: 36px; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: clamp(255px, 54vw, 385px) auto auto 225px; grid-template-areas: "scene" "controls" "insights" "plot"; }
+  .scene-bar { inset: 15px 15px auto; }
+  .controls { gap: 16px; }
+  .fixed { padding-top: 0; border: 0; }
+  .intro p { margin-top: 6px; line-height: 1.4; }
+  .intro h2 { font-size: 20px; }
+  .cta kbd { display: none; }
+  .cta { min-height: 51px; }
+  .plot { gap: 13px; padding-bottom: 15px; }
+  .columns { grid-template-columns: 1fr; gap: 20px; margin-top: 19px; }
+  .columns > article + article { border: 0; padding: 0; }
+  .extra .panel-title { flex-wrap: wrap; gap: 12px; }
+}
+@media (max-width: 580px) {
+  :root { --pad: 18px; --gutter: 12px; --gap: 12px; --radius: 16px; }
+  .wrap { width: calc(100% - 24px); }
+  .workspace { grid-template-rows: clamp(238px, 62vw, 300px) auto auto 216px; }
+  .notes-launch { width: 36px; padding: 0; }
+  .notes-launch span { display: none; }
+  h1 { font-size: 18px; letter-spacing: -.04em; }
+  .top-inner { gap: 10px 6px; padding: 10px 0; }
+  .mode-nav { gap: 0; }
+  .mode-nav .icon { display: none; }
+  .mode-nav button { padding-inline: 4px; font-size: clamp(12px, 3.32vw, 14px); min-height: 36px; letter-spacing: -.025em; }
+  .scene-bar { inset: 12px 12px auto; }
+  .transport { gap: 7px; }
+  .transport button { width: 34px; height: 34px; border-radius: 9px; }
+  .transport .icon { width: 18px; }
+  .arm-state { padding: 8px 11px; font-size: 12px; gap: 7px; }
+  .light { width: 8px; height: 8px; }
+  .telemetry { left: 16px; right: 16px; bottom: 11px; }
+  .reading { gap: 1px; min-width: 4.8em; }
+  .reading + .reading { padding-left: 14px; margin-left: 5px; }
+  .reading > span { font-size: 11.5px; }
+  .reading strong { font-size: 20px; }
+  .clock { gap: 4px; font-size: 12px; }
+  .clock .icon { width: 15px; }
+  #controlHeading { font-size: 20px; }
+  .controls { gap: 13px; }
+  .intro p { font-size: 14px; }
+  .field-line label { font-size: 15px; }
+  .fixed { font-size: 13px; }
+  .slider { margin-top: 1px; }
+  .scale-ticks { font-size: 12px; }
+  .scale-ticks span::before { margin-bottom: 2px; }
+  .plot h2 { font-size: 16px; }
+  .plot h2 .icon { display: none; }
+  .legend { gap: 11px; font-size: 12px; }
+  .legend span { gap: 4px; }
+  .legend i { width: 16px; }
+  .dialog-head { padding: 14px 17px 5px; }
+  .sheet-body { padding: 16px; }
+  .sheet-nav { gap: 18px; padding-inline: 18px; }
+  .sheet-nav button { font-size: 13px; }
+  .source-table { margin-inline: -5px; }
+  td, th { padding: 7px 5px; font-size: 12px; }
+  .extra .text-link { white-space: normal; }
+  dialog { width: calc(100% - 16px); height: 94vh; border-radius: 15px; }
+}
+@media (max-width: 370px) {
+  :root { --pad: 15px; }
+  .wrap { width: calc(100% - 18px); }
+  .mode-nav button { font-size: 11.5px; padding: 0 3px; }
+  .plot .panel-title { flex-wrap: wrap; }
+  .legend { gap: 8px; }
+  .sheet-nav { gap: 12px; }
+}
+@media (max-width: 1050px) {
+  .telemetry { text-shadow: 0 1px 3px #031822, 0 0 8px #0d263baf; }
+}
+@media (max-width: 580px) and (max-height: 720px) {
+  :root { --gutter: 10px; --pad: 15px; --gap: 10px; }
+  .top-inner { padding-block: 8px; gap: 8px; }
+  .workspace { grid-template-rows: clamp(186px, 34vh, 238px) auto auto 204px; }
+  .controls { gap: 11px; }
+  .intro p { line-height: 1.35; margin-top: 4px; }
+  .cta { min-height: 48px; }
+  .reading > span { font-size: 11px; }
+  .reading strong { font-size: 18px; }
+  .telemetry { bottom: 8px; }
+}
+@media (max-width: 580px) and (max-height: 605px) {
+  :root { --gutter: 8px; --pad: 12px; --gap: 9px; }
+  .top-inner { padding-block: 6px; gap: 6px; }
+  .workspace { grid-template-rows: max(178px, 32vh) auto auto 188px; }
+  .controls { gap: 8px; }
+  #controlHeading { font-size: 18px; }
+  .intro p { font-size: 13px; }
+  .cta { min-height: 44px; }
+  .field-line output { font-size: 24px; }
+  input[type="range"] { height: 32px; }
+  .scene-bar { inset: 8px 9px auto; }
+  .transport button { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+/* Light or dark switch */
+.tools { display: flex; gap: 8px; }
+.theme-switch { width: 41px; min-height: 41px; border: 1px solid #d4dfe3; border-radius: 11px; color: #304d5a; }
+.theme-switch:hover { background: #e5edef; }
+.theme-switch .icon { width: 20px; height: 20px; }
+.theme-switch .sun, [data-theme="dark"] .theme-switch .moon { display: none; }
+[data-theme="dark"] .theme-switch .sun { display: block; }
+@media (max-width: 860px) { .theme-switch { width: 36px; min-height: 36px; } }
+
+/* Chart colors, read by the drawing code */
+:root {
+  --chart-text: #536c78; --chart-zero: #b7c8ce; --chart-line: #e1e9ec; --chart-faint: #f0f4f5;
+  --chart-first: #047f83; --chart-second: #e76a2f; --chart-dot: #fff;
+}
+
+/* Dark variant */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f0f5; --muted: #a5b5c2; --faint: #2b3a49;
+  --teal: #3fc9c3; --ink-teal: #74dcd5; --orange: #ff7f47; --rust: #ffa273; --danger: #ff9385; --green: #63dba7;
+  --chart-text: #a5b5c2; --chart-zero: #5a6e80; --chart-line: #2d3d4c; --chart-faint: #223040;
+  --chart-first: #3fc9c3; --chart-second: #ff8d57; --chart-dot: #18222f;
+  background: #0f1722;
+}
+[data-theme="dark"] ::selection { background: #17605f; }
+[data-theme="dark"] :is(button, input, a, summary):focus-visible { outline-color: #6fd3f2; }
+[data-theme="dark"] :is(.top, .panel, dialog) { background: #18222f; }
+[data-theme="dark"] .panel { border-color: #263442; }
+[data-theme="dark"] .mode-nav { background: #0f1722; }
+[data-theme="dark"] .mode-nav button { color: #b3c3cf; }
+[data-theme="dark"] :is(.notes-launch, .theme-switch) { color: #cfdbe3; border-color: #364859; }
+[data-theme="dark"] :is(.mode-nav button, .notes-launch, .theme-switch):hover { background: #26364a; color: #fff; }
+[data-theme="dark"] #closeNotes:hover { background: #34475c; color: #fff; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"] { background: #d9f3f0; color: #0d2c33; }
+[data-theme="dark"] .mode-nav [aria-pressed="true"]:hover { background: #fff; color: #0d2c33; }
+[data-theme="dark"] #closeNotes { background: #243243; color: #cfdbe3; }
+[data-theme="dark"] input[type="range"] { --rail: linear-gradient(to right, var(--orange) 0 var(--fill), #33455a var(--fill) 100%); }
+[data-theme="dark"] input[type="range"]::-webkit-slider-thumb { border-color: #fff3ea; }
+[data-theme="dark"] .scale-ticks span::before { background: #506374; }
+[data-theme="dark"] .legend, [data-theme="dark"] .bar-label > span { color: var(--muted); }
+[data-theme="dark"] .verdict { background: #263647; color: #cfdbe3; }
+[data-theme="dark"] .verdict.positive { background: #173c33; color: var(--green); }
+[data-theme="dark"] .verdict.negative { background: #46262a; color: var(--danger); }
+[data-theme="dark"] .explain h3 span { background: #1d4448; }
+[data-theme="dark"] .sheet-nav button { color: #a5b5c2; }
+[data-theme="dark"] .sheet-nav [aria-pressed="true"] { color: var(--ink-teal); }
+[data-theme="dark"] :is(.sheet-body p, .sheet-body li) { color: #bdcad4; }
+[data-theme="dark"] .sheet-body .quiet { background: #3d2a20; color: #ffc9a8; }
+[data-theme="dark"] .run-tests { background: #74dcd5; color: #0d2c33; }
+[data-theme="dark"] .run-tests:hover { background: #a3ece7; }
+[data-theme="dark"] .scene { background: #2a2d63; }
+[data-theme="dark"] .arm-state, [data-theme="dark"] .transport button { background: #141c33e6; color: #e9f0f5; }
+[data-theme="dark"] .transport button:hover:enabled { background: #2a3558; }
+[data-theme="dark"] .arm-state { color: #8be8c0; }
+[data-theme="dark"] .arm-state[data-state="unstable"] { background: #43202be6; color: #ffb3a3; }
+[data-theme="dark"] .arm-state[data-state="paused"] { color: #cfdbe3; }
+
+/* Scene controls and overlay. The entire mechanism uses one isotropic scale. */
+:root {
+  --violet: #8838b2;
+  --plum: #71269b;
+  --oval: #ae29bb;
+  --oval-wash: #f5edff;
+  --paper: #fff;
+  --skyline: #184657;
+  --clock-shadow: #042c46;
+  --chart-limit: #bf493e;
+}
+[data-theme="dark"] {
+  --violet: #de9ffa;
+  --plum: #e8bcff;
+  --oval: #f494ff;
+  --oval-wash: #352c46;
+  --paper: #18222f;
+  --skyline: #9beafc;
+  --clock-shadow: #061328;
+  --chart-limit: #ff9889;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.scene { background-color: #1883a2; touch-action: none; }
+.scene:focus-visible { outline: 4px solid var(--teal); outline-offset: 3px; }
+.scene[data-cursor="ready"] { cursor: grab; }
+.scene[data-cursor="working"] { cursor: grabbing; }
+.scene[data-cursor="off"] { cursor: default; }
+.arm-state { pointer-events: none; }
+.arm-state[data-state="singular"] { background: #fbecff; color: #6a167e; }
+.arm-state[data-state="singular"] .light { background: #a52ec6; box-shadow: 0 0 0 3px #9226b61f; }
+[data-theme="dark"] .arm-state[data-state="singular"] { color: #f4cfff; background: #3c184eeb; }
+[data-theme="dark"] .arm-state[data-state="singular"] .light { background: #ee9aff; }
+.telemetry { bottom: 4.5%; text-shadow: 0 2px 5px var(--clock-shadow); }
+.reading { min-width: 0; }
+.reading + .reading { margin-left: clamp(14px,2vw,32px); padding-left: clamp(14px,2vw,32px); }
+.reading small { font-size: .65em; margin-left: 4px; letter-spacing: 0; }
+.reading strong.is-high { color: #ffb593; }
+.clock { white-space: nowrap; }
+#dragCue {
+  position: absolute;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  background: #163347f5;
+  color: white;
+  font-size: 14px;
+  font-weight: 690;
+  border-radius: 10px;
+  box-shadow: 0 3px 9px #0b294b24;
+  padding: 9px 13px;
+  user-select: none;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+#dragCue::before { content: ""; background: #163347f5; position: absolute; right: 100%; width: 8px; height: 14px; clip-path: polygon(100% 0,100% 100%,0 50%); }
+#dragCue .icon { color: #72f4e6; width: 19px; height: 19px; }
+[data-theme="dark"] #dragCue { background: #ecfffe; color: #132b42; }
+[data-theme="dark"] #dragCue::before { background: #ecfffe; }
+[data-theme="dark"] #dragCue .icon { color: #04626b; }
+#endShade { position: absolute; inset: 0; background: linear-gradient(0deg,#032037eb,#042a42a0 11%,transparent 26%); pointer-events: none; }
+[data-theme="dark"] #endShade { background: linear-gradient(0deg,#070f2aeb,#091735a6 11%,transparent 26%); }
+#dampingLabel { display: inline-flex; gap: 6px; align-items: center; }
+#dampingLabel i { font-weight: 470; font-style: normal; color: var(--muted); font-size: .92em; }
+#damping:disabled { opacity: .62; cursor: not-allowed; }
+.limit-value { color: var(--ink); font-weight: 660; white-space: nowrap; }
+.fixed { flex-wrap: wrap; gap: 7px; }
+#pathAction .icon { fill: none; }
+#pathAction { padding: 0 10px; }
+#pathAction:disabled { opacity: .6; }
+.plot .legend .limit-mark { background: repeating-linear-gradient(to right, var(--chart-limit) 0 2px,transparent 2px 5px); height: 2px; }
+.plot .legend .seen { background: repeating-linear-gradient(to right, var(--chart-second) 0 6px,transparent 6px 9px); }
+.plot .legend .actual { background: var(--chart-first); }
+.legend i { flex-shrink: 0; }
+.oval-heading .icon, .violet { color: var(--violet); }
+.ellipse-grid { display: flex; align-items: center; gap: 7%; justify-content: space-between; }
+.ellipse-readouts { flex: 1; display: grid; gap: 10px; }
+.ellipse-readouts > div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.ellipse-readouts span { color: var(--muted); font-size: 14px; }
+.ellipse-readouts strong { font-weight: 690; font-size: 19px; letter-spacing: -.035em; white-space: nowrap; }
+.ellipse-readouts small { font-size: 13px; font-weight: 530; letter-spacing: 0; }
+#dial { height: clamp(91px, 12.8vh, 126px); width: auto; aspect-ratio: 1; flex-shrink: 0; }
+#ellipsePanel { gap: 10px; }
+#ellipseCaption { display: block; font-size: 13.5px; color: var(--muted); }
+#ellipseCaption.found { color: var(--plum); font-weight: 620; }
+#scorePanel, #matrixPanel { gap: 10px; }
+.score-metrics { gap: 10px; }
+.score-metrics .limit-line { flex-wrap: wrap; gap: 1px 4px; }
+.score-metrics .limit-line b { font-size: 15px; }
+#judgeCaption { font-size: 14px; }
+.matrix-row { display: flex; gap: 16px; justify-content: center; align-items: center; margin-block: 4px; }
+.matrix-row .letter { font-size: 25px; font-family: 'Cambria Math',serif; font-style: italic; }
+.matrix { position: relative; display: grid; grid-template-columns: auto auto; gap: 6px 16px; text-align: right; padding: 5px 14px; font: 560 16px/1.35 ui-monospace, Consolas, monospace; }
+.matrix::before, .matrix::after { content: ""; position: absolute; top: 0; bottom: 0; width: 7px; border: solid var(--teal); }
+.matrix::before { left: 0; border-width: 2px 0 2px 2px; }
+.matrix::after { right: 0; border-width: 2px 2px 2px 0; }
+#detValue { color: var(--ink-teal); font-weight: 700; letter-spacing: -.025em; font-size: 18px; }
+.extra .panel-title { align-items: baseline; }
+.extra article p { font-size: 14.5px; }
+.formula { padding-block: 10px; line-height: 1.6; font-family: 'Cambria Math','Times New Roman',serif; font-size: 18px; overflow-wrap: anywhere; }
+.formula sub { font-family: inherit; }
+.formula sup { line-height: 0; }
+.formula + p { margin-top: 2px; }
+#mathMore article > b { font-weight: 650; font-size: 14px; color: var(--ink-teal); display: block; margin-top: 9px; }
+.sheet-body .formula { background: var(--chart-faint); padding: 12px 16px; margin-top: 12px; font-size: 17px; border-radius: 8px; }
+.sheet-body td { vertical-align: top; overflow-wrap: anywhere; line-height: 1.48; }
+.sheet-body .source-table table { table-layout: fixed; }
+.sheet-body .source-table th:first-child { width: 33%; }
+.sheet-body .license { font-size: 13px; color: var(--muted); }
+.sheet-body code { overflow-wrap: anywhere; font-size: .92em; }
+.sheet-body li::marker { color: var(--teal); }
+.summary-line { font-weight: 640; }
+#runTests { min-height: 42px; }
+#testResults:empty { display: none; }
+#best { flex-shrink: 0; }
+@media (max-height: 760px) and (min-width: 861px) {
+  #dial { height: 82px; }
+  #ellipsePanel { gap: 5px; }
+  .telemetry { bottom: 4%; }
+  #scorePanel, #matrixPanel { gap: 7px; }
+  .matrix-row { margin: 0; }
+}
+@media (min-width: 861px) and (max-width: 1110px) {
+  .plot .legend { gap: 10px; font-size: 12px; }
+  .plot .legend i { width: 17px; }
+  .plot h2 { font-size: 16px; }
+  #dragCue { font-size: 12px; padding: 7px 9px; }
+  .reading + .reading { padding-left: 14px; margin-left: 14px; }
+  .clock { font-size: 13px; }
+  .ellipse-grid { gap: 5%; }
+  .ellipse-readouts strong { font-size: 17px; }
+  #dial { height: 90px; }
+}
+@media (max-width: 860px) {
+  .controls { gap: 14px; }
+  .intro p { max-width: 62ch; }
+  .ellipse-grid { justify-content: stretch; gap: 9%; }
+  .ellipse-readouts { max-width: 380px; }
+  #dial { height: 95px; }
+  #ellipsePanel { gap: 6px; }
+  .top-inner .tools { justify-self: end; }
+}
+@media (max-width: 580px) {
+  #dragCue { gap: 4px; padding: 6px 8px; font-size: 12px; border-radius: 8px; }
+  #dragCue .icon { width: 15px; height: 15px; }
+  .reading + .reading { padding-left: 10px; margin-left: 10px; }
+  .reading small { margin-left: 2px; font-size: 11px; }
+  .clock { align-self: flex-end; font-size: 12px; }
+  .telemetry { left: 13px; right: 13px; bottom: 10px; }
+  .reading strong { font-size: 18px; }
+  .plot .panel-title { flex-wrap: wrap; }
+  .plot .legend { gap: 12px; }
+  .plot .legend i { width: 18px; }
+  .ellipse-grid { gap: 7%; }
+  .controls { gap: 11px; }
+  #controlHeading { font-size: 19px; }
+  #dampingValue { font-size: 26px; }
+  .ellipse-readouts strong { font-size: 17px; }
+  #dial { height: 81px; }
+  #ellipseCaption { font-size: 13px; }
+  .sheet-body .formula { padding: 10px; font-size: 16px; }
+  .sheet-body .source-table th:first-child { width: 36%; }
+  .test-actions { gap: 12px; }
+  .sheet-body { padding: 15px; scrollbar-gutter: auto; }
+  .extra .panel-title { gap: 7px; }
+  #pathAction { min-height: 47px; }
+  .action-label { gap: 7px; }
+  .action-label .icon { width: 21px; height: 21px; }
+}
+@media (max-width: 448px) {
+  .plot { gap: 9px; }
+  .plot .panel-title { align-items: start; flex-direction: column; gap: 7px; }
+  .plot h2 .icon { display: inline; }
+  .clock .icon { display: none; }
+  .scene-bar { inset: 10px 11px auto; }
+}
+@media (max-width: 380px) {
+  .reading + .reading { padding-left: 7px; margin-left: 7px; }
+  .reading strong { font-size: 16px; }
+  .reading > span, .reading small { font-size: 10.5px; }
+  .telemetry { left: 10px; right: 10px; }
+  .clock { font-size: 11px; }
+  .tools { gap: 5px; }
+  .ellipse-grid { gap: 6%; }
+  .ellipse-readouts span { font-size: 13px; }
+  #dial { height: 72px; }
+  .intro p { font-size: 13px; }
+  .score-metrics .limit-line { font-size: 13px; }
+  .score-metrics .limit-line b { font-size: 14px; }
+  .test-actions { flex-wrap: wrap; }
+}
+@media (max-width: 348px) {
+  h1 { font-size: 16px; gap: 7px; }
+  .mode-nav button { font-size: 11px; padding-inline: 2px; }
+  .sheet-nav { padding-inline: 12px; gap: 13px; }
+  .reading strong { font-size: 15px; }
+  .clock { font-size: 10.5px; }
+  .arm-state { font-size: 11px; }
+  .reading small { font-size: 9.5px; }
+}
+
+.ellipse-readouts strong span { color: inherit; font: inherit; }
+
+#dragCue { white-space: nowrap; }
+.legend .limit-mark { display: inline-block; width: 23px; }
+#chart { display: block; }
+#ellipseState { white-space: nowrap; }
+@media (max-width: 860px) { .legend .limit-mark { width: 18px; } }
+@media (max-width: 420px) { #dragCue { font-size: 11px; padding: 6px; } }
+
+/* A narrow prompt must not cover a velocity radius or a reading. */
+#dragCue[data-short] .icon { display: none; }
+#dragCue[data-short] { font-size: 11px; padding: 6px 7px; }
+@media (max-width: 580px) and (max-height: 605px) {
+  .workspace { grid-template-rows: max(216px, 32vh) auto auto 188px; }
+}
+@media (max-width: 410px) {
+  .scene-bar { inset: 9px 10px auto; }
+  .telemetry { bottom: 9px; }
+  .arm-state { padding: 7px 9px; }
+}
+@media (max-width: 355px) {
+  .reading > span { font-size: 10px; white-space: nowrap; }
+}
+
+</style>
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.7q0-2 1.7-1L20 11q1.5 1 0 2L7.7 20.3q-1.7 1-1.7-1z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.3 7M3.5 4.5V10h5.6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M2.5 4.5q5-1.5 9.5 1.5 4.5-3 9.5-1.5v14q-5-1.5-9.5 1.5-4.5-3-9.5-1.5zM12 6v14"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M9 15q0-1.5-1.8-3.3a6.5 6.5 0 1 1 9.6 0Q15 13.5 15 15z"/></symbol>
+    <symbol id="i-math" viewBox="0 0 24 24"><path d="M4 17.5h.65q2 0 2.4-2.2l2-10Q9.5 3 12 3h1.4M5 9h7m1 5 6 6m0-6-6 6"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6.5 3H18q.4 11.5-6 11.5T6.5 3zM6 5H2.5q0 6.4 5 6.4M18 5h3.5q0 6.4-5 6.4M12 15v3.5M7 21h10M9 21v-2h6v2"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h2m4 0h12"/><circle cx="9" cy="6" r="2.1"/><circle cx="16" cy="12" r="2.1"/><circle cx="7" cy="18" r="2.1"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M1.5 12h4L9 4l5 16 3.5-8h5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1.5"/></symbol>
+    <symbol id="i-progress" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 12 4-4m-9 4h.5m.5-4 .5.5M12 6.5V7m5 5h.5M9 16h6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8"/><path d="M10 2.2h4M12 2.5V5m0 4v5m5.8-6.5 1.5-1.6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6l-6 9q-2 3 2 3h12q4 0 2-3l-6-9V3m-6 11h8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.500 8.500 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.300"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300 19 19M5 19l1.700-1.700M17.300 6.700 19 5"/></symbol>
+    <symbol id="i-oval" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10.5" ry="5.4" transform="rotate(-43 12 12)"/><path d="M8.5 15.5l7-7M10 10l4 4"/></symbol>
+    <symbol id="i-drag" viewBox="0 0 24 24"><path d="M9 12V4a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v3-1a2 2 0 1 1 4 0v6c0 4-2 6-6 6h-1q-4 0-7-4l-4-5q-1-3 2-3l4 4"/></symbol>
+    <symbol id="i-path" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2.5"/><path d="M8 5h6a3.5 3.5 0 0 1 0 7H7a3.5 3.5 0 0 0 0 7h13m-3.5-3.5L20 19l-3.5 3.5"/></symbol>
+    <symbol id="i-matrix" viewBox="0 0 24 24"><path d="M7 3H3v18h4M17 3h4v18h-4M8 9h1m6 0h1m-8 6h1m6 0h1"/></symbol>
+  </defs>
+</svg>
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#153540"/>
+        <path d="M10 28l7-16 12 8M6 30h10" stroke="#ff8a41" stroke-width="5.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="17" cy="12" r="5" fill="#ffad57"/><circle cx="17" cy="12" r="2.3" fill="#153540"/>
+        <path d="M26 25l-.5-4.5L31 17l4 2" stroke="#91f6e0" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="32" cy="24" r="2.4" fill="#ffdd80"/>
+      </svg>
+      The Broken Robot Arm
+    </h1>
+    <nav class="mode-nav" aria-label="Simulation mode">
+      <button data-mode="play" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg> Play</button>
+      <button data-mode="understand" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Understand</button>
+      <button data-mode="mathematics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-math"/></svg> Mathematics</button>
+      <button data-mode="challenge" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg> Challenge</button>
+    </nav>
+    <div class="tools">
+      <button class="theme-switch" id="themeSwitch" type="button" aria-label="Dark mode" aria-pressed="false" title="Light or dark"><svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <button class="notes-launch" id="openNotes" aria-label="Model and tests" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg> <span>Model &amp; tests</span></button>
+    </div>
+  </div>
+</header>
+<noscript>This simulation needs JavaScript enabled in a modern browser. No network connection is needed.</noscript>
+<main class="wrap">
+  <div class="workspace">
+    <section class="scene" id="scene" tabindex="0" aria-label="Underwater arm. Drag the glowing tool or move it with the arrow keys." aria-describedby="inputHelp" data-cursor="ready">
+      <span id="inputHelp" class="visually-hidden">Point to a destination or drag the tool. Arrow keys make small moves. Hold Shift for finer moves. Home requests the origin. Space traces the path. P pauses. R resets.</span>
+
+<svg class="ocean" id="ocean" viewBox="0 0 1120 620" preserveAspectRatio="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .ocean {
+      --lit: #a0f3fb; --aqua: #4bcbe3; --middle: #249fc8; --deep: #1676a4;
+      --dist: #0b80aa; --blue: #12648e; --blue2: #09567e; --blue3: #0c4469;
+      --bed: #1196b2; --edge: #45c1c0; --rock: #0b4564; --rim: #166c82;
+      --green1: #149d99; --green2: #36ccb0; --green3: #006777;
+      --coral1: #ff8c76; --coral2: #e15e71; --coral3: #ffbf89;
+      --rays: .23; --surface: .60; --fry: #137ca0; --dots: #ddffff;
+    }
+    [data-theme="dark"] .ocean {
+      --lit: #207da7; --aqua: #155683; --middle: #213d72; --deep: #151e4d;
+      --dist: #202e67; --blue: #1c2657; --blue2: #161e4e; --blue3: #12193d;
+      --bed: #164c78; --edge: #277394; --rock: #101739; --rim: #263768;
+      --green1: #087c91; --green2: #39bfc0; --green3: #124468;
+      --coral1: #ee78bc; --coral2: #ac4d9b; --coral3: #ffb59f;
+      --rays: .13; --surface: .26; --fry: #102955; --dots: #9dfff8;
+    }
+  </style>
+  <defs>
+    <linearGradient id="waterColumn" x2="0" y2="1">
+      <stop stop-color="var(--lit)"/><stop offset=".28" stop-color="var(--aqua)"/>
+      <stop offset=".72" stop-color="var(--middle)"/><stop offset="1" stop-color="var(--deep)"/>
+    </linearGradient>
+    <linearGradient id="seabed" x2="0" y2="1">
+      <stop stop-color="var(--edge)"/><stop offset=".32" stop-color="var(--bed)"/><stop offset=".89" stop-color="var(--blue2)"/><stop offset="1" stop-color="var(--blue3)"/>
+    </linearGradient>
+    <linearGradient id="sunrays" x2="0.25" y2="1">
+      <stop stop-color="#ffffe5"/><stop offset=".5" stop-color="#e2fff8" stop-opacity=".54"/><stop offset="1" stop-color="#ddffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="seaVignette" cx=".52" cy=".34" r=".72">
+      <stop offset=".25" stop-color="#0e3b6f" stop-opacity="0"/><stop offset="1" stop-color="#01243f" stop-opacity=".46"/>
+    </radialGradient>
+    <linearGradient id="reefFace" x2=".3" y2="1">
+      <stop stop-color="var(--rim)"/><stop offset=".5" stop-color="var(--rock)"/><stop offset="1" stop-color="var(--blue3)"/>
+    </linearGradient>
+    <linearGradient id="coralGlow" x2="0" y2="1">
+      <stop stop-color="var(--coral3)"/><stop offset=".27" stop-color="var(--coral1)"/><stop offset="1" stop-color="var(--coral2)"/>
+    </linearGradient>
+    <linearGradient id="seaLeaf" x2=".2" y2="1">
+      <stop stop-color="var(--green2)"/><stop offset=".48" stop-color="var(--green1)"/><stop offset="1" stop-color="var(--green3)"/>
+    </linearGradient>
+    <radialGradient id="air" cx=".46" cy=".54" r=".55">
+      <stop stop-color="#d5fffd" stop-opacity="0"/><stop offset=".71" stop-color="#b2fdff" stop-opacity=".11"/><stop offset="1" stop-color="#d2ffff" stop-opacity=".57"/>
+    </radialGradient>
+    <g id="bubble">
+      <circle r="10" fill="url(#air)" stroke="#e5ffff" stroke-width=".9" stroke-opacity=".76"/>
+      <path d="M-6-3q1-3 5-4M3 7l2-1" fill="none" stroke="#edffff" stroke-width="2.1" stroke-linecap="round"/>
+    </g>
+    <path id="minnow" d="M-26-10l10 5Q4-23 24-4Q11 15-16 0l-10 7 2-9z"/>
+    <g id="leafy">
+      <path d="M-8 0c8-31-13-49-22-77-9-30 8-71 24-86-15 46 8 53 11 90 2 25-10 38-4 71M0 0c3-23 10-46 8-73-2-26 8-45 20-60-6 24 9 43 4 69C25-30 9-28 8 0M-7 0c7-28-21-25-36-49-7-11-8-23-6-36 10 24 33 23 40 44L0 0z"/>
+    </g>
+    <g id="fan">
+      <path d="M0 0Q-9-12-32-18T-74-59q28-7 54 23c-21-28-35-60-14-92-1 29 31 42 29 82 6-56 29-61 43-67 7 24-5 47-23 67 27-20 33-13 52-32 2 32-24 47-36 50C15-24 6-13 5 0Z"/>
+    </g>
+    <g id="elkhorn" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="currentColor" stroke-width="20" d="M-2 1C8-25-16-38-11-70s25-35 17-63M-11-49c-42-2-55-29-45-50M4-21c14-32 41-8 53-52"/>
+      <path stroke="currentColor" stroke-width="12" d="M43-50c-18-17 2-32-3-45M53-63q26-10 20-42M-1-94q27-16 21-57M2-112q-39-9-26-47M-3-88q-28-6-28-28M-49-68q16-8 13-22M-51-75q-37-13-31-47M-55-93q-12-18 4-40"/>
+    </g>
+    <g id="fern">
+      <path fill="url(#seaLeaf)" d="M-3 0q-3-52 2-92t-1-83c37 40-4 76 17 120C24-91 52-92 61-136c21 57-32 87-37 136M3 0Q-7-75-44-85c-15-4-31-20-42-42C-93-53-23-55-16 0Z"/>
+      <path stroke="var(--green2)" stroke-width="2.5" opacity=".65" d="M-10-4q-2-50-45-69M7-8Q4-55 6-119M15-6q-2-41 29-77" fill="none"/>
+    </g>
+    <g id="coral">
+      <use href="#elkhorn" style="color:var(--coral2)"/>
+      <g fill="none" stroke="url(#coralGlow)" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 -3)">
+        <path stroke-width="15" d="M-2 1C8-25-16-38-11-70s25-35 17-63M-11-49c-42-2-55-29-45-50M4-21c14-32 41-8 53-52"/>
+        <path stroke-width="9" d="M43-50c-18-17 2-32-3-45M53-63q26-10 20-42M-1-94q27-16 21-57M2-112q-39-9-26-47M-3-88q-28-6-28-28M-49-68q16-8 13-22M-51-75q-37-13-31-47M-55-93q-12-18 4-40"/>
+      </g>
+    </g>
+    <g id="stone">
+      <path fill="url(#reefFace)" d="M-85 8Q-88-24-60-32q3-20 30-25t53 6q23-8 49 26 19 2 22 34z"/>
+      <path fill="var(--rim)" d="M-66-28q13-9 21-8-6-18 34-18 31 0 52 17-30-8-41-3l-11-3q-33-1-55 15"/>
+    </g>
+    <g id="littleFish">
+      <path fill="#e16c39" d="M17 5q17-14 22-9l-1 17 1 9q-7 3-22-9zM-13-6q10-20 23-10l10 17M-8 18q15 16 21-3z"/>
+      <path fill="#ffb748" d="M-39 6q22-30 61-1l1 4q-28 25-61 2z"/>
+      <path fill="#ff803d" d="M-39 6q19-25 40-13C-14-2-9 12 7 18q-26 12-45-7z"/>
+      <path fill="#fff6da" d="M-18-6q5-3 10-3-15 18 5 30h-10q-15-9-5-27M8-5l7 4q-6 7 1 14l-7 4Q0 8 8-5"/>
+      <path fill="#cc693b" d="M-7 10Q1 1 8 12q-9 6-15-2z"/>
+      <circle cx="-27" cy="5" r="4.2" fill="#fff5d7"/><circle cx="-28" cy="5" r="2.8" fill="#14355a"/>
+      <path d="M-37 11q5 3 8 0" stroke="#8e363c" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+    </g>
+    <g id="angelFish">
+      <path fill="#f57e35" d="M-33-6q0-19 30-30 19-6 20-13 2 19-7 29L15-7 23 0Q44-19 55-14q-8 17-1 35-18 1-29-12L4 20q0 19 7 25-30-9-35-30Z"/>
+      <path fill="#ffd34c" d="M-44 5q30-52 75-7v7Q0 30-20 23-34 18-44 5"/>
+      <path fill="#ffef94" d="M-40 1Q-15-36 27-2-10-18-40 1"/>
+      <path fill="#17708a" d="M-17-18l11-3Q8 2-9 24l-11-1Q-3 4-17-18M8-17l9 4q12 9 4 26l-12 5q12-17-1-35"/>
+      <path fill="#f5843b" d="M-8 12q9-17 22-1-10 9-22 1"/>
+      <circle cx="-27" cy="1" r="5" fill="#fff"/><circle cx="-29" cy="1" r="3.7" fill="#153951"/>
+      <path d="M-39 9q6 4 10-1" stroke="#934a24" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <rect width="1120" height="620" fill="url(#waterColumn)"/>
+  <g fill="url(#sunrays)" opacity="var(--rays)">
+    <path d="M116-5h62L-20 270V153zM301 0h186L70 480H-80zM506 0h40L261 400h-69zM601-5h66L487 496H308zM671-8h25L607 434h-74zM734 0h93l107 533H699zM860 0h16l162 448h-63zM920 0h150l90 167v279z"/>
+    <path d="M96 0h43L0 160V90zM355 12h25L15 435h-62zM533-6h57l-251 400H208zM586 31h17L433 423h-88zM753-5h21v357h-67zM858 16h36l150 366h-54z" opacity=".52"/>
+  </g>
+  <g id="ripples" fill="#e3fffa" opacity="var(--surface)">
+    <path d="M0 0h1120v24l-75-1-45-8-85 8-87-1-63 10-163-10-75 6-78-11-95 7-66-5-64 8-85-12L0 27Z"/>
+    <path d="M0 42l47-9 79-5 53 8-78 4-59 11zm203-6 61-7 48 2-13 5-68 4zm122-3 63-5 53 3 21-7 77 14-107 4zm217 9 48-12 93 1-38 5 20 8zm184 3 53-12 37 7 85-6 31 3-11 9-111 1-54 8zm232-6 68-14 94 11v14l-62-6-32-7z" opacity=".66"/>
+    <path d="M104 60q34-11 74-3l59-5-13 8-83 2-41 6zm152-6 48-8 30 4-46 5zm64 21 36-12 42-3 53 5-73 1zm123-24 81-7 15 5-58 8zm51 23 93-25 61 4-17 7-37-2zm159 7 86-18 43 4-106 16zm147-22 65-4 62-5-28 8-52 7zm130 8 42-10 64-5 39 9-79 1-41 13z" opacity=".43"/>
+  </g>
+  <g fill="var(--dist)" opacity=".51">
+    <path d="M0 238Q79 214 137 320t124 59q55-23 110 15t113 39q82-42 145-15 42-39 108-24 65-79 105-53 63 19 120-72 65-100 158-69v375H0Z"/>
+    <use href="#leafy" transform="translate(155 352) rotate(9) scale(1.15)"/>
+      <use href="#fan" transform="translate(195 363) rotate(-10) scale(0.64)"/>
+      <use href="#fan" transform="translate(242 388) rotate(22) scale(0.9)"/>
+      <use href="#leafy" transform="translate(430 436) rotate(-8) scale(0.6)"/>
+      <use href="#leafy" transform="translate(468 448) rotate(31) scale(0.54)"/>
+      <use href="#fan" transform="translate(830 370) rotate(15) scale(0.82)"/>
+      <use href="#leafy" transform="translate(875 370) rotate(-8) scale(0.74)"/>
+      <use href="#leafy" transform="translate(953 329) rotate(9) scale(0.84)"/>
+      <use href="#fan" transform="translate(676 436) rotate(-9) scale(0.75)"/>
+  </g>
+  <g fill="var(--dots)" opacity=".58">
+      <circle cx="942" cy="93" r="1"/><circle cx="1101" cy="116" r="1.25"/><circle cx="987" cy="183" r="2.5"/><circle cx="22" cy="257" r="1"/><circle cx="992" cy="299" r="2.5"/><circle cx="778" cy="286" r="1"/>
+      <circle cx="1049" cy="20" r="2.5"/><circle cx="659" cy="337" r="1.25"/><circle cx="864" cy="382" r="2.5"/><circle cx="615" cy="190" r="1.25"/><circle cx="955" cy="81" r="0.7"/><circle cx="94" cy="330" r="1"/>
+      <circle cx="57" cy="69" r="1"/><circle cx="175" cy="35" r="1.25"/><circle cx="397" cy="62" r="1.25"/><circle cx="472" cy="389" r="0.7"/><circle cx="464" cy="21" r="2.5"/><circle cx="105" cy="48" r="2.5"/>
+      <circle cx="27" cy="352" r="1.25"/><circle cx="687" cy="197" r="2"/><circle cx="1011" cy="412" r="0.7"/><circle cx="735" cy="455" r="1"/><circle cx="762" cy="424" r="1.25"/><circle cx="873" cy="156" r="2"/>
+      <circle cx="622" cy="329" r="1"/><circle cx="592" cy="86" r="1"/><circle cx="693" cy="356" r="2.5"/><circle cx="885" cy="346" r="1.25"/><circle cx="552" cy="349" r="2"/><circle cx="704" cy="84" r="1.25"/>
+      <circle cx="1084" cy="226" r="2"/><circle cx="163" cy="246" r="2.5"/><circle cx="1008" cy="179" r="1.25"/><circle cx="264" cy="85" r="2"/><circle cx="26" cy="113" r="1"/><circle cx="811" cy="110" r="1"/>
+      <circle cx="555" cy="204" r="2"/><circle cx="650" cy="460" r="1.25"/><circle cx="521" cy="328" r="0.7"/><circle cx="711" cy="131" r="2"/><circle cx="498" cy="265" r="1"/><circle cx="631" cy="395" r="2.5"/>
+      <circle cx="220" cy="336" r="1"/><circle cx="486" cy="417" r="1.25"/><circle cx="822" cy="401" r="1"/><circle cx="641" cy="259" r="1"/><circle cx="325" cy="319" r="1.25"/><circle cx="493" cy="298" r="2.5"/>
+      <circle cx="1109" cy="214" r="1"/><circle cx="186" cy="86" r="1.25"/><circle cx="386" cy="166" r="1.25"/><circle cx="933" cy="171" r="1"/><circle cx="42" cy="362" r="2"/><circle cx="209" cy="177" r="2"/>
+      <circle cx="1053" cy="243" r="1.25"/><circle cx="1084" cy="172" r="2.5"/><circle cx="483" cy="101" r="0.7"/><circle cx="924" cy="95" r="1.25"/><circle cx="522" cy="193" r="2"/><circle cx="290" cy="294" r="1.25"/>
+      <circle cx="154" cy="74" r="2.5"/><circle cx="368" cy="269" r="0.7"/><circle cx="627" cy="367" r="1"/><circle cx="468" cy="102" r="0.7"/><circle cx="1038" cy="219" r="1.25"/><circle cx="517" cy="145" r="1.25"/>
+      <circle cx="176" cy="63" r="1.25"/><circle cx="544" cy="130" r="1.25"/><circle cx="170" cy="414" r="2"/><circle cx="199" cy="342" r="1"/><circle cx="435" cy="40" r="0.7"/><circle cx="504" cy="279" r="2.5"/>
+      <circle cx="88" cy="397" r="1.25"/><circle cx="41" cy="108" r="1.25"/><circle cx="669" cy="258" r="2.5"/><circle cx="85" cy="179" r="1.25"/><circle cx="856" cy="196" r="1"/><circle cx="996" cy="100" r="2"/>
+      <circle cx="667" cy="65" r="1"/><circle cx="763" cy="313" r="1.25"/><circle cx="95" cy="368" r="1.25"/><circle cx="885" cy="79" r="1"/><circle cx="269" cy="114" r="2"/><circle cx="126" cy="171" r="1"/>
+      <circle cx="233" cy="60" r="1"/><circle cx="826" cy="421" r="1.25"/><circle cx="329" cy="102" r="1.25"/><circle cx="682" cy="433" r="2.5"/><circle cx="920" cy="242" r="2"/><circle cx="127" cy="326" r="1"/>
+      <circle cx="407" cy="435" r="0.7"/><circle cx="702" cy="167" r="2.5"/><circle cx="363" cy="211" r="2"/><circle cx="16" cy="191" r="1.25"/><circle cx="264" cy="131" r="1"/><circle cx="1021" cy="96" r="2.5"/>
+  </g>
+  <g fill="var(--fry)" opacity=".62">
+      <use href="#minnow" transform="translate(805 131) rotate(4) scale(0.44)"/>
+      <use href="#minnow" transform="translate(777 109) rotate(-8) scale(0.32)"/>
+      <use href="#minnow" transform="translate(774 153) rotate(5) scale(0.34)"/>
+      <use href="#minnow" transform="translate(746 143) rotate(8) scale(0.28)"/>
+      <use href="#minnow" transform="translate(709 118) rotate(-1) scale(0.32)"/>
+      <use href="#minnow" transform="translate(756 92) rotate(2) scale(0.27)"/>
+      <use href="#minnow" transform="translate(828 110) rotate(-8) scale(0.25)"/>
+      <use href="#minnow" transform="translate(845 142) rotate(1) scale(0.19)"/>
+      <use href="#minnow" transform="translate(158 315) rotate(3) scale(0.27)"/>
+      <use href="#minnow" transform="translate(187 300) rotate(-9) scale(0.34)"/>
+      <use href="#minnow" transform="translate(216 318) rotate(3) scale(0.48)"/>
+      <use href="#minnow" transform="translate(178 331) rotate(-6) scale(0.2)"/>
+      <use href="#minnow" transform="translate(232 284) rotate(-8) scale(0.34)"/>
+      <use href="#minnow" transform="translate(512 411) rotate(3) scale(0.26)"/>
+      <use href="#minnow" transform="translate(535 385) rotate(-7) scale(0.21)"/>
+  </g>
+  <g fill="var(--blue)" opacity=".6">
+    <path d="M0 295q67 13 139 87l141 65 189 23q107 10 202-15l233-35q66-1 85-57t131-98v300H0Z"/>
+    <use href="#fan" transform="translate(109 387) rotate(-18) scale(1.18)"/>
+      <use href="#leafy" transform="translate(165 445) rotate(17) scale(0.7)"/>
+      <use href="#leafy" transform="translate(522 481) rotate(6) scale(0.53)"/>
+      <use href="#fan" transform="translate(584 475) rotate(-6) scale(0.41)"/>
+      <use href="#leafy" transform="translate(817 446) rotate(-9) scale(0.54)"/>
+      <use href="#fan" transform="translate(918 435) rotate(14) scale(0.62)"/>
+      <use href="#leafy" transform="translate(1003 433) rotate(19) scale(1.13)"/>
+      <use href="#leafy" transform="translate(1098 402) rotate(10) scale(1.34)"/>
+  </g>
+  <path d="M0 445c169 12 279 23 429 20s186-17 290-10 249-31 401-44v209H0Z" fill="url(#seabed)"/>
+  <path d="M0 451c112-3 346 37 462 26l207-17-92 25 276-35 99 2 168-34v38l-129-2-15 7-208 18 57 1-234 28-108-6-86 4z" fill="var(--edge)" opacity=".52"/>
+  <path fill="var(--edge)" opacity=".75" d="M540 525l115-13 33 2 179-19 59 5-91 11 7-6-99 13-170 11zm38-32 81-6 10 2-97 8zm173-26 82-10 75 2-122 11zm-616-16 126 8 24 4-155-3z"/>
+  <path d="M0 313q31-3 47 7t47 71q65-10 97 76l53 70h-244zm1120 14q-29 3-46 42t-47 49q-30 17-78 18-43 7-64 41l-50 25 285 48z" fill="var(--blue2)"/>
+  <rect width="1120" height="620" fill="url(#seaVignette)"/>
+  <g id="outerReef" fill="var(--green3)">
+    <use href="#leafy" transform="translate(41 409) rotate(-12) scale(1.33)"/>
+    <use href="#leafy" transform="translate(1074 399) rotate(18) scale(1.52)"/>
+    <use href="#stone" transform="translate(1057 454) scale(1.6 1.55)"/>
+    <use href="#stone" transform="translate(91 441) scale(1.15 1.4)"/>
+    <use href="#fern" transform="translate(40 429) rotate(-9) scale(0.92)"/>
+      <use href="#coral" transform="translate(121 468) rotate(10) scale(0.67)"/>
+      <use href="#fern" transform="translate(1093 416) rotate(17) scale(0.9)"/>
+      <use href="#coral" transform="translate(1017 477) rotate(-4) scale(0.94)"/>
+      <use href="#fern" transform="translate(926 486) rotate(-28) scale(0.51)"/>
+      <use href="#stone" transform="translate(1040 507) rotate(-8) scale(1.12)"/>
+      <use href="#stone" transform="translate(41 466) rotate(4) scale(1.05)"/>
+      <use href="#fern" transform="translate(164 530) rotate(15) scale(0.56)"/>
+      <use href="#stone" transform="translate(169 542) rotate(6) scale(1.1)"/>
+      <use href="#stone" transform="translate(882 530) rotate(-13) scale(0.67)"/>
+      <use href="#stone" transform="translate(983 517) rotate(-18) scale(1.14)"/>
+  </g>
+  <g id="frontReef">
+    <path d="M0 431l32 7 57 45q92-26 157 74 161 55 343 16l117-19q102 8 152-22t78-27l62-44 122-36v195H0Z" fill="url(#reefFace)"/>
+    <use href="#coral" transform="translate(11 548) rotate(-3) scale(0.72)"/>
+      <use href="#fern" transform="translate(94 594) rotate(-20) scale(0.81)"/>
+      <use href="#fern" transform="translate(1083 551) rotate(10) scale(0.97)"/>
+      <use href="#fern" transform="translate(929 582) rotate(10) scale(0.58)"/>
+      <use href="#coral" transform="translate(818 569) rotate(-12) scale(0.45)"/>
+      <use href="#stone" transform="translate(780 587) rotate(-5) scale(0.64)"/>
+      <use href="#stone" transform="translate(1101 581) rotate(-10) scale(1.29)"/>
+      <use href="#stone" transform="translate(885 594) rotate(7) scale(0.71)"/>
+    <path d="M0 532q71-13 125 37 116-27 243 25l245-19 177 1q70-52 157-21c36-45 99-68 173-55v120H0Z" fill="var(--blue3)"/>
+  </g>
+  <g id="fishAndAir">
+    <g id="reefFish">
+      <use href="#littleFish" transform="translate(117 208) rotate(9) scale(-.85 .85)"/>
+      <use href="#littleFish" transform="translate(67 251) rotate(-8) scale(-.54 .54)"/>
+      <use href="#angelFish" transform="translate(1003 201) rotate(6) scale(.83)"/>
+      <use href="#angelFish" transform="translate(1061 251) rotate(-12) scale(.52)"/>
+    </g>
+    <g opacity=".8">
+      <use href="#bubble" transform="translate(156 204) scale(0.6)"/>
+      <use href="#bubble" transform="translate(148 186) scale(0.3)"/>
+      <use href="#bubble" transform="translate(159 162) scale(1.0)"/>
+      <use href="#bubble" transform="translate(177 133) scale(0.6)"/>
+      <use href="#bubble" transform="translate(108 134) scale(0.3)"/>
+      <use href="#bubble" transform="translate(82 279) scale(0.5)"/>
+      <use href="#bubble" transform="translate(261 217) scale(0.7)"/>
+      <use href="#bubble" transform="translate(280 245) scale(0.3)"/>
+      <use href="#bubble" transform="translate(245 177) scale(0.3)"/>
+      <use href="#bubble" transform="translate(395 369) scale(0.5)"/>
+      <use href="#bubble" transform="translate(418 349) scale(0.3)"/>
+      <use href="#bubble" transform="translate(431 317) scale(0.9)"/>
+      <use href="#bubble" transform="translate(404 298) scale(0.3)"/>
+      <use href="#bubble" transform="translate(690 445) scale(0.3)"/>
+      <use href="#bubble" transform="translate(656 425) scale(0.6)"/>
+      <use href="#bubble" transform="translate(638 408) scale(0.2)"/>
+      <use href="#bubble" transform="translate(973 394) scale(0.8)"/>
+      <use href="#bubble" transform="translate(964 376) scale(0.3)"/>
+      <use href="#bubble" transform="translate(973 354) scale(0.4)"/>
+      <use href="#bubble" transform="translate(950 338) scale(0.7)"/>
+      <use href="#bubble" transform="translate(958 191) scale(0.5)"/>
+      <use href="#bubble" transform="translate(965 173) scale(0.3)"/>
+      <use href="#bubble" transform="translate(940 147) scale(0.7)"/>
+      <use href="#bubble" transform="translate(936 111) scale(1.1)"/>
+      <use href="#bubble" transform="translate(952 82) scale(0.4)"/>
+    </g>
+  </g>
+</svg>
+
+<svg id="mechanism" class="mechanism" preserveAspectRatio="xMidYMid meet" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs id="armPaint">
+    <linearGradient id="saffron" x2="0" y2="1">
+      <stop stop-color="#fff29d"/><stop offset=".11" stop-color="#ffda54"/><stop offset=".38" stop-color="#ffb52d"/>
+      <stop offset=".7" stop-color="#ff941c"/><stop offset=".71" stop-color="#f67a14"/><stop offset=".96" stop-color="#da5212"/><stop offset="1" stop-color="#ffaf3b"/>
+    </linearGradient>
+    <linearGradient id="copper" x2=".18" y2="1">
+      <stop stop-color="#fff7ba"/><stop offset=".22" stop-color="#ffc941"/><stop offset=".5" stop-color="#ff8c19"/><stop offset=".87" stop-color="#eb5a12"/><stop offset="1" stop-color="#b33514"/>
+    </linearGradient>
+    <linearGradient id="metal" x2=".12" y2="1">
+      <stop stop-color="#b4d1dc"/><stop offset=".11" stop-color="#60798e"/><stop offset=".5" stop-color="#273f56"/>
+      <stop offset=".86" stop-color="#15273f"/><stop offset="1" stop-color="#5b7285"/>
+    </linearGradient>
+    <linearGradient id="alloy" x2=".97" y2=".16">
+      <stop stop-color="#2a4961"/><stop offset=".18" stop-color="#496679"/><stop offset=".28" stop-color="#789caa"/>
+      <stop offset=".45" stop-color="#466677"/><stop offset=".85" stop-color="#273f55"/><stop offset="1" stop-color="#102339"/>
+    </linearGradient>
+    <linearGradient id="porcelain" x2=".19" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".4" stop-color="#f1f9f5"/><stop offset=".68" stop-color="#bacfd9"/>
+      <stop offset=".72" stop-color="#8ca8bc"/><stop offset=".98" stop-color="#66869c"/><stop offset="1" stop-color="#d2ebf3"/>
+    </linearGradient>
+    <linearGradient id="faceGlass" x2=".38" y2="1">
+      <stop stop-color="#437185"/><stop offset=".49" stop-color="#102e46"/><stop offset="1" stop-color="#09203c"/>
+    </linearGradient>
+    <linearGradient id="cable" x2="0" y2="1">
+      <stop stop-color="#8dfff5"/><stop offset=".4" stop-color="#34c9c4"/><stop offset=".81" stop-color="#0e8499"/><stop offset="1" stop-color="#1dc5cc"/>
+    </linearGradient>
+    <radialGradient id="opal" cx=".36" cy=".23" r=".82">
+      <stop stop-color="#edffff"/><stop offset=".2" stop-color="#75ffed"/><stop offset=".66" stop-color="#17cfbe"/><stop offset="1" stop-color="#0584a5"/>
+    </radialGradient>
+    <radialGradient id="lamp" cx=".4" cy=".26" r=".82">
+      <stop stop-color="#fffefb"/><stop offset=".22" stop-color="#fff68d"/><stop offset=".63" stop-color="#ffd739"/>
+      <stop offset="1" stop-color="#f37a10"/>
+    </radialGradient>
+    <radialGradient id="lampGlow">
+      <stop stop-color="#fffda3" stop-opacity=".94"/><stop offset=".51" stop-color="#fff68a" stop-opacity=".46"/><stop offset="1" stop-color="#fff885" stop-opacity="0"/>
+    </radialGradient>
+    <g id="fastener">
+      <circle r="4.6" fill="#0a253e"/><circle r="3.5" fill="url(#porcelain)"/>
+      <path d="M-1.45 1.65l2.9-3.3" stroke="#4d687c" stroke-width="1.4" stroke-linecap="round"/>
+    </g>
+    <g id="clawFinger">
+      <path d="M-64-6l22-17 26-5 14 10-6 7-14-5-12 3-19 18z" fill="url(#metal)" stroke="#0d283f" stroke-width="3"/>
+      <path d="M-42-12l8-10 18-2 12 7-5 4-11-4-12 2-5 7z" fill="url(#porcelain)"/>
+      <path d="M-24-25l10-1 12 8q3 9-8 9l-12-8z" fill="#183347" stroke="#0b233c" stroke-width="2"/>
+      <path d="M-20-23l5-1 10 6" stroke="#7292a0" fill="none" stroke-width="2"/>
+      <circle cx="-36" cy="-15" r="7.5" fill="url(#metal)" stroke="#11293c" stroke-width="2"/>
+      <use href="#fastener" x="-36" y="-15"/>
+    </g>
+    <g id="driveBolt">
+      <circle r="20.5" fill="url(#porcelain)" stroke="#0c293e" stroke-width="2.7"/>
+      <circle r="16" fill="#193a53" stroke="#fff" stroke-opacity=".66" stroke-width="1.3"/>
+      <path d="M-13 2A13 13 0 0 1 2-13M12-5A13 13 0 0 1 3 13" stroke="#4adecd" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M-9 0l4-8H5l4 8-4 8H-5z" fill="url(#metal)" stroke="#102637" stroke-width="2"/>
+      <circle r="4.1" fill="url(#opal)"/>
+    </g>
+  </defs>
+  <g id="stage">
+    <g id="boundary" stroke="#e2ffff" fill="none" stroke-width="1.8" stroke-opacity=".65" stroke-linecap="round" stroke-dasharray="2 8">
+      <path id="rim"/>
+    </g>
+    <g id="courseGuide" style="display:none">
+      <path id="courseBack" stroke="#102e52" stroke-opacity=".65" fill="none" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+      <path id="courseDashes" stroke="#fffcc9" fill="none" stroke-width="3.5" stroke-dasharray="8 9" stroke-linecap="round"/>
+      <g fill="#17364f" stroke="#fffcca" stroke-width="3">
+        <circle id="waypoint0" r="7"/><circle id="waypoint1" r="7"/><circle id="waypoint2" r="7"/>
+      </g>
+    </g>
+    <path id="trackTrail" d="" stroke="#72ffe8" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <!-- The deck and joint housings are decoration. One link is 200 drawing units. -->
+    <g id="robotArt" stroke-linecap="round" stroke-linejoin="round">
+      <g id="dock" transform="scale(1 .84)">
+        <path d="M-76 79l9-26 17-9h100l17 9 9 26z" fill="url(#alloy)" stroke="#0e2638" stroke-width="4"/>
+        <path d="M-56 65l12-27h88l12 27z" fill="url(#copper)" stroke="#1a3142" stroke-width="3"/>
+        <path d="M-47 56h94l7 12H-54z" fill="#173449"/>
+        <path d="M-34 59h19m30 0h19" stroke="#4af6db" stroke-width="3.2"/>
+        <path d="M-86 75q4-8 14-8H72q10 0 14 8l6 14q2 8-7 8H-85q-9 0-7-8z" fill="url(#metal)" stroke="#0e283d" stroke-width="4"/>
+        <path d="M-79 74q3-3 11-3H68q8 0 11 3l3 4H-82z" fill="#88a6b5"/>
+        <path d="M-85 84h170" stroke="#0a2539" stroke-width="5"/>
+        <path d="M-35 69h70l9 21h-88z" fill="url(#saffron)" stroke="#152b42" stroke-width="2.5"/>
+        <path d="M-30 72h12l-8 15h-12zm22 0H4l-8 15h-12zm22 0h12l-8 15H6z" fill="#18374b"/>
+        <use href="#fastener" x="-66" y="81"/><use href="#fastener" x="66" y="81"/>
+        <path d="M-46 47l8-56Q-34-36 0-37 34-36 38-9l8 56z" fill="url(#alloy)" stroke="#09283d" stroke-width="4"/>
+        <path d="M-46 51l12-55h68l12 55z" fill="url(#saffron)" stroke="#102942" stroke-width="3.5"/>
+        <path d="M-29 45h58" stroke="#b34214" stroke-width="4"/>
+        <use href="#fastener" x="-37" y="42"/><use href="#fastener" x="37" y="42"/>
+      </g>
+      <g id="linkOne">
+        <path d="M1 9C26 60 81 55 119 29Q154 7 196 15" fill="none" stroke="#0b243d" stroke-width="14"/>
+        <path d="M1 9C26 60 81 55 119 29Q154 7 196 15" fill="none" stroke="url(#cable)" stroke-width="8"/>
+        <path d="M33-5c26-50 122-41 141-10" fill="none" stroke="#132b41" stroke-width="11"/>
+        <path d="M33-5c26-50 122-41 141-10" fill="none" stroke="#728d9f" stroke-width="4.5"/>
+        <path d="M-4-34l126 10 78-2 3 53-76-2L-2 36z" fill="url(#metal)" stroke="#0a2439" stroke-width="4"/>
+        <path d="M5-32l94-2 67 7 18 8-2 36-19 8-71 6-91 4Z" fill="url(#saffron)" stroke="#12283c" stroke-width="3.5"/>
+        <path d="M16-26l80-3 68 6 11 6-27-2-67-4-64 4z" fill="#ffed8b"/>
+        <path d="M46 29l85-5 30-4-5-3-85 3-26-11z" fill="#b74010" opacity=".62"/>
+        <path d="M102-32l3 60m7-59 3 58" stroke="#823b1c" stroke-width="2.5" fill="none"/>
+        <path d="M106-31l3 58" stroke="#ffea94" stroke-width="4"/>
+        <path d="M43-15h39l12 9v13l-9 9-46 2-5-12 5-15z" fill="#9f420e" stroke="#ffde74" stroke-width="1.6"/>
+        <path d="M44-12h37l9 8v9l-6 7-41 1z" fill="url(#metal)"/>
+        <path d="M58-6l5 12m5-12 5 12m5-12 4 12" stroke="#142b42" stroke-width="5"/>
+        <path d="M131-12h9l10 10-9 12h-9l8-12zm-14 0h8l9 10-8 12h-8l7-12z" fill="#fff8de"/>
+        <use href="#fastener" x="94" y="-21"/><use href="#fastener" x="95" y="19"/>
+        <rect x="158" y="-26" width="18" height="51" rx="4" fill="url(#metal)" stroke="#192f42" stroke-width="2.5"/>
+        <path d="M162-22v40" stroke="#d4ebef" stroke-width="2.2"/>
+      </g>
+      <g id="shoulderCap">
+        <circle r="47" fill="url(#metal)" stroke="#0a263d" stroke-width="4"/>
+        <path d="M-39-20a43 43 0 0 1 79 3" fill="none" stroke="#ccf2f3" stroke-width="2.5"/>
+        <circle r="41.3" fill="url(#copper)" stroke="#122e41" stroke-width="2.8"/>
+        <path d="M-31-18A36 36 0 0 1 23-29" fill="none" stroke="#ffe18a" stroke-width="4"/>
+        <rect x="-37" y="-23" width="74" height="51" rx="23" fill="url(#porcelain)" stroke="#8c350d" stroke-width="2.5"/>
+        <rect x="-33" y="-20" width="66" height="43" rx="20" fill="url(#faceGlass)" stroke="#0c2134" stroke-width="2.3"/>
+        <path d="M-27-6q7-15 29-9" fill="none" stroke="#6baab4" stroke-width="3"/>
+        <g fill="#86ffed">
+          <rect x="-13.5" y="-8" width="7.5" height="13" rx="3.75"/><rect x="9" y="-8" width="7.5" height="13" rx="3.75"/>
+        </g>
+        <path d="M-4 8q6 7 12 0" fill="none" stroke="#92fff3" stroke-width="3.2"/>
+        <path d="M-23 6h4m40 0h4" stroke="#ff956b" stroke-width="2.9"/>
+        <use href="#fastener" x="0" y="-32"/><use href="#fastener" x="0" y="34"/>
+      </g>
+      <g id="linkTwo">
+        <path d="M12-8C46-66 91-12 134-26q19-6 27 14" fill="none" stroke="#112a43" stroke-width="11"/>
+        <path d="M12-8C46-66 91-12 134-26q19-6 27 14" fill="none" stroke="url(#cable)" stroke-width="6"/>
+        <path d="M-5-25l53-3 85 9 5 36-91 11-52-2z" fill="url(#metal)" stroke="#11273e" stroke-width="4.5"/>
+        <path d="M14-30l44 1 45 4q7 1 11 7l4 35-9 5-55 7-33 2z" fill="url(#porcelain)" stroke="#12283e" stroke-width="3.5"/>
+        <path d="M38-25l43 1 28 6-54-1z" fill="#fff"/>
+        <path d="M32-30l24 1 1 58-23 1z" fill="url(#saffron)" stroke="#af5b20" stroke-width="1.6"/>
+        <path d="M58-27l3 54m8-54 3 53" stroke="#638392" stroke-width="1.7"/>
+        <path d="M76-12l25 1q7 0 7 9t-7 10l-26 2z" fill="#123247"/>
+        <path d="M80-5l1 8m8-8 1 8m8-8 1 7" stroke="#44edd9" stroke-width="4.3"/>
+        <use href="#fastener" x="65" y="17"/>
+        <path d="M109-22l19 3 2 36-20 5z" fill="url(#metal)" stroke="#172940" stroke-width="2.8"/>
+        <path d="M115-19l2 34" stroke="#afcad2" stroke-width="2.6"/>
+        <path d="M122-18h16l12 6 1 24-12 6h-17z" fill="url(#saffron)" stroke="#102b42" stroke-width="3"/>
+        <g transform="translate(200 0)">
+          <use href="#clawFinger"/>
+          <use href="#clawFinger" transform="scale(1 -1)"/>
+          <circle cx="-58" r="14" fill="url(#metal)" stroke="#0b2038" stroke-width="3"/>
+          <circle cx="-58" r="9" fill="url(#saffron)" stroke="#10243a" stroke-width="1.5"/>
+          <use href="#fastener" x="-58"/>
+          <circle r="35" fill="url(#lampGlow)" opacity=".62"/>
+          <circle r="16" fill="url(#lamp)" stroke="#914616" stroke-width="2"/>
+          <path d="M0-11l3.4 7.2L11 0 3.4 3.4 0 11-3.4 3.4-11 0l7.6-3.8Z" fill="#fff"/>
+          <path d="M-11-7q3-6 8-6M6 12l3-2" stroke="#ffffef" stroke-width="2" fill="none"/>
+        </g>
+      </g>
+      <g id="elbowCap">
+        <circle r="39.5" fill="url(#metal)" stroke="#0a2339" stroke-width="4.2"/>
+        <circle r="33.6" fill="url(#copper)" stroke="#102e41" stroke-width="2.5"/>
+        <path d="M-24-17A29.4 29.4 0 0 1 9-28" fill="none" stroke="#ffe693" stroke-width="3.5"/>
+        <circle r="23" fill="url(#metal)" stroke="#893811" stroke-width="2.2"/>
+        <use href="#driveBolt"/>
+        <use href="#fastener" x="-28"/><use href="#fastener" x="28"/><use href="#fastener" y="-28"/><use href="#fastener" y="28"/>
+      </g>
+    </g>
+    <g id="atTool">
+      <g id="velocityMap" stroke-linecap="round">
+        <g id="speedOval">
+          <ellipse id="whiteOval" fill="#e87fff" fill-opacity=".10" stroke="#ffffff" stroke-opacity=".94" stroke-width="6.3"/>
+          <ellipse id="colorOval" fill="none" stroke="var(--oval)" stroke-width="3.3"/>
+          <path id="axes" stroke="#fff" stroke-width="1.6" stroke-opacity=".92" stroke-dasharray="3 5"/>
+        </g>
+        <g id="speedLine" style="display:none">
+          <path id="whiteLine" fill="none" stroke="#fff" stroke-width="7"/>
+          <path id="colorLine" fill="none" stroke="var(--oval)" stroke-width="3.6"/>
+        </g>
+        <g fill="var(--oval)" stroke="#fff" stroke-width="2.2">
+          <circle id="longEndA" r="4.6"/><circle id="longEndB" r="4.6"/>
+        </g>
+      </g>
+      <circle id="handleRing" r="22.5" fill="none" stroke="white" stroke-width="2.8" stroke-dasharray="4 5"/>
+    </g>
+    <g id="aimPoint" style="display:none" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path id="gapLine" stroke="#fff794" stroke-width="2.2" stroke-dasharray="2 5"/>
+      <g id="goalMark">
+        <circle r="11.5" stroke="#17304a" stroke-width="6"/>
+        <circle r="11.5" stroke="#fff" stroke-width="2.9"/>
+        <path d="M0-20v9M0 20v-9M-20 0h9M20 0h-9" stroke="#17304a" stroke-width="5"/>
+        <path d="M0-20v9M0 20v-9M-20 0h9M20 0h-9" stroke="#fff5a0" stroke-width="3"/>
+      </g>
+    </g>
+    <g id="pointerTarget" style="display:none" stroke="#fff" fill="#1637526b" stroke-width="2.2">
+      <circle r="9" stroke-dasharray="2 3"/><circle r="2" fill="#fff"/>
+    </g>
+  </g>
+</svg>
+
+      <div id="endShade"></div>
+      <div id="dragCue" aria-hidden="true"><svg class="icon"><use href="#i-drag"/></svg>Drag me</div>
+      <div class="scene-bar">
+        <div class="arm-state" id="statusTag">
+          <span class="light"></span><span id="armStatus" role="status">Ready to move</span>
+        </div>
+        <div class="transport">
+          <button id="pause" title="Pause (P)" aria-label="Pause simulation" aria-keyshortcuts="P" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button id="reset" title="Reset arm, keep damping (R)" aria-label="Reset arm" aria-keyshortcuts="R"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+        </div>
+      </div>
+      <div class="telemetry">
+        <div class="reading"><span id="shoulderHeading">Shoulder</span><strong><span id="shoulderRate">0.00</span><small>rad/s</small></strong></div>
+        <div class="reading"><span id="elbowHeading">Elbow</span><strong><span id="elbowRate">0.00</span><small>rad/s</small></strong></div>
+        <div class="reading"><span id="errorHeading">Tool error</span><strong><span id="toolError">0</span><small>mm</small></strong></div>
+        <div class="clock" aria-label="Motion time"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg> <span id="time">0.00 s</span></div>
+      </div>
+    </section>
+
+    <section class="panel controls" aria-label="Experiment controls">
+      <div class="intro">
+        <h2 id="controlHeading"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg><span id="controlTitle">Arm controls</span></h2>
+        <p id="prompt">Drag the glowing tool. Can you turn the purple oval into a line? Watch the joint speeds as you move.</p>
+      </div>
+      <div id="dampingBlock">
+        <div class="field-line">
+          <label for="damping" id="dampingLabel">Damping <i>λ</i></label>
+          <output for="damping" id="dampingValue"><span id="lambda">0.00</span> <small>m/rad</small></output>
+        </div>
+        <div class="slider">
+          <input id="damping" type="range" min="0" max="0.5" step="0.01" value="0" aria-label="Damping in metres per radian">
+          <div class="scale-ticks" aria-hidden="true"><span>0</span><span>0.1</span><span>0.2</span><span>0.3</span><span>0.4</span><span>0.5</span></div>
+        </div>
+      </div>
+      <div class="fixed">
+        <span><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span id="limitsLabel">Speed limit</span></span>
+        <b class="limit-value" id="limitsText">1 rad/s per joint</b>
+      </div>
+      <button class="cta" id="pathAction" aria-keyshortcuts="Space">
+        <span class="action-label"><svg class="icon" aria-hidden="true"><use href="#i-path"/></svg><span id="actionText">Trace path</span></span><kbd>Space</kbd>
+      </button>
+    </section>
+
+    <section class="panel plot" aria-label="History of both joint speeds">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>Joint speeds</h2>
+        <div class="legend"><span><i class="actual"></i>Shoulder</span><span><i class="seen"></i>Elbow</span><span><i class="limit-mark"></i>Limit</span></div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart" role="img" aria-label="Absolute shoulder and elbow speeds in radians per second over four seconds of motion."></canvas>
+      </div>
+    </section>
+
+    <div class="panel insights">
+      <section id="ellipsePanel" class="mode-panel">
+        <div class="panel-title">
+          <h2 class="oval-heading"><svg class="icon" aria-hidden="true"><use href="#i-oval"/></svg>Speed ellipse</h2>
+          <span class="note" id="ellipseState">At the tool</span>
+        </div>
+        <div class="ellipse-grid">
+          <svg id="dial" viewBox="-60 -60 120 120" role="img" aria-label="Direction and size of the velocity ellipse">
+            <circle r="59.5" fill="var(--oval-wash)"/>
+            <g fill="none" stroke="var(--violet)" stroke-opacity=".28">
+              <circle r="23" stroke-dasharray="2 3"/><circle r="46" stroke-dasharray="2 3"/>
+              <path d="M-54 0H54M0-54V54"/>
+            </g>
+            <g id="dialRotate" stroke="var(--violet)" stroke-linecap="round">
+              <ellipse id="dialOval" fill="var(--violet)" fill-opacity=".17" stroke-width="2.8"/>
+              <path id="dialLine" stroke-width="3.7"/>
+              <path id="dialAxes" stroke-width="1.5" opacity=".84"/>
+            </g>
+            <circle r="3" fill="var(--plum)"/>
+          </svg>
+          <div class="ellipse-readouts">
+            <div><span>Fast axis</span><strong><span id="fastValue">1.62</span> <small>m/s</small></strong></div>
+            <div><span>Slow axis</span><strong><span id="slowValue">0.62</span> <small>m/s</small></strong></div>
+          </div>
+        </div>
+        <p id="ellipseCaption">Longer means faster in that direction.</p>
+      </section>
+
+      <section id="matrixPanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-matrix"/></svg>Jacobian</h2><span class="note">m/rad</span></div>
+        <div class="matrix-row">
+          <span class="letter">J =</span>
+          <div class="matrix" id="jacobian" aria-label="Jacobian matrix, rows x and y, columns shoulder and elbow">
+            <span id="j00"></span><span id="j01"></span><span id="j10"></span><span id="j11"></span>
+          </div>
+        </div>
+        <div class="limit-line"><span>det J</span><strong id="detValue"></strong></div>
+      </section>
+
+      <section id="scorePanel" class="mode-panel" hidden>
+        <div class="panel-title"><h2><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg>Run results</h2><span id="verdict" class="verdict" role="status">Ready</span></div>
+        <div class="score-metrics">
+          <div class="limit-line"><span>Top speed</span><b id="trialSpeed">— / 1 rad/s</b></div>
+          <div class="limit-line"><span>Largest error</span><b id="trialError">— / 60 mm</b></div>
+        </div>
+        <p id="judgeCaption">Keep both readings within the limits for the whole run.</p>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel extra" id="understandMore" hidden>
+    <div class="panel-title"><h2>Where can the hand go?</h2></div>
+    <div class="columns explain">
+      <article>
+        <h3><span>1</span>Try two directions</h3>
+        <p>Keep your elbow still and swing your forearm. Your hand follows a curve. Now drag the tool a little to the right, then up. Which joint works harder?</p>
+      </article>
+      <article>
+        <h3><span>2</span>Read the oval</h3>
+        <p>The purple shape shows speeds, not places the hand can reach. From the centre, a long radius means a fast move. What disappears if the oval becomes a line?</p>
+      </article>
+      <article>
+        <h3><span>3</span>Compare two trips</h3>
+        <p>Trace the same path with two damping settings. The white ring is the target. Can the joints turn more slowly and still put the light exactly in the ring?</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel extra" id="mathMore" hidden>
+    <div class="panel-title"><h2>From joint rates to hand velocity</h2><span class="note">Live values · SI units</span></div>
+    <div class="columns">
+      <article>
+        <h3>Forward kinematics</h3>
+        <div class="formula">x = L₁ cos q₁ + L₂ cos(q₁ + q₂)<br>y = L₁ sin q₁ + L₂ sin(q₁ + q₂)</div>
+        <p>The shoulder angle is absolute. The elbow angle is relative to the first link. Both turn positively anticlockwise.</p>
+        <b id="angleReadout"></b><b id="positionReadout"></b>
+      </article>
+      <article>
+        <h3>Instantaneous motion</h3>
+        <div class="formula">v = J q̇ &nbsp;·&nbsp; J = ∂(x, y) / ∂(q₁, q₂)<br>det J = L₁ L₂ sin q₂</div>
+        <p>The ellipse maps the unit joint-rate disk through J. Its radii are the singular values times 1 rad/s. Compare the short radius with |det J|.</p>
+        <b id="sigmaReadout"></b><b id="conditionReadout"></b>
+      </article>
+      <article>
+        <h3>Damped inverse</h3>
+        <div class="formula">q̇ = Jᵀ(JJᵀ + λ²I)⁻¹v<sub>cmd</sub><br>Gain on axis i = σ<sub>i</sub> / (σ<sub>i</sub>² + λ²)</div>
+        <p>For λ &gt; 0, the controller trades velocity error against joint effort. At zero damping we use exact inverse positions between samples. These are the signed interval rates.</p>
+        <b id="signedReadout"></b><b id="lambdaReadout"></b>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel extra" id="challengeMore" hidden>
+    <div class="panel-title"><h2>Tracking challenge</h2><span class="best" id="best">No passing run yet</span></div>
+    <div class="columns explain">
+      <article><h3><span>1</span>Choose your settings</h3><p>Pick a damping value, then run the course. The controller will chase the white ring along the dotted path. Each run starts from the same pose.</p></article>
+      <article><h3><span>2</span>Or steer it yourself</h3><p>Drag the tool from the starting point to take the controls. Keep the light inside the moving ring. Release to hold your last target. Reset for another try.</p></article>
+      <article><h3><span>3</span>Check both peaks</h3><p>The course takes four seconds. Neither joint may exceed 1 rad/s, and the tool must stay within 60 mm of the moving target. Even a short spike counts.</p></article>
+    </div>
+  </section>
+</main>
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <div class="dialog-head">
+    <h2 id="notesTitle">Model &amp; tests</h2>
+    <button id="closeNotes" aria-label="Close model and tests" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <nav class="sheet-nav" aria-label="Lab notes">
+    <button data-sheet="model" aria-pressed="true">Model</button>
+    <button data-sheet="tests" aria-pressed="false">Tests</button>
+    <button data-sheet="sources" aria-pressed="false">Sources &amp; license</button>
+  </nav>
+  <div id="sheetBody" class="sheet-body" tabindex="0">
+    <section id="modelSheet">
+      <h3>Move the light</h3>
+      <p>Drag the glowing tool or tap a destination. A tiny dashed circle marks a distant request while the arm catches up. Try equal moves in two directions. To compare settings, use <b>Trace path</b> for a repeatable trip. The white ring marks the target and has the same radius as the error limit, and the turquoise trail is the actual tool path.</p>
+      <p>With the scene focused, the arrow keys move the target 50 mm at a time. Hold Shift for 10 mm. <kbd>Home</kbd> requests the origin. <kbd>P</kbd> pauses, <kbd>R</kbd> resets the arm without changing damping. <kbd>Space</kbd> runs or stops a path when the scene has focus. Opening this notebook freezes the experiment.</p>
+      <h3>What the oval measures</h3>
+      <p>Imagine giving the two joints one shared speed budget. It can all go to the shoulder, all to the elbow, or be split. The purple ellipse is the entire set of hand velocities for that budget. Measure from its centre, not across it. It is <b>not</b> a map of places the tool can reach.</p>
+      <div class="formula">‖q̇‖₂ ≤ 1 rad/s &nbsp; → &nbsp; v = J q̇<br>Speed radii = σ₁,₂(J) × 1 rad/s</div>
+      <p>These radii are the fastest and slowest directional maxima. At rank one, the set is a line segment. No joint is broken. A missing instantaneous direction does not rule out a later move after the pose changes. Damping changes the command, not the ellipse at a given pose.</p>
+      <p>The <b>course limit</b> is separate: each joint is checked independently. Its speed box would map to a parallelogram, not this ellipse. Neither limit clips the computed speeds.</p>
+      <h3>Coordinate frame and assumptions</h3>
+      <ul>
+        <li>Two rigid, equal links in one plane. Both joints rotate without stops. The shoulder is fixed at the origin, x points right and y up. q₁ is measured from +x; q₂ is relative to link 1. Angles are in radians internally.</li>
+        <li>The centre of the light is the mathematical endpoint. The claws, stand, water and cable are artwork. No tool offset, orientation task, collision model, loading, drag, gravity, backlash, sensor noise, delays or motor dynamics.</li>
+        <li>Ideal joint-rate control. There is no acceleration, torque or power limit. A new rate is held for each sample. An instantaneous reversal is allowed at the path corner. “Passed” only describes these simulated limits, not real hardware safety.</li>
+        <li>The pointer commands a forward window: x ≥ 0, −0.25 ≤ y ≤ 1 m. We bound y first, then x by the reach circle. The faint dotted arc is its edge. The commanded point moves towards this request at up to 1 m/s. This bounds pointer travel, not joint rates. Free moves finish at the last commanded sample and hold the pose when released.</li>
+      </ul>
+      <h3>Position and velocity</h3>
+      <p>Write a = q₁ and b = q₁ + q₂. The two columns of J give hand velocities for unit shoulder and elbow rates, respectively.</p>
+      <div class="formula">x = L₁ cos a + L₂ cos b<br>y = L₁ sin a + L₂ sin b<br>J = [ −y, −L₂ sin b ; &nbsp; x, L₂ cos b ]<br>det J = L₁ L₂ sin q₂</div>
+      <p>The drawing uses the eigenvectors of JJᵀ. Its large radius comes from the square root of the larger eigenvalue. We compute the smaller singular value as |det J| / σ₁ to avoid losing precision. At a true rank loss a segment replaces the oval. No visual minimum width is imposed.</p>
+      <h3>Sampled tracking</h3>
+      <p>Let r be the current reference and p the actual tool position. Each sample is h = 1 ms. The two operating cases differ:</p>
+      <ul>
+        <li><b>Zero damping:</b> solve inverse position exactly at each reachable reference sample. For equal links, set α = arccos(‖r‖ / (2L)), then q₂ = −2α and q₁ = atan2(rᵧ, rₓ) + α. At the origin keep the last shoulder direction. The rate is the finite joint increment divided by h, using the shortest shoulder turn. This does not invert a singular J.</li>
+        <li><b>Positive damping:</b> use a velocity command with feedforward and proportional tracking error. Choose the rate that minimises ‖Jq̇ − v<sub>cmd</sub>‖² + λ²‖q̇‖². Hold it for h, recompute the position, and repeat. This is numerical regularisation, not mechanical friction.</li>
+      </ul>
+      <div class="formula">v<sub>cmd</sub> = (r<sub>next</sub> − r) / h + K(r − p)<br>q̇ = (JᵀJ + λ²I)⁻¹Jᵀ v<sub>cmd</sub><br>q<sub>next</sub> = q + h q̇</div>
+      <p>At zero damping, the exact sample positions avoid integrating an ill-conditioned inverse. At a singularity, a finite inward move may require very large rates over that first interval even though its initial radial speed is zero. A damped controller can stall if asked for a direction it cannot produce. Damping is not a hard speed governor.</p>
+      <h3>Course and scoring</h3>
+      <p>Each trial restarts from the first waypoint. Linear interpolation takes two seconds per leg. In an automatic run the ring is the reference. When you steer, the pointer supplies the reference instead, but the moving ring is still the judge. Error always means distance at the same instant, not distance to the nearest part of the track.</p>
+      <p>Peak speed is the largest absolute joint rate. Peak error is the largest Euclidean distance to the ring. Both are measured from all 4,000 steps, before rounding, not from screen frames. Both limits must hold. After the finish, the three scene readings switch from live values to the peaks for that trip. Stopped runs do not score. The best passing error lasts only for this visit.</p>
+      <p>Outside the course, tool error is measured against the moving command, not the raw finger position. The chart shows absolute rates over up to four seconds of motion time, with its own vertical scale. The simulation waits while inactive. Slow frames may stretch wall time rather than skipping physical samples.</p>
+    </section>
+
+    <section id="testsSheet" hidden>
+      <h3>Check the model</h3>
+      <p>Run the same calculations used by the arm in fresh, isolated states. Tests use no network, random numbers or screen measurements. They do not change the pose or reveal the challenge setting.</p>
+      <p>The derivative test perturbs one joint at a time in both directions. Its limit is 0.01% per nonzero entry and in matrix norm. For entries below 10⁻¹² m/rad in magnitude, the absolute error must be below 10⁻⁹ m/rad. The determinant test uses ad − bc independently of the sine formula.</p>
+      <div class="test-actions">
+        <button class="run-tests" id="runTests"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Run tests</button>
+        <span id="testSummary" role="status">Not run yet</span>
+      </div>
+      <div id="testResults"></div>
+    </section>
+
+    <section id="sourcesSheet" hidden>
+      <h3>Public sources and constants</h3>
+      <p>The arm is a unit-link classroom example, not a replica of a commercial machine. These references are optional reading; no network access is needed to play or test.</p>
+      <div class="source-table">
+        <table>
+          <thead><tr><th>Quantity</th><th>Basis</th></tr></thead>
+          <tbody>
+            <tr><td>L₁ = L₂ = L = 1 m<br>Reach R = 2L</td><td><a href="https://ocw.mit.edu/courses/2-12-introduction-to-robotics-fall-2005/d6edf8a76e7674076c6fd5c09dedbed3_chapter5.pdf" target="_blank" rel="noopener noreferrer">MIT OpenCourseWare 2.12, chapter 5</a>, §§5.1–5.3: two-link position, Jacobian, rank loss and a path with two unit links. Here the length unit is the metre.</td></tr>
+            <tr><td>Unit rate ω = 1 rad/s<br>T = 1 rad / ω = 1 s</td><td><a href="https://modernrobotics.northwestern.edu/nu-gm-book-resource/5-4-manipulability/" target="_blank" rel="noopener noreferrer">Modern Robotics §5.4</a>: the unit joint-rate disk, its image and the principal axes of JJᵀ. The course borrows this scale separately for each joint. It is not a rated motor speed.</td></tr>
+            <tr><td>Damping λ<br>in m/rad</td><td><a href="https://doi.org/10.1109/TSMC.1986.289285" target="_blank" rel="noopener noreferrer">IEEE, damped least-squares inverse kinematics</a>: minimise motion error plus a weighted joint-rate cost. λ is a control input, not a material constant.</td></tr>
+            <tr><td>h = 0.001 s<br>1,000 steps/s</td><td><a href="https://docs.rokae.com/en/downloads/ROS2/current/en/ROS2_Manual_en.pdf" target="_blank" rel="noopener noreferrer">xMate ROS 2 manual</a>: example 1,000 Hz real-robot controller configuration. Only the sample period is borrowed. See the refinement test for its effect here.</td></tr>
+            <tr><td>Units and conversions</td><td><a href="https://www.bipm.org/en/publications/si-brochure" target="_blank" rel="noopener noreferrer">SI Brochure</a>: metres, seconds, radians, milli = 10⁻³, 1° = π/180 rad. A right angle is π/2 rad.</td></tr>
+            <tr><td>Difference step ε<sup>1/3</sup> rad</td><td><a href="https://docs.sciml.ai/FiniteDiff/dev/epsilons/" target="_blank" rel="noopener noreferrer">FiniteDiff: step size selection</a> for central differences. ε is <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/EPSILON" target="_blank" rel="noopener noreferrer">Number.EPSILON</a>. The 0.01% bound is this experiment’s acceptance criterion.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Experiment settings, not measured constants</h3>
+      <p>These choices define this open exercise. They are derived from the length and time scales above, not attributed to an external robot. Their source is the <code>arm-physics</code> section of this page. They can be changed in a local copy.</p>
+      <ul>
+        <li>Initial pose (π/3, −π/2) rad. Keyboard steps L/20 or L/100. Pointer window x ≥ 0, −L/4 ≤ y ≤ L inside R. Maximum command speed L/T and feedback gain K = 1/T.</li>
+        <li>Damping input 0 to L/(2 rad), in steps of L/(100 rad), starting at zero. The scale compares λ with the lever arm L per radian.</li>
+        <li>Path points (5L/4, 3L/4), (√((R − L/100)² − (L/4)²), L/4), (5L/4, −L/4). Clearance L/100. Time 2T per leg. Distance limit 3% of R = 60 mm. Joint limit ω. A passing run must satisfy both inclusive limits.</li>
+        <li>The drawing and plot scales are display choices only. The scene uses 200 drawing units/m, the velocity overlay 62 units per m/s, and the inset 23 units per m/s. The velocity scales remain equal along x and y.</li>
+      </ul>
+      <h3>Open source · MIT-0</h3>
+      <p>One editable page. The model, checks and rendering are separate scripts: <code>arm-physics</code>, <code>physics-tests</code> and <code>arm-display</code>. No imports, account or tracking. Only the theme preference is stored, if allowed.</p>
+      <p>The code, text and original artwork, including the two card images, are distributed under <a href="https://spdx.org/licenses/MIT-0.html" target="_blank" rel="noopener noreferrer">MIT No Attribution (MIT-0)</a>.</p>
+      <p class="license">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so.</p>
+      <p class="license">THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+    </section>
+  </div>
+</dialog>
+
+<script id="arm-physics">
+/* Planar 2R kinematics and the sampled tracking experiment. SI units, radians.
+   This module uses no document, graphics, wall clock or browser storage.
+   See #sourcesSheet for the provenance of the scales and experiment settings. */
+const Arm = (() => {
+  'use strict';
+  const {PI, abs, cos, sin, acos, atan2, hypot, sqrt, max, min} = Math;
+  const L1 = 1, L2 = 1;                 // unit-link example, MIT 2.12 §5.3
+  const unitRate = 1;                   // unit joint-rate disk, Modern Robotics §5.4
+  const L = L1, T = 1 / unitRate, reach = L1 + L2;
+  const limit = unitRate;               // assessed separately on each joint
+  const dt = T / 1000, gain = 1 / T, cursorSpeed = L / T;
+  const maxDamping = L / 2, dampingStep = L / 100;
+  const startPose = Object.freeze([PI / 3, -PI / 2]);
+  const legTime = 2 * T, duration = 2 * legTime;
+  const clearance = L / 100, tolerance = 3 * reach / 100;
+  const cornerRadius = reach - clearance;
+  const path = Object.freeze([
+    Object.freeze({x: 5 * L / 4, y: 3 * L / 4}),
+    Object.freeze({x: sqrt(cornerRadius ** 2 - (L / 4) ** 2), y: L / 4}),
+    Object.freeze({x: 5 * L / 4, y: -L / 4})
+  ]);
+
+  const distance = (p, r) => hypot(p.x - r.x, p.y - r.y);
+  const wrap = a => atan2(sin(a), cos(a));
+  const interpolate = (p, r, u) => ({x: p.x + u * (r.x - p.x), y: p.y + u * (r.y - p.y)});
+
+  // Coordinates of the elbow and of the tool relative to the elbow.
+  function links([a, b], l1 = L1, l2 = L2) {
+    const ca = cos(a), sa = sin(a);
+    // sin(±π) is exactly zero in the model. Preserve that identity in floating point.
+    const cb = cos(b), sb = b % PI === 0 ? 0 : sin(b);
+    return {ex: l1 * ca, ey: l1 * sa,
+            ux: l2 * (ca * cb - sa * sb), uy: l2 * (sa * cb + ca * sb)};
+  }
+  function forward(q, l1 = L1, l2 = L2) {
+    const {ex, ey, ux, uy} = links(q, l1, l2);
+    return {x: ex + ux, y: ey + uy};
+  }
+  function jacobian(q, l1 = L1, l2 = L2) {
+    const {ex, ey, ux, uy} = links(q, l1, l2);
+    return [-ey - uy, -uy, ex + ux, ux];       // row-major: x then y
+  }
+  const det = ([a,b,c,d]) => a * d - b * c;
+  const apply = ([a,b,c,d], [s,e]) => ({x: a * s + b * e, y: c * s + d * e});
+
+  function ellipse(J) {
+    // Eigenvectors of J Jᵀ. The product identity avoids subtractive cancellation.
+    const [a,b,c,d] = J;
+    const xx = a*a + b*b, xy = a*c + b*d, yy = c*c + d*d;
+    const major = sqrt((xx + yy + hypot(xx - yy, 2*xy)) / 2);
+    const minor = major ? abs(det(J)) / major : 0;
+    return {major: major * unitRate, minor: minor * unitRate,
+            angle: atan2(2*xy, xx - yy) / 2};
+  }
+
+  function solveRate(J, v, lambda) {
+    // Exact expansion of (JᵀJ + λ²I)⁻¹ Jᵀv. No rate clipping or hidden λ floor.
+    const [a,b,c,d] = J, D = det(J), w = lambda * lambda;
+    const trace = a*a + b*b + c*c + d*d;
+    const g1 = a*v.x + c*v.y, g2 = b*v.x + d*v.y;
+    if (w === 0 && D === 0) {
+      // At rank one return the shortest least-squares solution. No radial authority.
+      return trace ? [g1 / trace, g2 / trace] : [0, 0];
+    }
+    const den = D*D + w*(trace + w);
+    return [(D*(d*v.x - b*v.y) + w*g1) / den,
+            (D*(a*v.y - c*v.x) + w*g2) / den];
+  }
+
+  // The input device requests targets on the forward part of the disk.
+  // Its end stop is NOT a speed limit on the simulated mechanism.
+  function target(x, y) {
+    y = min(L, max(-L/4, y));
+    const rimX = sqrt(reach*reach - y*y);
+    return {x: min(rimX, max(0, x)), y, rim: x >= rimX};
+  }
+  function aim(r, goal, h) {
+    const delta = distance(r, goal);
+    return delta <= cursorSpeed * h ? goal : interpolate(r, goal, cursorSpeed * h / delta);
+  }
+  function poseAt(p, previousShoulder = 0) {
+    // Equal links, elbow above the base-to-hand ray. At the origin the ray is undefined.
+    const radius = hypot(p.x, p.y);
+    if (radius === 0) return [previousShoulder, -PI];
+    const half = p.rim ? 0 : acos(min(1, radius / reach));
+    return [atan2(p.y, p.x) + half, -2 * half];
+  }
+  function waypoint(t) {
+    if (t <= 0) return path[0];
+    if (t >= duration) return path[2];
+    const leg = t < legTime ? 0 : 1;
+    return interpolate(path[leg], path[leg + 1], t / legTime - leg);
+  }
+
+  function create(onPath = false) {
+    const q = onPath ? poseAt(path[0]) : startPose.slice();
+    const p = forward(q);
+    return {q, p, r: onPath ? path[0] : p, rate: [0,0], tick: 0,
+            error: 0, peak: [0,0], worst: 0};
+  }
+  function step(state, nextRef, lambda, h = dt, judge = nextRef) {
+    const {q, p, r} = state;
+    let rate, next;
+    if (lambda === 0) {
+      // Exact finite inverse between reachable samples. A rate here is an interval
+      // rate, NOT the inverse of a singular instantaneous Jacobian.
+      next = poseAt(nextRef, q[0]);
+      rate = [wrap(next[0] - q[0]) / h, (next[1] - q[1]) / h];
+    } else {
+      const v = {x: (nextRef.x - r.x) / h + gain * (r.x - p.x),
+                 y: (nextRef.y - r.y) / h + gain * (r.y - p.y)};
+      rate = solveRate(jacobian(q), v, lambda);
+      next = [q[0] + h * rate[0], q[1] + h * rate[1]];
+    }
+    state.q = next;
+    state.p = forward(next);
+    state.r = nextRef;
+    state.rate = rate;
+    state.tick++;
+    state.error = distance(state.p, judge);
+    state.peak[0] = max(state.peak[0], abs(rate[0]));
+    state.peak[1] = max(state.peak[1], abs(rate[1]));
+    state.worst = max(state.worst, state.error);
+    return state;
+  }
+  function result(s) {
+    const speed = max(...s.peak);
+    const speedOK = speed <= limit, errorOK = s.worst <= tolerance;
+    return {speed, speedOK, errorOK, passed: speedOK && errorOK};
+  }
+  function runTrial(lambda, h = dt) {
+    const state = create(true);
+    const steps = Math.round(duration / h);
+    for (let i = 1; i <= steps; i++) step(state, waypoint(i * h), lambda, h);
+    return state;
+  }
+  return Object.freeze({L1, L2, unitRate, limit, reach, dt, gain, cursorSpeed,
+    maxDamping, dampingStep, legTime, duration, tolerance, path, startPose,
+    links, forward, jacobian, det, apply, ellipse, solveRate, distance, target,
+    aim, poseAt, waypoint, create, step, result, runTrial});
+})();
+</script>
+
+<script id="physics-tests">
+/* Reproducible, isolated tests. Can also be run as ArmTests() with arm-physics
+   in any modern JavaScript engine. No rendering calls or live state. */
+'use strict';
+function ArmTests(A = Arm) {
+  const {PI, cos, sin, abs, max, hypot, sqrt} = Math;
+  const results = [];
+  function test(title, fn) {
+    try {
+      results.push({title, pass: true, detail: fn()});
+    } catch (e) {
+      results.push({title, pass: false, detail: String(e.message || e)});
+    }
+  }
+  function check(ok, label) {
+    if (!ok) throw new Error(label);
+  }
+  const sci = x => x.toExponential(3);
+  const h = Math.cbrt(Number.EPSILON);
+  const poses = [];
+  for (const [l1,l2] of [[A.L1, A.L2], [0.4, 1.3]]) {
+    for (let i = -12; i <= 12; ++i) {
+      for (let j = -18; j <= 18; ++j) poses.push([[i*PI/12,j*PI/18],l1,l2]);
+    }
+  }
+  test('Link lengths and forward position', () => {
+    let worst = 0;
+    for (const [q,u,v] of poses) {
+      const p = A.forward(q,u,v), k = A.links(q,u,v);
+      const x = u*cos(q[0]) + v*cos(q[0]+q[1]);
+      const y = u*sin(q[0]) + v*sin(q[0]+q[1]);
+      worst = max(worst, hypot(p.x-x,p.y-y), abs(hypot(k.ex,k.ey)-u), abs(hypot(k.ux,k.uy)-v));
+    }
+    check(worst < 1e-13, `Geometry mismatch: ${worst} m`);
+    return `${poses.length} poses including unequal links. Worst discrepancy: ${sci(worst)} m.`;
+  });
+  test('Jacobian vs. central differences · 0.01% tolerance', () => {
+    let entry = 0, norm = 0, zero = 0;
+    for (const [q,u,v] of poses) {
+      const J = A.jacobian(q,u,v), error = [];
+      for (let c = 0; c < 2; ++c) {
+        const plus = q.slice(), minus = q.slice();
+        plus[c] += h;
+        minus[c] -= h;
+        const p = A.forward(plus,u,v), m = A.forward(minus,u,v);
+        const numeric = [(p.x-m.x)/(2*h), (p.y-m.y)/(2*h)];
+        for (let r = 0; r < 2; ++r) {
+          const exact = J[2*r+c], e = abs(numeric[r]-exact);
+          error.push(e);
+          if (abs(exact) < 1e-12) zero = max(zero,e);
+          else entry = max(entry,e/abs(exact));
+        }
+      }
+      norm = max(norm, hypot(...error)/hypot(...J));
+    }
+    const report = `${4*poses.length} entries. Max relative error: ${sci(100*entry)}% per nonzero entry, ` +
+      `${sci(100*norm)}% in matrix norm. Max absolute error at zeros: ${sci(zero)} m/rad.`;
+    check(norm <= 1e-4 && entry <= 1e-4 && zero < 1e-9, report);
+    return report;
+  });
+  test('Determinant, including both elbow signs', () => {
+    let worst = 0;
+    for (const [q,u,v] of poses) {
+      const found = A.det(A.jacobian(q,u,v));
+      worst = max(worst, abs(found - u*v*sin(q[1])));
+    }
+    check(worst < 1e-13, `Residual ${worst}`);
+    return `Compared ad − bc with L₁ L₂ sin(q₂) at ${poses.length} poses. Maximum residual ${sci(worst)} m²/rad².`;
+  });
+  test('Velocity ellipse and rank loss', () => {
+    let worst = 0;
+    for (const [q,u,v] of poses) {
+      const J = A.jacobian(q,u,v), e = A.ellipse(J);
+      const x = cos(e.angle), y = sin(e.angle);
+      // Support of the mapped disk in a unit direction n is ‖Jᵀn‖.
+      const support = (i,j) => A.unitRate * hypot(J[0]*i+J[2]*j,J[1]*i+J[3]*j);
+      worst = max(worst, abs(support(x,y)-e.major), abs(support(-y,x)-e.minor));
+    }
+    for (const b of [0, PI, -PI]) {
+      const e = A.ellipse(A.jacobian([0.8,b]));
+      check(e.minor === 0 && e.major > 0, 'Incorrect rank at a singular pose.');
+    }
+    check(A.ellipse(A.jacobian([0,1e-9])).minor > 0, 'A narrow ellipse was replaced with a line.');
+    check(worst < 1e-12, 'Incorrect principal axes.');
+    return `Both axes agree with the unit disk to ${sci(worst)} m/s. Exact lines and very narrow ellipses are distinct.`;
+  });
+  test('Inverse velocity and unavailable motion', () => {
+    const J = A.jacobian([0.5,-0.7]), v = {x:0.17,y:-0.13};
+    check(A.distance(A.apply(J,A.solveRate(J,v,0)),v) < 1e-12, 'Inverse mismatch.');
+    const aligned = A.jacobian([0,0]);
+    const z = A.solveRate(aligned,{x:1,y:0},0);
+    const lateral = A.solveRate(aligned,{x:0,y:1},0);
+    check(hypot(...z) === 0 && hypot(lateral[0]-0.4,lateral[1]-0.2) < 1e-13, 'Projection mismatch.');
+    const amplification = b => hypot(...A.solveRate(A.jacobian([0,b]),{x:0.01,y:0},0));
+    check(amplification(0.001) > 90*amplification(0.1), 'Missing speed amplification.');
+    return 'A regular inverse reproduces the request. At rank one, the unavailable component vanishes, not the entire motion.';
+  });
+  test('Damped least squares', () => {
+    let worst = 0;
+    const v = {x:0.3, y:-0.4};
+    for (const [q,u,v2] of poses) {
+      const J = A.jacobian(q,u,v2);
+      for (const lambda of [0.01,0.1,0.4]) {
+        const w = A.solveRate(J,v,lambda), got = A.apply(J,w);
+        const dx = got.x-v.x, dy = got.y-v.y;
+        const residual = hypot(J[0]*dx+J[2]*dy+lambda*lambda*w[0], J[1]*dx+J[3]*dy+lambda*lambda*w[1]);
+        worst = max(worst, residual);
+        check(hypot(...w) <= hypot(v.x,v.y)/(2*lambda) + 1e-10, 'Gain bound failed.');
+      }
+    }
+    check(worst < 1e-11, `Residual ${worst}`);
+    return `Optimality residual ≤ ${sci(worst)}. The damped inverse obeys its theoretical gain bound.`;
+  });
+  test('Pointer targets and sampled motion', () => {
+    let worst = 0;
+    const state = A.create();
+    for (const [x,y] of [[1.6,0.6],[2.4,0.3],[1.5,0.1],[0,0]]) {
+      const goal = A.target(x,y);
+      for (let i = 0; i < 5000 && state.r !== goal; ++i) {
+        const next = A.aim(state.r,goal,A.dt), old = state.q;
+        check(A.distance(state.r,next) <= A.cursorSpeed*A.dt+1e-12, 'Cursor slew mismatch.');
+        A.step(state,next,0);
+        worst = max(worst, state.error, ...state.q.map((a,j) => abs(a-old[j]-state.rate[j]*A.dt)));
+      }
+      check(state.r === goal && (!goal.rim || state.q[1] === 0), 'Could not reach target.');
+    }
+    check(worst < 1e-11, `Step residual ${worst}`);
+    return 'The pointer reaches both end stops. Joint increments match the reported interval rates.';
+  });
+  test('Trial scoring and repeatability', () => {
+    const a = A.runTrial(0), b = A.runTrial(0);
+    check(JSON.stringify(a) === JSON.stringify(b), 'Trial is not deterministic.');
+    check(a.worst < 1e-12 && a.tick === Math.round(A.duration/A.dt), 'Reference path mismatch.');
+    const testScore = (s,e) => A.result({peak:[s/2,s], worst:e}).passed;
+    check(testScore(A.limit,A.tolerance) && !testScore(A.limit*1.001,0) && !testScore(0,A.tolerance*1.001), 'Boundary score mismatch.');
+    let feasible = false, tooFast = false, tooFar = false;
+    for (let i = 0; i <= Math.round(A.maxDamping/A.dampingStep); ++i) {
+      const result = A.result(A.runTrial(i*A.dampingStep));
+      feasible ||= result.passed;
+      tooFast ||= !result.speedOK;
+      tooFar ||= !result.errorOK;
+    }
+    check(feasible && tooFast && tooFar, 'Challenge calibration or sweep failed.');
+    return 'Fresh runs match. Both constraints are tested at every step, and the course is attainable without clipping.';
+  });
+  test('Time-step refinement', () => {
+    let speed = 0, error = 0;
+    for (const lambda of [0,0.05,0.15,0.3,A.maxDamping]) {
+      const a = A.runTrial(lambda), b = A.runTrial(lambda,A.dt/2);
+      speed = max(speed, abs(A.result(a).speed-A.result(b).speed));
+      error = max(error, abs(a.worst-b.worst));
+    }
+    const report = `Halving the step changes the tested peak speeds by at most ${speed.toFixed(5)} rad/s and peak errors by ${(error*1000).toFixed(4)} mm.`;
+    check(speed < 0.03 && error < 0.0003, report);
+    return report;
+  });
+  return results;
+}
+</script>
+
+<script id="arm-display">
+/* Interaction, fixed-step clock, drawing and score presentation.
+   Only arm-physics computes positions, rates, target trajectories and errors. */
+(() => {
+  'use strict';
+  const A = Arm;
+  const byId = id => document.getElementById(id);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const write = (id, value) => {
+    const element = byId(id);
+    if (element.textContent !== value) element.textContent = value;
+  };
+  function setAttributes(element, values) {
+    for (const [key,value] of Object.entries(values)) element.setAttribute(key, value);
+  }
+  function showSvg(id, on) {
+    byId(id).style.display = on ? '' : 'none';
+  }
+  function setIcon(button, icon) {
+    byId(button).querySelector('use').setAttribute('href', '#i-' + icon);
+  }
+  function fixed(x, digits = 2) {
+    const value = x.toFixed(digits);
+    return Number(value) === 0 ? (0).toFixed(digits) : value.replace('-', '−');
+  }
+  function short(x, digits = 2) {
+    if (x === 0) return '0';
+    if (Math.abs(x) < 10**-digits || Math.abs(x) >= 1e4) return x.toExponential(1).replace('-', '−');
+    return fixed(x,digits);
+  }
+  function rateText(value) {
+    return value > A.limit && value < 1.005 ? '>1.00' : fixed(value, value < 10 ? 2 : value < 100 ? 1 : 0);
+  }
+  function mm(error) {
+    const bound = A.tolerance * 1000;
+    return error > A.tolerance && error * 1000 < bound + 0.5 ? '>' + bound : fixed(error * 1000,0);
+  }
+  const scene = byId('scene');
+  const notes = byId('notes');
+  const slider = byId('damping');
+  const chart = byId('chart');
+  const ctx = chart.getContext('2d');
+  const stepCount = Math.round(A.duration / A.dt);
+  const history = [new Float64Array(stepCount+1), new Float64Array(stepCount+1)];
+  const chartColors = {};
+  let mode = 'play', motion = 'idle';
+  let sim = A.create(), goal = sim.p;
+  let completed = false, paused = false, pickedUp = false, discovered = false;
+  let pointer = null, reference = null, bestError = Infinity, damping = 0;
+  let frameId = 0, previous = null, accumulator = 0;
+  let historyPeak = 0, chartWidth = 0, chartHeight = 0, chartScale = 1;
+  let trail = [], samplePeak = [0,0];
+  const isCourse = () => motion === 'auto' || motion === 'pilot';
+  const courseVisible = () => isCourse() || mode === 'challenge' || completed;
+  const seconds = () => sim.tick * A.dt;
+
+  // Keep one undistorted coordinate frame for every angle and for the velocity map.
+  const units = 200;                          // drawing units per metre
+  const vectorScale = 62;                     // drawing units per metre/second
+  const degrees = angle => angle * 180 / Math.PI;
+  const xy = p => `${units*p.x} ${-units*p.y}`;
+  const translate = p => `translate(${xy(p)})`;
+  const camera = {scale:1, x:0, y:0};
+  function fitScene() {
+    const w = scene.clientWidth, h = scene.clientHeight;
+    if (!w || !h) return;
+    camera.scale = Math.min(w*.272, h*.48);
+    camera.x = Math.max(w*.208, camera.scale*1.065);
+    camera.y = h*.611;
+    byId('mechanism').setAttribute('viewBox', `0 0 ${w} ${h}`);
+    byId('stage').setAttribute('transform', `translate(${camera.x} ${camera.y}) scale(${camera.scale/units})`);
+    // Circles and fish on the distant, nonmetric backdrop keep their aspect ratio too.
+    const correction = (1120/620)/(w/h);
+    all('#fishAndAir use').forEach(element => {
+      const pose = element.dataset.pose || element.getAttribute('transform');
+      element.dataset.pose = pose;
+      element.setAttribute('transform', pose + ` scale(${correction} 1)`);
+    });
+    drawPose();
+  }
+  function setupCourse() {
+    for (const ring of all('#goalMark circle')) ring.setAttribute('r', A.tolerance * units);
+    const d = 'M' + A.path.map(xy).join(' L');
+    byId('courseBack').setAttribute('d', d);
+    byId('courseDashes').setAttribute('d', d);
+    A.path.forEach((p,i) => setAttributes(byId('waypoint'+i), {cx:p.x*units, cy:-p.y*units}));
+    const top = A.target(A.reach,A.L1), bottom = A.target(A.reach,-A.L1);
+    const R = A.reach * units;
+    byId('rim').setAttribute('d', `M${xy(top)} A${R} ${R} 0 0 1 ${xy(bottom)}`);
+  }
+  function drawEllipse(e) {
+    const angle = `rotate(${-degrees(e.angle)})`;
+    const rankOne = e.minor === 0;
+    const a = e.major * vectorScale, b = e.minor * vectorScale;
+    byId('velocityMap').setAttribute('transform',angle);
+    showSvg('speedOval',!rankOne);
+    showSvg('speedLine',rankOne);
+    if (rankOne) {
+      for (const id of ['whiteLine','colorLine']) byId(id).setAttribute('d', `M${-a} 0H${a}`);
+    } else {
+      for (const id of ['whiteOval','colorOval']) setAttributes(byId(id), {rx:a, ry:b});
+      byId('axes').setAttribute('d', `M${-a} 0H${-24}M24 0H${a}`);
+    }
+    byId('longEndA').setAttribute('cx', -a);
+    byId('longEndB').setAttribute('cx', a);
+    const ax = e.major*23, ay = e.minor*23;
+    byId('dialRotate').setAttribute('transform',angle);
+    showSvg('dialOval',!rankOne);
+    showSvg('dialLine',rankOne);
+    setAttributes(byId('dialOval'), {rx:ax,ry:ay});
+    byId('dialLine').setAttribute('d', `M${-ax} 0H${ax}`);
+    byId('dialAxes').setAttribute('d', `M${-ax} 0H${ax}M0 ${-ay}V${ay}`);
+    write('fastValue',fixed(e.major));
+    write('slowValue',rankOne ? '0.00' : e.minor < .005 ? '<0.005' : fixed(e.minor));
+    write('ellipseState',rankOne ? 'One axis' : 'At the tool');
+    byId('ellipseCaption').classList.toggle('found', rankOne);
+    write('ellipseCaption',rankOne ? 'One direction is missing, even with working motors.' :
+      mode === 'understand' ? 'Both joints share a 1 rad/s speed budget here.' : 'Longer means faster in that direction.');
+  }
+  function positionCue() {
+    const cue = byId('dragCue');
+    cue.hidden = pickedUp || paused || mode === 'challenge' || isCourse() || completed;
+    if (cue.hidden) return;
+    const x = camera.x + camera.scale*sim.p.x, y = camera.y - camera.scale*sim.p.y;
+    const room = scene.clientWidth - x - 8;
+    const gap = Math.max(28, camera.scale*.29);
+    cue.removeAttribute('data-short');
+    if (gap + cue.offsetWidth > room) cue.setAttribute('data-short','');
+    cue.style.left = (x+Math.min(Math.max(gap,camera.scale*.37),room-cue.offsetWidth)) + 'px';
+    cue.style.top = y + 'px';
+  }
+  function drawPose() {
+    const {p,q} = sim;
+    const k = A.links(q);
+    const elbow = {x:k.ex, y:k.ey};
+    byId('linkOne').setAttribute('transform', `rotate(${-degrees(q[0])})`);
+    byId('linkTwo').setAttribute('transform', `${translate(elbow)} rotate(${-degrees(q[0]+q[1])})`);
+    byId('elbowCap').setAttribute('transform',translate(elbow));
+    byId('atTool').setAttribute('transform',translate(p));
+    const J = A.jacobian(q), e = A.ellipse(J);
+    drawEllipse(e);
+    if (e.minor === 0) discovered = true;
+    showSvg('courseGuide',courseVisible());
+    showSvg('handleRing',!isCourse() && !completed && pointer === null);
+    showSvg('trackTrail',courseVisible() && trail.length > 0);
+    if (trail.length) byId('trackTrail').setAttribute('d','M' + trail.join(' L') + ' L' + xy(p));
+    const mark = reference || sim.r;
+    const showMark = isCourse() || completed || A.distance(mark,p) > 1e-10;
+    showSvg('aimPoint',showMark);
+    if (showMark) {
+      byId('goalMark').setAttribute('transform',translate(mark));
+      byId('gapLine').setAttribute('d', `M${xy(p)} L${xy(mark)}`);
+    }
+    const showGoal = (motion === 'manual' || motion === 'pilot') && A.distance(sim.r,goal) > 1e-6;
+    showSvg('pointerTarget',showGoal);
+    if (showGoal) byId('pointerTarget').setAttribute('transform',translate(goal));
+    positionCue();
+    if (mode === 'mathematics') drawMath(J,e);
+    return e;
+  }
+  function drawMath(J,e) {
+    const {p,q,rate} = sim;
+    ['j00','j01','j10','j11'].forEach((id,i) => write(id,fixed(J[i],3)));
+    const determinant = A.det(J);
+    write('detValue',`${short(determinant,4)} m²/rad²`);
+    write('angleReadout', `q = (${fixed(degrees(q[0]),1)}°, ${fixed(degrees(q[1]),1)}°)`);
+    write('positionReadout', `p = (${fixed(p.x,3)}, ${fixed(p.y,3)}) m`);
+    write('sigmaReadout',`σ = (${fixed(e.major,3)}, ${short(e.minor,3)}) m/rad`);
+    write('conditionReadout',`Condition number κ = ${e.minor === 0 ? '∞' : short(e.major/e.minor)}`);
+    write('signedReadout',`q̇ = (${fixed(rate[0])}, ${fixed(rate[1])}) rad/s`);
+    write('lambdaReadout',`λ = ${fixed(damping)} m/rad`);
+  }
+  function showStatus(value, state) {
+    write('armStatus',value);
+    byId('statusTag').dataset.state = state;
+  }
+  function drawReadings(e) {
+    const over = Math.max(...samplePeak, ...sim.rate.map(Math.abs)) > A.limit;
+    const singular = e.minor === 0;
+    if (paused) showStatus('Paused','paused');
+    else if (singular) showStatus('One direction lost','singular');
+    else if (completed && mode === 'challenge') {
+      const ok = A.result(sim).passed;
+      showStatus(ok ? 'Course passed' : 'Run finished', ok ? 'good' : 'paused');
+    } else if (completed) showStatus('Path complete','good');
+    else if (over) showStatus('Over speed limit','unstable');
+    else if (motion === 'auto') showStatus('Tracing path','good');
+    else if (motion === 'pilot') showStatus('You’re steering','good');
+    else if (motion === 'manual') showStatus('Moving tool','good');
+    else showStatus(mode === 'challenge' ? 'Course ready' : 'Ready to move','good');
+    write('shoulderHeading',completed ? 'Shoulder peak' : 'Shoulder');
+    write('elbowHeading',completed ? 'Elbow peak' : 'Elbow');
+    write('errorHeading',completed ? 'Max error' : 'Tool error');
+    ['shoulderRate','elbowRate'].forEach((id,i) => {
+      const rate = completed ? sim.peak[i] : Math.abs(sim.rate[i]);
+      write(id,rateText(rate));
+      byId(id).parentElement.classList.toggle('is-high',rate > A.limit);
+    });
+    write('toolError',mm(completed ? sim.worst : sim.error));
+    write('time',fixed(seconds()) + ' s');
+    if (mode === 'challenge') drawScore();
+  }
+  function drawScore() {
+    const active = isCourse() || completed;
+    const {speed,speedOK,errorOK,passed} = A.result(sim);
+    const outcome = ok => !active ? '' : !ok ? 'negative' : completed ? 'positive' : '';
+    write('trialSpeed',`${active ? rateText(speed) : '—'} / 1 rad/s`);
+    write('trialError',`${active ? mm(sim.worst) : '—'} / 60 mm`);
+    byId('trialSpeed').className = outcome(speedOK);
+    byId('trialError').className = outcome(errorOK);
+    byId('verdict').className = 'verdict ' + (completed ? outcome(passed) : '');
+    write('verdict', completed ? (passed ? 'Passed' : 'Try again') : isCourse() ? (paused ? 'Paused' : 'Running') : 'Ready');
+    const report = !speedOK && !errorOK ? 'Both limits were crossed.' :
+      !speedOK ? 'A joint exceeded its speed limit.' : !errorOK ? 'The tool strayed too far from the ring.' : 'Both limits met. Nice work!';
+    write('judgeCaption', completed ? report : isCourse() ? 'Every step counts, including the turn.' : 'Keep both readings within the limits for the whole run.');
+    write('best', Number.isFinite(bestError) ? `Best passing error: ${mm(bestError)} mm` : 'No passing run yet');
+  }
+  function drawControls() {
+    const free = mode !== 'challenge';
+    byId('ellipsePanel').hidden = !(mode === 'play' || mode === 'understand');
+    byId('matrixPanel').hidden = mode !== 'mathematics';
+    byId('scorePanel').hidden = free;
+    for (const section of ['understand','math','challenge']) {
+      const key = section === 'math' ? 'mathematics' : section;
+      byId(section+'More').hidden = key !== mode;
+    }
+    for (const button of all('[data-mode]')) {
+      button.setAttribute('aria-pressed',String(button.dataset.mode === mode));
+    }
+    const headings = {play:'Arm controls',understand:'Try a small move',mathematics:'Explore the Jacobian',challenge:'Follow the path'};
+    const prompts = {
+      play: completed ? 'Change the damping and run the same path again. What happens to speed and tool error?' :
+        discovered ? 'You found a line! Try a small move in another direction. Then compare two trips with different damping.' :
+        'Drag the glowing tool. Can you turn the purple oval into a line? Watch the joint speeds as you move.',
+      understand: 'Try tiny moves in two directions. Which way is easier? Trace the path twice with different damping.',
+      mathematics: 'Drag the hand and watch the matrix change. How does its determinant relate to the two axes of the ellipse?',
+      challenge: 'Chase the white ring for 4 seconds. Run the course with your settings or drag the tool to steer it yourself.'
+    };
+    write('controlTitle',headings[mode]);
+    write('prompt',prompts[mode]);
+    byId('controlHeading').querySelector('use').setAttribute('href', '#i-' + ({play:'tune',understand:'bulb',mathematics:'math',challenge:'cup'}[mode]));
+    write('limitsLabel',free ? 'Speed limit' : 'Limits');
+    write('limitsText',free ? '1 rad/s per joint' : '1 rad/s  ·  60 mm');
+    slider.disabled = isCourse() || motion === 'manual';
+    write('actionText',isCourse() ? (paused ? 'Resume' : 'Stop run') :
+      free ? (completed ? 'Trace again' : 'Trace path') : (completed ? 'Run again' : 'Run course'));
+    setIcon('pathAction',isCourse() ? (paused ? 'play' : 'close') : free ? 'path' : 'cup');
+    byId('pause').setAttribute('aria-pressed',String(paused));
+    byId('pause').setAttribute('aria-label', paused ? 'Resume simulation' : 'Pause simulation');
+    byId('pause').title = paused ? 'Resume (P)' : 'Pause (P)';
+    setIcon('pause',paused ? 'play' : 'pause');
+    scene.dataset.cursor = paused || motion === 'auto' || (!free && completed) ? 'off' : pointer !== null ? 'working' : 'ready';
+    scene.setAttribute('aria-label',free ? 'Underwater arm. Drag the glowing tool or move it with the arrow keys.' :
+      'Four-second course. Drag the tool to steer or run the course automatically.');
+  }
+  function render(updateControls = false) {
+    const e = drawPose();
+    drawReadings(e);
+    if (updateControls) drawControls();
+    plot();
+  }
+  // Draw every captured extremum. Display refresh never sets the time step.
+  function readChartColors() {
+    const css = getComputedStyle(document.documentElement);
+    for (const k of ['text','zero','line','faint','first','second','limit','dot']) {
+      chartColors[k] = css.getPropertyValue('--chart-' + k).trim();
+    }
+  }
+  function fitChart() {
+    chartWidth = Math.round(chart.clientWidth);
+    chartHeight = Math.round(chart.clientHeight);
+    chartScale = Math.min(window.devicePixelRatio || 1,2);
+    chart.width = Math.round(chartWidth*chartScale);
+    chart.height = Math.round(chartHeight*chartScale);
+    plot();
+  }
+  function logStep() {
+    const index = sim.tick % history[0].length;
+    for (let i = 0; i < 2; ++i) {
+      const value = Math.abs(sim.rate[i]);
+      history[i][index] = value;
+      samplePeak[i] = Math.max(samplePeak[i],value);
+    }
+  }
+  function clearHistory() {
+    for (const values of history) values.fill(0);
+    trail = [];
+    historyPeak = 0;
+    samplePeak = [0,0];
+  }
+  function plot() {
+    const w = chartWidth, h = chartHeight;
+    if (!w || !h) return;
+    const rounded = x => Math.round(x) + .5;
+    const start = Math.max(0,sim.tick-stepCount);
+    const count = sim.tick - start, size = history[0].length;
+    const first = history[0], second = history[1];
+    historyPeak = 0;
+    for (let tick = start; tick <= sim.tick; ++tick) {
+      const at = tick % size;
+      historyPeak = Math.max(historyPeak,first[at],second[at]);
+    }
+    const small = w < 450;
+    const top = 22, bottom = h - 22;
+    const startTime = start*A.dt;
+    const left = small ? 31 : 38, right = w - (startTime > 95 ? 27 : 20);
+    if (right <= left || bottom <= top) return;
+    const ticks = h < 127 ? 2 : 4;
+    const raw = Math.max(2*A.limit,historyPeak*1.05) / ticks;
+    const magnitude = 10**Math.floor(Math.log10(raw));
+    const increment = [1,1.25,1.5,2,2.5,3,4,5,6,8,10].find(t => t*magnitude >= raw)*magnitude;
+    const ceiling = ticks*increment;
+    const toY = value => bottom - (bottom-top) * value / ceiling;
+    const toX = t => left + (right-left) * t/stepCount;
+    const line = (x1,y1,x2,y2,color) => {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(rounded(x1), rounded(y1));
+      ctx.lineTo(rounded(x2), rounded(y2));
+      ctx.stroke();
+    };
+    ctx.setTransform(chartScale,0,0,chartScale,0,0);
+    ctx.clearRect(0,0,w,h);
+    ctx.lineWidth = 1;
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([]);
+    ctx.font = `500 ${small ? 11 : 12}px system-ui, sans-serif`;
+    ctx.fillStyle = chartColors.text;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('rad/s',1,7);
+    if (count > 0) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = historyPeak > A.limit ? chartColors.limit : chartColors.text;
+      ctx.fillText(`Peak ${rateText(historyPeak)} rad/s`,w-1,7);
+    }
+    ctx.fillStyle = chartColors.text;
+    ctx.textAlign = 'center';
+    for (let i = 0; i <= 4; ++i) {
+      const x = toX(i*stepCount/4);
+      line(x,top,x,bottom,chartColors.line);
+      ctx.fillText(`${Number((start*A.dt + i*A.duration/4).toFixed(1))} s`,x,bottom+15);
+    }
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= ticks; ++i) {
+      const value = increment * i, y = toY(value);
+      line(left,y,right,y,i ? chartColors.line : chartColors.zero);
+      ctx.fillText(String(Number(value.toFixed(2))),left-7,y);
+    }
+    ctx.setLineDash([3,4]);
+    ctx.lineWidth = 1.45;
+    line(left,toY(A.limit),right,toY(A.limit),chartColors.limit);
+    if (!count) {
+      const text = mode === 'challenge' ? 'Ready to record the run' : 'Move the tool to record speeds';
+      const labelWidth = ctx.measureText(text).width + 15;
+      const x = (left + right) / 2, y = toY(ceiling*.25);
+      ctx.fillStyle = chartColors.dot;
+      ctx.fillRect(x - labelWidth/2, y-8, labelWidth, 16);
+      ctx.fillStyle = chartColors.text;
+      ctx.textAlign = 'center';
+      ctx.fillText(text, x, y);
+    }
+    ctx.lineCap = 'round';
+    for (let j = 0; j < 2; ++j) {
+      const values = history[j];
+      ctx.lineWidth = 2.45;
+      ctx.strokeStyle = j ? chartColors.second : chartColors.first;
+      ctx.setLineDash(j ? [6,5] : []);
+      ctx.beginPath();
+      ctx.moveTo(left,toY(values[start % size]));
+      // Keep the highest AND lowest sample in each pixel column, in time order.
+      const stride = Math.max(1,Math.floor(stepCount / (right-left)));
+      for (let k = 1; k <= count; k += stride) {
+        const end = Math.min(k+stride,count+1);
+        let peak = k, valley = k;
+        for (let n = k+1; n < end; ++n) {
+          const current = values[(start+n) % size];
+          if (current > values[(start+peak) % size]) peak = n;
+          if (current < values[(start+valley) % size]) valley = n;
+        }
+        const firstIndex = Math.min(peak,valley);
+        const lastIndex = Math.max(peak,valley);
+        ctx.lineTo(toX(firstIndex),toY(values[(start+firstIndex)%size]));
+        if (lastIndex !== firstIndex) ctx.lineTo(toX(lastIndex),toY(values[(start+lastIndex)%size]));
+      }
+      const x = toX(count), y = toY(values[sim.tick%size]);
+      ctx.lineTo(x,y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.strokeStyle = chartColors.dot;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.arc(x,y,4.1,0,Math.PI*2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  readChartColors();
+  const themeSwitch = document.getElementById('themeSwitch');
+  const showTheme = () => themeSwitch.setAttribute('aria-pressed', String(Theme.get() === 'dark'));
+  themeSwitch.addEventListener('click', () => {
+    Theme.set(Theme.get() === 'dark' ? 'light' : 'dark');
+    showTheme();
+    readChartColors();
+    plot();
+  });
+  showTheme();
+
+  // Each active animation frame consumes an integer number of model samples.
+  // Idle time and time outside the visible page do not consume trial time.
+  function haltClock() {
+    if (frameId) cancelAnimationFrame(frameId);
+    frameId = 0;
+    previous = null;
+    accumulator = 0;
+  }
+  function schedule() {
+    if (frameId || paused || notes.open || document.hidden || motion === 'idle') return;
+    frameId = requestAnimationFrame(tick);
+  }
+  function releaseCapture() {
+    const id = pointer;
+    pointer = null;
+    if (id !== null && scene.hasPointerCapture(id)) scene.releasePointerCapture(id);
+  }
+  function stopMotion() {
+    releaseCapture();
+    sim.rate = [0,0];
+    motion = 'idle';
+    samplePeak = [0,0];
+    haltClock();
+  }
+  function advance() {
+    const course = isCourse();
+    if (course) reference = A.waypoint((sim.tick+1)*A.dt);
+    const nextRef = motion === 'auto' ? reference : A.aim(sim.r,goal,A.dt);
+    A.step(sim,nextRef,damping,A.dt,reference || nextRef);
+    logStep();
+    if (course) {
+      if (sim.tick % 20 === 0) trail.push(xy(sim.p));
+      if (sim.tick >= stepCount) {
+        completed = true;
+        if (mode === 'challenge' && A.result(sim).passed) bestError = Math.min(bestError,sim.worst);
+        stopMotion();
+      }
+    } else if (pointer === null && sim.r === goal) {
+      stopMotion();
+    }
+  }
+  function tick(timestamp) {
+    frameId = 0;
+    if (paused || notes.open || document.hidden || motion === 'idle') return;
+    if (previous === null) previous = timestamp;
+    accumulator += Math.min(.1,Math.max(0,(timestamp-previous)/1000));
+    previous = timestamp;
+    samplePeak = [0,0];
+    const before = discovered;
+    while (accumulator >= A.dt && motion !== 'idle') {
+      accumulator -= A.dt;
+      advance();
+    }
+    render(motion === 'idle' || (!before && A.ellipse(A.jacobian(sim.q)).minor === 0));
+    schedule();
+  }
+  function reset() {
+    stopMotion();
+    completed = false;
+    paused = false;
+    pickedUp = false;
+    discovered = false;
+    sim = A.create(mode === 'challenge');
+    reference = null;
+    goal = sim.r;
+    clearHistory();
+    render(true);
+  }
+  function togglePause() {
+    paused = !paused;
+    if (paused) {
+      haltClock();
+      releaseCapture();
+    }
+    render(true);
+    schedule();
+  }
+  function beginCourse(pilot) {
+    stopMotion();
+    paused = false;
+    completed = false;
+    pickedUp = true;
+    sim = A.create(true);
+    goal = sim.r;
+    reference = sim.r;
+    clearHistory();
+    trail.push(xy(sim.p));
+    motion = pilot ? 'pilot' : 'auto';
+    render(true);
+    schedule();
+  }
+  function pathAction() {
+    if (!isCourse()) beginCourse(false);
+    else if (paused) togglePause();
+    else reset();
+  }
+  function changeMode(key) {
+    if (key === mode) return;
+    const restart = mode === 'challenge' || key === 'challenge';
+    mode = key;
+    if (restart) reset();
+    else render(true);
+  }
+  function tune() {
+    damping = Number(slider.value);
+    write('lambda',fixed(damping));
+    slider.style.setProperty('--fill', `${100*damping/A.maxDamping}%`);
+    slider.setAttribute('aria-valuetext', `${fixed(damping)} metres per radian`);
+    if (completed && mode === 'challenge') reset();
+    else render(true);
+  }
+
+  // Pointer and keyboard are two sources for the same physical target command.
+  function readPointer(event) {
+    const rect = scene.getBoundingClientRect();
+    return A.target((event.clientX-rect.left-camera.x)/camera.scale,
+                    (camera.y-event.clientY+rect.top)/camera.scale);
+  }
+  function canSteer() {
+    return !paused && motion !== 'auto' && !(mode === 'challenge' && completed);
+  }
+  function beginSteering() {
+    if (motion !== 'idle') return;
+    if (mode === 'challenge') {
+      beginCourse(true);
+    } else {
+      completed = false;
+      pickedUp = true;
+      reference = null;
+      trail = [];
+      sim.r = sim.p;
+      sim.error = 0;
+      goal = sim.p;
+      motion = 'manual';
+    }
+  }
+  scene.addEventListener('pointerdown', event => {
+    if (event.target.closest('button') || !event.isPrimary || event.button !== 0 || !canSteer() || pointer !== null) return;
+    event.preventDefault();
+    scene.focus({preventScroll:true});
+    beginSteering();
+    pointer = event.pointerId;
+    scene.setPointerCapture(pointer);
+    goal = readPointer(event);
+    render(true);
+    schedule();
+  });
+  scene.addEventListener('pointermove',event => {
+    if (event.pointerId === pointer && canSteer()) goal = readPointer(event);
+  });
+  function finishPointer(event) {
+    if (pointer === null || event.pointerId !== pointer) return;
+    if (event.type === 'pointerup') goal = readPointer(event);
+    releaseCapture();
+    scene.dataset.cursor = 'ready';
+    schedule();
+  }
+  for (const kind of ['pointerup','pointercancel','lostpointercapture']) scene.addEventListener(kind,finishPointer);
+  scene.addEventListener('keydown',event => {
+    const directions = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
+    const dir = directions[event.key];
+    const originKey = event.key === 'Home';
+    if (event.target !== scene || (!dir && !originKey) || !canSteer() || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    beginSteering();
+    const amount = A.L1 / (event.shiftKey ? 100 : 20);
+    goal = originKey ? A.target(0,0) : A.target(goal.x+amount*dir[0],goal.y+amount*dir[1]);
+    render(true);
+    schedule();
+  });
+  document.addEventListener('keydown',event => {
+    if (event.defaultPrevented || event.repeat || notes.open || event.altKey || event.ctrlKey || event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key === 'r') reset();
+    else if (key === 'p') togglePause();
+    else if (event.code === 'Space' && !event.target.closest('button,a,input,summary')) pathAction();
+    else return;
+    event.preventDefault();
+  });
+  slider.min = 0;
+  slider.max = A.maxDamping;
+  slider.step = A.dampingStep;
+  slider.addEventListener('input',tune);
+  byId('pathAction').addEventListener('click',pathAction);
+  byId('pause').addEventListener('click',togglePause);
+  byId('reset').addEventListener('click',reset);
+  all('[data-mode]').forEach(button => button.addEventListener('click',() => changeMode(button.dataset.mode)));
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) {
+      haltClock();
+      releaseCapture();
+    } else schedule();
+  });
+
+  function sheet(key) {
+    for (const button of all('[data-sheet]')) {
+      const chosen = button.dataset.sheet === key;
+      button.setAttribute('aria-pressed',String(chosen));
+      byId(button.dataset.sheet+'Sheet').hidden = !chosen;
+    }
+    byId('sheetBody').scrollTop = 0;
+  }
+  byId('openNotes').addEventListener('click',() => {
+    haltClock();
+    releaseCapture();
+    sheet('model');
+    notes.showModal();
+  });
+  byId('closeNotes').addEventListener('click',() => notes.close());
+  notes.addEventListener('click',event => {
+    if (event.target !== notes) return;
+    const r = notes.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) notes.close();
+  });
+  notes.addEventListener('close',() => {
+    render(true);
+    schedule();
+  });
+  all('[data-sheet]').forEach(button => button.addEventListener('click',() => sheet(button.dataset.sheet)));
+  byId('runTests').addEventListener('click',() => {
+    const list = byId('testResults');
+    list.replaceChildren();
+    const results = ArmTests();
+    const passed = results.filter(t => t.pass).length;
+    write('testSummary',`${passed} of ${results.length} passed`);
+    byId('testSummary').className = 'summary-line ' + (passed === results.length ? 'positive' : 'negative');
+    for (const item of results) {
+      const line = document.createElement('div');
+      line.className = 'test-line';
+      line.innerHTML = `<svg class="icon ${item.pass ? 'positive' : 'negative'}" aria-hidden="true"><use href="#i-${item.pass ? 'check' : 'close'}"/></svg><div><strong></strong><p></p></div>`;
+      line.querySelector('strong').textContent = item.title;
+      line.querySelector('p').textContent = item.detail;
+      list.append(line);
+    }
+  });
+  setupCourse();
+  fitScene();
+  fitChart();
+  tune();
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === scene) fitScene();
+        else fitChart();
+      }
+    });
+    observer.observe(scene);
+    observer.observe(chart.parentElement);
+  } else {
+    window.addEventListener('resize', () => { fitScene(); fitChart(); });
+  }
+})();
+</script>
+
+</body>
+</html>
