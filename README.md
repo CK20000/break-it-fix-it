@@ -45,6 +45,10 @@ The switch on the home page sets light or dark, and the browser remembers it. Ei
 
 To make a new simulation follow the switch, add `data-follows-theme` to its card. The home page then adds `#theme=light` or `#theme=dark` to its link. The start of `sims/delayed-controller/index.html` shows how to read it.
 
+## How it was made
+
+The concept and specifications for each simulation are the author's. Most of the code was written by AI coding agents under the author's direction.
+
 ## License
 
 The home page is under MIT No Attribution (MIT-0), see `LICENSE`. The simulations are also MIT-0, except The Delayed Controller, which is 0BSD. The card pictures come from the simulations' own artwork. The Rubik typeface is under the SIL Open Font License, see `fonts/OFL.txt`.
